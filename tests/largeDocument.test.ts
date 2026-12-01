@@ -33,6 +33,10 @@ test('automatic light mode follows each tab and restores the saved preference wi
   assert.equal(modeForDocument('source', 'split', false), 'split');
   assert.equal(modeForDocument('zen', 'split', false), 'zen');
   assert.equal(modeForDocument('source', 'wysiwyg', true), 'source');
+  // 代码文件强制源码模式，切回 Markdown 后恢复用户偏好而不改写设置。
+  assert.equal(modeForDocument('wysiwyg', 'wysiwyg', false, true), 'source');
+  assert.equal(modeForDocument('split', 'split', false, true), 'source');
+  assert.equal(modeForDocument('source', 'wysiwyg', false, false), 'wysiwyg');
 });
 
 test('block estimates handle CR-only and CRLF line endings', () => {

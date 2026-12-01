@@ -64,7 +64,12 @@ export function assessLargeDocument(source: string, originalBytes?: number): Lar
   return { bytes, estimatedBlocks, estimatedTableCells, reasons, recommended: reasons.length > 0 };
 }
 
-export function modeForDocument(current: WorkspaceMode, preferred: PersistentWorkspaceMode | undefined, lightweight: boolean): WorkspaceMode {
-  if (lightweight) return 'source';
+export function modeForDocument(
+  current: WorkspaceMode,
+  preferred: PersistentWorkspaceMode | undefined,
+  lightweight: boolean,
+  isCode = false,
+): WorkspaceMode {
+  if (lightweight || isCode) return 'source';
   return current === 'source' ? (preferred ?? 'split') : current;
 }

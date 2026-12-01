@@ -12,13 +12,7 @@ export interface FileIconDescriptor {
   label?: string;
 }
 
-const textFileExtensions = new Set<string>([
-  ...DIRECTLY_EDITABLE_EXTENSIONS,
-  'htm',
-  'html',
-  'jsonc',
-  'xhtml',
-]);
+const textFileExtensions = new Set<string>(DIRECTLY_EDITABLE_EXTENSIONS);
 
 export function isTextFileName(filename: string): boolean {
   const name = filename.split(/[\\/]/).pop()?.toLowerCase() || filename.toLowerCase();

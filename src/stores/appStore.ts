@@ -20,6 +20,7 @@ import { isTextEncoding, type TextEncoding, type TextDocument, type EncodingDial
 import { restoreRecoverySnapshot as createRestoredTab, type RecoverySnapshot } from '../utils/recovery';
 import { fileVersionsMatch, type FileVersion } from '../utils/fileVersion';
 import { assessLargeDocument, modeForDocument, type DocumentPerformance } from '../utils/largeDocument';
+import { isCodeFile } from '../utils/codeLanguages';
 import { documentHistory } from '../utils/documentHistory';
 import { editorSurface, editorViewMemory } from '../utils/editorViewMemory';
 import { resolveEditorControllerSurface } from '../utils/editorTransitionSafety';
@@ -735,13 +736,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       throw new Error('读取期间文档已变化，未覆盖当前修改');
     }
     const performance = assessDocumentPerformance(loaded.content, loaded.fileVersion?.size, tab.performance);
+    const forceSource = Boolean(performance?.lightweight) || isCodeFile(tab.path);
     documentHistory.get(tabId).clear();
-    if ((!performance?.lightweight || get().mode !== 'wysiwyg') && get().activeTabId === tabId && get().editorView?.getValue() === tab.content) {
+    if ((!forceSource || get().mode !== 'wysiwyg') && get().activeTabId === tabId && get().editorView?.getValue() === tab.content) {
       get().editorView?.resetValue?.(loaded.content);
     }
     set(state => ({
       tabs: state.tabs.map(item => item.id === tabId ? { ...item, content: loaded.content, encoding: loaded.encoding, modified: false, fileVersion: loaded.fileVersion || undefined, performance } : item),
-      ...(state.activeTabId === tabId ? { content: loaded.content, mode: modeForDocument(state.mode, state.settings.editor.mode, Boolean(performance?.lightweight)) } : {}),
+      ...(state.activeTabId === tabId ? { content: loaded.content, mode: modeForDocument(state.mode, state.settings.editor.mode, Boolean(performance?.lightweight), isCodeFile(tab.path)) } : {}),
     }));
     get().updateWordCount();
   },
@@ -956,14 +958,16 @@ export const useAppStore = create<AppState>((set, get) => ({
           content: existingTab.content,
           currentFile: path,
           activeTabId: existingTab.id,
-          mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(existingTab.performance?.lightweight)),
+          mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(existingTab.performance?.lightweight), isCodeFile(existingTab.path)),
         });
       } else {
         const activeTab = tabs.find(t => t.id === activeTabId);
+        const codeFile = isCodeFile(path);
+        const forceSource = Boolean(performance?.lightweight) || codeFile;
         if (activeTab && !activeTab.modified && !activeTab.path) {
           documentHistory.get(activeTab.id).clear();
           editorViewMemory.delete(activeTab.id);
-          if ((!performance?.lightweight || get().mode !== 'wysiwyg') && get().editorView?.getValue() === activeTab.content) get().editorView?.resetValue?.(fileContent);
+          if ((!forceSource || get().mode !== 'wysiwyg') && get().editorView?.getValue() === activeTab.content) get().editorView?.resetValue?.(fileContent);
           const newTabs = tabs.map(t =>
             t.id === activeTabId
               ? { ...t, content: fileContent, path, title: path.split(/[\\/]/).pop() || path, encoding: loaded.encoding, modified: false, fileVersion: loaded.fileVersion || undefined, performance }
@@ -974,7 +978,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             content: fileContent,
             currentFile: path,
             activeTabId,
-            mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(performance?.lightweight)),
+            mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(performance?.lightweight), codeFile),
           });
         } else {
           rememberEditorPosition(activeTabId, get().mode, get().editorView);
@@ -993,7 +997,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             content: fileContent,
             currentFile: path,
             activeTabId: newTab.id,
-            mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(performance?.lightweight)),
+            mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(performance?.lightweight), codeFile),
           });
         }
       }
@@ -1232,14 +1236,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     const performance = assessDocumentPerformance(current.content, current.fileVersion?.size, latest.performance);
+    const forceSource = Boolean(performance?.lightweight) || isCodeFile(latest.path);
     documentHistory.get(conflict.tabId).clear();
-    if ((!performance?.lightweight || get().mode !== 'wysiwyg') && get().activeTabId === conflict.tabId && get().editorView?.getValue() === latest.content) {
+    if ((!forceSource || get().mode !== 'wysiwyg') && get().activeTabId === conflict.tabId && get().editorView?.getValue() === latest.content) {
       get().editorView?.resetValue?.(current.content);
     }
     set(state => ({
       fileConflict: null,
       content: state.activeTabId === conflict.tabId ? current.content : state.content,
-      mode: state.activeTabId === conflict.tabId ? modeForDocument(state.mode, state.settings.editor.mode, Boolean(performance?.lightweight)) : state.mode,
+      mode: state.activeTabId === conflict.tabId ? modeForDocument(state.mode, state.settings.editor.mode, Boolean(performance?.lightweight), isCodeFile(latest.path)) : state.mode,
       tabs: state.tabs.map(item => item.id === conflict.tabId
         ? { ...item, content: current.content, encoding: current.encoding, modified: false, fileVersion: current.fileVersion || undefined, externalChangePending: false, performance }
         : item),
@@ -1312,6 +1317,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           tabs: applySavedTab(state.tabs, tabId, path, tab.content, encoding, outcome.fileVersion || undefined)
             .map(item => item.id === tabId ? { ...item, externalChangePending: false, saveAsFromPath: tab.path !== path ? tab.path ?? undefined : undefined } : item),
           currentFile: state.activeTabId === tabId ? path : state.currentFile,
+          ...(state.activeTabId === tabId && tab.path !== path
+            ? { mode: modeForDocument(state.mode, state.settings.editor.mode, Boolean(tab.performance?.lightweight), isCodeFile(path)) }
+            : {}),
           fileConflict: state.fileConflict?.tabId === tabId ? null : state.fileConflict,
         }));
 
@@ -1403,7 +1411,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeTabId: id,
       content: newTab.content,
       currentFile: newTab.path,
-      mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(newTab.performance?.lightweight)),
+      mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(newTab.performance?.lightweight), isCodeFile(newTab.path)),
     });
     get().updateWordCount();
     return id;
@@ -1459,7 +1467,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         activeTabId: newActiveTab.id,
         content: newActiveTab.content,
         currentFile: newActiveTab.path,
-        mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(newActiveTab.performance?.lightweight)),
+        mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(newActiveTab.performance?.lightweight), isCodeFile(newActiveTab.path)),
         timeline: nextTimeline,
       });
     } else {
@@ -1480,7 +1488,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         activeTabId: id,
         content: tab.content,
         currentFile: tab.path,
-        mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(tab.performance?.lightweight)),
+        mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(tab.performance?.lightweight), isCodeFile(tab.path)),
       });
       get().updateWordCount();
       void get().checkFileVersion(id);

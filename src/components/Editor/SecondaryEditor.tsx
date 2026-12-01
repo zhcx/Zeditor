@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
 import { loadMonaco } from './monacoLoader.ts';
+import { isCodeFile, resolveCodeLanguage } from '../../utils/codeLanguages.ts';
+import { ensureMonacoTheme } from '../../themes/monaco.ts';
 import { useAppStore } from '../../stores/appStore.ts';
 import { installWikiCompletionProvider, registerSecondaryWikiPath } from '../../utils/wikiCompletionProvider.ts';
 import { getFocusedSecondaryEditor, installEditorFocusTracking, setFocusedSecondaryEditor, type FocusedDocumentEditor } from '../../services/editorFocus.ts';
@@ -23,6 +25,7 @@ export function SecondaryEditor({ tabId, title, content, modified, path, onClose
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const modelRef = useRef<Monaco.editor.ITextModel | null>(null);
+  const monacoRef = useRef<typeof Monaco | null>(null);
   const updateTabContent = useAppStore(state => state.updateTabContent);
   const saveTab = useAppStore(state => state.saveTab);
   const handleChange = useCallback((value: string) => updateTabContent(tabId, value, 'editor'), [tabId, updateTabContent]);
@@ -44,18 +47,32 @@ export function SecondaryEditor({ tabId, title, content, modified, path, onClose
       if (cancelled || !hostRef.current) return;
       installWikiCompletionProvider(monaco);
       const uri = monaco.Uri.parse(`inmemory://zeditor-secondary/${encodeURIComponent(tabId)}`);
-      const initialContent = useAppStore.getState().tabs.find(item => item.id === tabId)?.content ?? '';
+      const tab = useAppStore.getState().tabs.find(item => item.id === tabId);
+      const initialContent = tab?.content ?? '';
+      // 初始语言从 store 取；prop `path` 的变化由下方 effect 负责刷新，
+      // 避免把 path 加进本 effect 依赖导致编辑器实例在路径变化时重建。
+      const initialPath = tab?.path ?? null;
+      const initialLanguage = resolveCodeLanguage(initialPath);
       let model = models.get(tabId);
       if (!model || model.uri.toString() !== uri.toString()) {
-        model = monaco.editor.createModel(initialContent, 'markdown', uri);
+        model = monaco.editor.createModel(initialContent, initialLanguage, uri);
         models.set(tabId, model);
-      } else if (model.getValue() !== initialContent) {
-        model.setValue(initialContent);
+      } else {
+        if (model.getValue() !== initialContent) model.setValue(initialContent);
+        if (model.getLanguageId() !== initialLanguage) {
+          monaco.editor.setModelLanguage(model, initialLanguage);
+        }
       }
       ownedModel = model;
       modelRef.current = model;
+      monacoRef.current = monaco;
+      model.updateOptions(isCodeFile(initialPath)
+        ? { tabSize: 4, indentSize: 4, insertSpaces: true }
+        : { tabSize: 2, indentSize: 2 });
+      const resolvedTheme = ensureMonacoTheme(monaco, useAppStore.getState().settings.appearance.theme);
       const editor = monaco.editor.create(hostRef.current, {
         model,
+        theme: resolvedTheme,
         automaticLayout: true,
         minimap: { enabled: false },
         wordWrap: 'on',
@@ -86,6 +103,7 @@ export function SecondaryEditor({ tabId, title, content, modified, path, onClose
       editorRef.current?.dispose();
       editorRef.current = null;
       modelRef.current = null;
+      monacoRef.current = null;
       setReady(false);
       if (ownedModel) {
         if (models.get(tabId) === ownedModel) models.delete(tabId);
@@ -98,11 +116,23 @@ export function SecondaryEditor({ tabId, title, content, modified, path, onClose
   useEffect(() => {
     const model = modelRef.current;
     if (model && model.getValue() !== content) model.setValue(content);
+    // 另存为改扩展名或分栏切换到代码文件时刷新语言与缩进。
+    const language = resolveCodeLanguage(path);
+    if (model && monacoRef.current && model.getLanguageId() !== language) {
+      monacoRef.current.editor.setModelLanguage(model, language);
+    }
+    if (model) {
+      model.updateOptions(isCodeFile(path)
+        ? { tabSize: 4, indentSize: 4, insertSpaces: true }
+        : { tabSize: 2, indentSize: 2 });
+    }
     registerSecondaryWikiPath(tabId, path);
-  }, [content, path, tabId]);
+  }, [content, path, tabId, ready]);
 
   useEffect(() => {
-    void loadMonaco().then(monaco => monaco.editor.setTheme(theme));
+    void loadMonaco().then(monaco => {
+      monaco.editor.setTheme(ensureMonacoTheme(monaco, theme));
+    });
   }, [theme]);
 
   return (

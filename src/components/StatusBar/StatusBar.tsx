@@ -7,6 +7,7 @@ import { useAppStore, type Settings, type WorkspaceMode } from '../../stores/app
 import { useAIStore, type AIEditMode } from '../../stores/aiStore';
 import { WebDavStatusItem } from '../WebDav/WebDavStatusItem';
 import { encodingLabel } from '../../utils/textEncoding';
+import { codeLanguageLabel } from '../../utils/codeLanguages';
 import { formatShortcut } from '../../utils/platformShortcuts';
 import { resolveEditorDisplay } from '../../utils/editorDisplay';
 
@@ -96,7 +97,10 @@ export function StatusBar() {
   const companionStyleLabel = WRITING_STYLES.find(({ value }) => value === settings.ai.writing_style)?.label || '正式';
   // 视图状态按钮可在「设置 → 编辑器 → 显示」中关闭；关闭后只保留文字标签。
   const showViewStateButton = resolveEditorDisplay(settings.editor).showViewStateButton;
-  const viewState = VIEW_STATES[mode] ?? VIEW_STATES.split;
+  const languageLabel = codeLanguageLabel(currentFile);
+  const viewState = languageLabel && mode === 'source'
+    ? { label: '代码模式', icon: 'code' as IconName }
+    : (VIEW_STATES[mode] ?? VIEW_STATES.split);
   // 保存状态放在状态栏最前面：圆点颜色 + 文案，悬停给出这一状态的含义。
   const saveState = isSaving
     ? { key: 'saving', label: '保存中...', hint: '正在把当前内容写入磁盘' }
@@ -449,7 +453,7 @@ export function StatusBar() {
             <span className="status-divider" aria-hidden="true" />
           </>
         )}
-        <span className="status-item status-statistics" title={wordCount}>{wordCount}</span><span className="status-divider" aria-hidden="true" /><span className="status-item status-cursor" title="当前光标位置" aria-label={`第 ${cursor.line} 行，第 ${cursor.column} 列`}>{cursor.line}:{cursor.column}</span><span className="status-divider" aria-hidden="true" /><button type="button" className="status-item status-button status-encoding" aria-label="文字编码" title="选择保存编码或用指定编码重新打开（桌面版）" disabled={!('__TAURI_INTERNALS__' in window)} onClick={() => { const tab = useAppStore.getState().getActiveTab(); if (tab) useAppStore.getState().setEncodingDialog({ mode: 'save', tabId: tab.id }); }}>{encodingLabel(activeEncoding)}<AppIcon name="chevronUp" size={12} /></button>
+        <span className="status-item status-statistics" title={wordCount}>{wordCount}</span><span className="status-divider" aria-hidden="true" /><span className="status-item status-cursor" title="当前光标位置" aria-label={`第 ${cursor.line} 行，第 ${cursor.column} 列`}>{cursor.line}:{cursor.column}</span><span className="status-divider" aria-hidden="true" />{languageLabel && (<><span className="status-item status-language" title={`语法高亮：${languageLabel}`}>{languageLabel}</span><span className="status-divider" aria-hidden="true" /></>)}<button type="button" className="status-item status-button status-encoding" aria-label="文字编码" title="选择保存编码或用指定编码重新打开（桌面版）" disabled={!('__TAURI_INTERNALS__' in window)} onClick={() => { const tab = useAppStore.getState().getActiveTab(); if (tab) useAppStore.getState().setEncodingDialog({ mode: 'save', tabId: tab.id }); }}>{encodingLabel(activeEncoding)}<AppIcon name="chevronUp" size={12} /></button>
       </div>
     </div>
   );

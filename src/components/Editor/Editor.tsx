@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import 'monaco-editor/esm/nls.messages.zh-cn.js';
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
-import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution';
+import { registerCustomMonacoLanguages } from './monacoLanguages';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import { invoke } from '@tauri-apps/api/core';
 import { useAppStore, type Settings } from '../../stores/appStore';
@@ -20,6 +20,7 @@ import { findFootnoteReferenceAt, parseFootnoteDefinitions, type FootnoteDefinit
 import { contentFontStack, normalizeTypography } from '../../utils/appearanceSettings';
 import { ensureMonacoTheme } from '../../themes/monaco';
 import { DocumentSessions, sameDocument } from '../../utils/documentSafety';
+import { isCodeFile, resolveCodeLanguage } from '../../utils/codeLanguages';
 import { isActiveEditorDocument } from '../../utils/editorDocumentIdentity';
 import { resolveExternalEditorSource } from '../../utils/editorTransitionSafety';
 import { documentHistory } from '../../utils/documentHistory';
@@ -69,6 +70,7 @@ import { installWikiCompletionProvider } from '../../utils/wikiCompletionProvide
 (self as typeof self & { MonacoEnvironment: { getWorker: () => Worker } }).MonacoEnvironment = {
   getWorker: () => new EditorWorker(),
 };
+registerCustomMonacoLanguages(monaco);
 installWikiCompletionProvider(monaco);
 
 /**
@@ -157,6 +159,15 @@ monaco.languages.registerHoverProvider('markdown', {
 /** Markdown 列表普遍按 2 空格缩进：参考线与缩进折叠都按 2 列计算。 */
 function prepareMarkdownModel(model: monaco.editor.ITextModel) {
   model.updateOptions({ tabSize: 2, indentSize: 2 });
+}
+
+/** 代码文件用常规 4 空格缩进；Markdown 与纯文本仍沿用 2 空格。 */
+function configureModelForPath(model: monaco.editor.ITextModel, path: string | null | undefined) {
+  if (isCodeFile(path)) {
+    model.updateOptions({ tabSize: 4, indentSize: 4, insertSpaces: true });
+  } else {
+    prepareMarkdownModel(model);
+  }
 }
 
 interface EditorProps {
@@ -445,6 +456,7 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
   // 斜杠命令的实际插入同样在编辑器实例里执行：表格命令复用统一的 3 × 3 模板。
   const slashCommandRunRef = useRef<(command: SlashCommand) => void>(() => {});
   const { content, activeTabId, tabs, updateTabContent, settings, setEditorView } = useAppStore(useShallow(state => ({ content: state.content, activeTabId: state.activeTabId, tabs: state.tabs, updateTabContent: state.updateTabContent, settings: state.settings, setEditorView: state.setEditorView })));
+  const activeTabPath = tabs.find(tab => tab.id === activeTabId)?.path ?? null;
   const proofreadResults = useAIStore(state => state.proofreadResults);
   const proofreadSnapshot = useAIStore(state => state.proofreadSnapshot);
   const pendingEdit = useAIStore(state => state.pendingEdit);
@@ -644,12 +656,16 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
     if (!tab) return;
     let currentTabId = initialTabId;
     let switchingModel = false;
-    let model = documentModels.get(initialTabId, () => monaco.editor.createModel(tab.content, 'markdown'));
+    const isCurrentCodeFile = () => isCodeFile(useAppStore.getState().tabs.find(t => t.id === currentTabId)?.path ?? null);
+    const initialLanguage = resolveCodeLanguage(tab.path);
+    let model = documentModels.get(initialTabId, () => monaco.editor.createModel(tab.content, initialLanguage));
     if (model.getValue() !== tab.content) model.setValue(tab.content);
     let historyPrevious = model.getValue();
     let historyCaret = 0;
     const historyState: HistoryEditState = { suppress: false, boundary: false };
-    prepareMarkdownModel(model);
+    // 缓存命中或另存为改了扩展名时，语言可能已过时；首次创建时该调用是幂等的。
+    if (model.getLanguageId() !== initialLanguage) monaco.editor.setModelLanguage(model, initialLanguage);
+    configureModelForPath(model, tab.path);
     const initialDisplay = resolveEditorDisplay(useAppStore.getState().settings.editor);
     // 使用内置 vs / vs-dark：文字与行号颜色历经充分验证，保证任何主题下
     // 可读。编辑区背景、当前行、光标由 main.css 的 .monaco-host 规则按
@@ -666,7 +682,7 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
       letterSpacing: normalizeTypography(useAppStore.getState().settings.appearance).letterSpacing,
       lineHeight: Math.round(useAppStore.getState().settings.appearance.font_size * useAppStore.getState().settings.appearance.line_height),
       lineNumbers: 'on',
-      // 不按文档内容推断缩进：Markdown 一律按 2 空格缩进（见 prepareMarkdownModel）。
+      // 不按文档内容推断缩进：缩进由模型 tabSize 决定（Markdown 2 空格、代码 4 空格，见 configureModelForPath）。
       detectIndentation: false,
       minimap: { enabled: false },
       overviewRulerLanes: 0,
@@ -691,7 +707,7 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
       foldingHighlight: true,
       showFoldingControls: initialDisplay.foldHeadings || initialDisplay.foldIndentation ? 'mouseover' : 'never',
       unfoldOnClickAfterEndOfLine: false,
-      // 缩进参考线：列表的 2 空格缩进由模型的 tabSize 决定（见 prepareMarkdownModel）。
+      // 缩进参考线：缩进由模型的 tabSize 决定（见 configureModelForPath）。
       guides: { indentation: false, bracketPairs: false },
       ...EDITOR_OVERFLOW_OPTIONS,
       smoothScrolling: false,
@@ -1018,6 +1034,11 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
     };
 
     const refreshSlashMenu = () => {
+      if (isCurrentCodeFile()) {
+        slashMenuRef.current = null;
+        setSlashMenu(null);
+        return;
+      }
       const selection = controller.getSelection();
       if (!selection.empty) {
         slashMenuRef.current = null;
@@ -1231,16 +1252,18 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
         }
       }
 
-      // Ctrl/Cmd+K：创建或编辑链接（VMark 内联弹窗交互）。
-      if (primaryModifier && !browserEvent.shiftKey && !browserEvent.altKey && key.toLowerCase() === 'k') {
+      const codeFile = isCurrentCodeFile();
+
+      // Ctrl/Cmd+K：创建或编辑链接（VMark 内联弹窗交互）；代码文件交回 Monaco 默认行为。
+      if (!codeFile && primaryModifier && !browserEvent.shiftKey && !browserEvent.altKey && key.toLowerCase() === 'k') {
         event.preventDefault();
         event.stopPropagation();
         void openLinkPopup();
         return;
       }
 
-      // Ctrl/Cmd+B / Ctrl/Cmd+I：加粗与斜体，与工具栏、右键菜单同源。
-      if (primaryModifier && !browserEvent.shiftKey && !browserEvent.altKey) {
+      // Ctrl/Cmd+B / Ctrl/Cmd+I：加粗与斜体，与工具栏、右键菜单同源；代码文件不拦截。
+      if (!codeFile && primaryModifier && !browserEvent.shiftKey && !browserEvent.altKey) {
         const marker = key.toLowerCase() === 'b' ? '**' : key.toLowerCase() === 'i' ? '*' : null;
         if (marker) {
           event.preventDefault();
@@ -1257,6 +1280,9 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
           return;
         }
       }
+
+      // 代码文件不启用 Markdown 表格导航与 Markdown 智能配对（避免 * / _ / ~ 等符号被自动配对破坏源码）。
+      if (codeFile) return;
 
       // 表格键盘导航：Tab / Shift+Tab 跳到相邻单元格，方向键移动，Enter 新增一行。
       const tableKey: TableNavigationKey | null = key === 'Tab'
@@ -1382,10 +1408,11 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
       if (!(event.target instanceof Node) || !root.contains(event.target)) return;
       const image = Array.from(event.clipboardData?.items || []).find((item) => item.type.startsWith('image/'))?.getAsFile();
       if (!image) {
-        // 富文本粘贴：将剪贴板 HTML 转为 Markdown 插入，保留标题 / 列表 / 链接等语义
+        // 富文本粘贴：将剪贴板 HTML 转为 Markdown 插入，保留标题 / 列表 / 链接等语义；
+        // 代码文件直接走纯文本粘贴，避免从网页/IDE 复制的代码被转换成 Markdown 语法。
         const clipboardHtml = event.clipboardData?.getData('text/html') ?? '';
         const clipboardText = event.clipboardData?.getData('text/plain') ?? '';
-        if (clipboardHtml && shouldConvertHtmlToMarkdown(clipboardHtml, clipboardText)) {
+        if (clipboardHtml && !isCurrentCodeFile() && shouldConvertHtmlToMarkdown(clipboardHtml, clipboardText)) {
           event.preventDefault();
           event.stopImmediatePropagation();
           const selection = controller.getSelection();
@@ -1476,11 +1503,14 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
       try {
         decorationIdsRef.current = editor.deltaDecorations(decorationIdsRef.current, []);
         currentTabId = id;
-        model = documentModels.get(id, () => monaco.editor.createModel(nextTab.content, 'markdown'));
+        const nextLanguage = resolveCodeLanguage(nextTab.path);
+        model = documentModels.get(id, () => monaco.editor.createModel(nextTab.content, nextLanguage));
         if (model.getValue() !== nextTab.content) model.setValue(nextTab.content);
+        // 缓存命中或文档另存为改了扩展名时，语言可能已过时。
+        if (model.getLanguageId() !== nextLanguage) monaco.editor.setModelLanguage(model, nextLanguage);
         historyPrevious = model.getValue();
         historyCaret = 0;
-        prepareMarkdownModel(model);
+        configureModelForPath(model, nextTab.path);
         modelRef.current = model;
         editor.setModel(model);
         controller = createController(editor, model, root, currentTabId, historyState);
@@ -1549,6 +1579,19 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
   }, [onActiveLineChange, onActiveLineReveal, updateTabContent, setEditorView, closeInlinePopup, openInlinePopupAt, pluginSlashCommands]);
 
   useEffect(() => { activateTabRef.current(activeTabId); }, [activeTabId]);
+
+  // 复用空白未修改标签打开代码文件、或另存为/重命名改变扩展名时，activeTabId 不变但路径已变，
+  // 需要原地同步 Monaco 语言模式、缩进规则与参考线。
+  useEffect(() => {
+    const model = modelRef.current;
+    if (!model) return;
+    const nextLanguage = resolveCodeLanguage(activeTabPath);
+    if (model.getLanguageId() !== nextLanguage) {
+      monaco.editor.setModelLanguage(model, nextLanguage);
+    }
+    configureModelForPath(model, activeTabPath);
+    indentGuidesRef.current?.refresh();
+  }, [activeTabId, activeTabPath]);
 
   useEffect(() => {
     const ids = tabs.map(tab => tab.id);

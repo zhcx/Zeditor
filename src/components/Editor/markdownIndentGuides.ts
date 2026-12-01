@@ -44,11 +44,15 @@ export function installMarkdownIndentGuides(editor: monaco.editor.IStandaloneCod
     if (parseTimer !== null) clearTimeout(parseTimer);
     parseTimer = null;
     const model = editor.getModel();
-    guides = enabled() && model ? markdownIndentGuides(model.getValue(), model.getOptions().tabSize) : [];
+    const languageId = model?.getLanguageId();
+    guides = enabled() && model && (languageId === 'markdown' || languageId === 'mdx')
+      ? markdownIndentGuides(model.getValue(), model.getOptions().tabSize)
+      : [];
     schedule();
   };
   const subscriptions = [
     editor.onDidChangeModel(refresh),
+    editor.onDidChangeModelLanguage(refresh),
     editor.onDidChangeModelOptions(refresh),
     editor.onDidChangeModelContent(() => {
       if (parseTimer !== null) clearTimeout(parseTimer);

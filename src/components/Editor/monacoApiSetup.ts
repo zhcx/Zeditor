@@ -3,11 +3,13 @@
 // chunk，而不会与启动关键路径产生任何静态边。
 import 'monaco-editor/esm/nls.messages.zh-cn.js';
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
-import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js';
+import { registerCustomMonacoLanguages } from './monacoLanguages';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 
 (self as typeof self & { MonacoEnvironment?: { getWorker: () => Worker } }).MonacoEnvironment = {
   getWorker: () => new EditorWorker(),
 };
+
+registerCustomMonacoLanguages(monaco);
 
 export default monaco;
