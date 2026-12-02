@@ -64,6 +64,7 @@
   },
   "overrides": {
     "browserslist": "4.28.9",
+    "cross-spawn": "7.1.2",
     "dompurify": "3.4.17",
     "katex": "0.18.2"
   }
