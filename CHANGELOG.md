@@ -1,5 +1,30 @@
 # 更新日志
 
+## v0.7.2（2026-12-02）
+
+### 代码文件与语法高亮
+
+- 新增代码文件语法高亮：为主编辑器注册常用语言（Go、Rust、Python、Java、C/C++、TypeScript、Shell、SQL、YAML 等）并补充轻量 JSON 规则，副编辑器复用同一套语言集，主/副编辑器高亮保持一致。
+- 代码文件打开后自动进入源码模式，状态栏显示语言标签与「代码模式」，切换文件时语言同步更新。
+- 新增语言↔文件映射工具，统一扩展名、语言标签与代码文件判定逻辑。
+
+### 文件关联与打开方式
+
+- 文件关联拆分为 Markdown / 文本 / 代码三组，覆盖约 80 个扩展名，Windows 安装包可在资源管理器「打开方式」中正确列出。
+- Rust 端以 `OPENABLE_TEXT_EXTENSIONS` 白名单替换仅接受 md/markdown/txt 的逻辑，支持代码文件以及 Dockerfile、Makefile、.env 等特殊文件名。
+- 文本文件图标集合与可编辑扩展名集合统一，避免图标显示与可打开性判定不一致。
+
+### macOS / Linux 打包与 CI
+
+- 恢复 macOS / Linux 安装包内置 MCP sidecar：基础配置重新声明 `externalBin`，修复此前移除后新构建缺失 `zeditor_mcp_server` 的问题；Windows 侧显式覆盖为空数组，保留 MSI `ICE30` 修复且行为不变。
+- Windows MSI 构建加固：修正 VBScript 探测、固定 Server 2022、升级 Tauri CLI 至 2.12.6，并补充 light.exe 失败诊断。
+
+### 文档
+
+- 移除文档与更新日志中历史项目名「Textus」的残留。
+
+完整发布说明及平台安装包对照见 [`docs/releases/v0.7.2.md`](docs/releases/v0.7.2.md)。
+
 ## v0.7.1（2026-11-28）
 
 ### 写作工作流
