@@ -65,6 +65,40 @@ impl PendingOpenFiles {
     }
 }
 
+/// 可被「打开方式」/命令行参数直接打开的文本、Markdown 与代码文件扩展名。
+/// 与前端 `src/utils/documentFormats.ts` 的 DIRECTLY_EDITABLE_EXTENSIONS 保持一致；
+/// 修改其中一处时请同步另一处，避免双击关联文件被静默丢弃。
+const OPENABLE_TEXT_EXTENSIONS: &[&str] = &[
+    "md", "markdown", "mdx", "txt", "text", "json", "jsonl", "jsonc", "xml", "xsl",
+    "xsd", "yaml", "yml", "toml", "csv", "tsv", "log", "diff", "patch", "ini", "cfg",
+    "conf", "properties", "env", "html", "htm", "xhtml", "c", "cc", "cpp", "cxx", "h",
+    "hpp", "m", "mm", "cs", "dart", "ex", "exs", "fs", "fsx", "go", "groovy", "java",
+    "js", "cjs", "mjs", "jsx", "jl", "kt", "kts", "lua", "php", "pl", "pm", "py", "r",
+    "rb", "rs", "scala", "swift", "ts", "cts", "mts", "tsx", "vb", "vue", "svelte",
+    "css", "scss", "sass", "less", "sh", "bash", "zsh", "fish", "bat", "cmd", "ps1", "sql",
+];
+
+/// 判断某个路径是否可作为文本 / Markdown / 代码文件直接打开。
+/// 除扩展名外，也接受无扩展名但语义明确的常见文件（Dockerfile、Makefile 等）。
+fn is_openable_document_path(path: &Path) -> bool {
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(|name| name.to_ascii_lowercase())
+        .unwrap_or_default();
+    if matches!(
+        file_name.as_str(),
+        "dockerfile" | "makefile" | "readme" | "license" | ".gitignore" | ".gitattributes"
+    ) || file_name.starts_with(".env")
+    {
+        return true;
+    }
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| extension.to_ascii_lowercase())
+        .is_some_and(|extension| OPENABLE_TEXT_EXTENSIONS.contains(&extension.as_str()))
+}
+
 fn openable_document_paths<I, S>(args: I, cwd: &Path) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -78,16 +112,7 @@ where
             } else {
                 cwd.join(argument)
             };
-            let supported = path
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| {
-                    matches!(
-                        extension.to_ascii_lowercase().as_str(),
-                        "md" | "markdown" | "txt"
-                    )
-                });
-            supported.then(|| path.to_string_lossy().into_owned())
+            is_openable_document_path(&path).then(|| path.to_string_lossy().into_owned())
         })
         .collect()
 }
@@ -449,6 +474,43 @@ mod tests {
                 joined("notes.md"),
                 joined("chapter.MARKDOWN"),
                 joined("draft.txt"),
+            ]
+        );
+    }
+
+    #[test]
+    fn accepts_text_markdown_and_code_files_but_rejects_other_types() {
+        let root = Path::new("workspace");
+        let joined = |name: &str| root.join(name).to_string_lossy().to_string();
+        let paths = openable_document_paths(
+            [
+                "main.rs",
+                "app.ts",
+                "index.jsx",
+                "styles.css",
+                "data.json",
+                "notes.md",
+                "readme.txt",
+                "Dockerfile",
+                "Makefile",
+                "photo.jpg",
+                "archive.zip",
+            ],
+            root,
+        );
+
+        assert_eq!(
+            paths,
+            vec![
+                joined("main.rs"),
+                joined("app.ts"),
+                joined("index.jsx"),
+                joined("styles.css"),
+                joined("data.json"),
+                joined("notes.md"),
+                joined("readme.txt"),
+                joined("Dockerfile"),
+                joined("Makefile"),
             ]
         );
     }

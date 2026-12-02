@@ -45,10 +45,35 @@
     "resources": [],
     "fileAssociations": [
       {
-        "ext": ["md", "markdown"],
+        "ext": ["md", "markdown", "mdx"],
         "name": "Zeditor.Markdown",
         "description": "Markdown Document",
         "mimeType": "text/markdown",
+        "role": "Editor"
+      },
+      {
+        "ext": ["txt", "text", "log", "diff", "patch", "csv", "tsv"],
+        "name": "Zeditor.Text",
+        "description": "Text Document",
+        "mimeType": "text/plain",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "json", "jsonl", "jsonc", "xml", "xsl", "xsd",
+          "yaml", "yml", "toml", "ini", "cfg", "conf", "properties", "env",
+          "html", "htm", "xhtml",
+          "c", "cc", "cpp", "cxx", "h", "hpp", "m", "mm", "cs",
+          "dart", "ex", "exs", "fs", "fsx", "go", "groovy",
+          "java", "js", "cjs", "mjs", "jsx", "jl", "kt", "kts", "lua",
+          "php", "pl", "pm", "py", "r", "rb", "rs", "scala", "swift",
+          "ts", "cts", "mts", "tsx", "vb", "vue", "svelte",
+          "css", "scss", "sass", "less",
+          "sh", "bash", "zsh", "fish", "bat", "cmd", "ps1", "sql"
+        ],
+        "name": "Zeditor.Code",
+        "description": "Source Code File",
+        "mimeType": "text/plain",
         "role": "Editor"
       }
     ],

@@ -4,16 +4,28 @@ import { test } from 'node:test'
 
 const read = (path: string) => readFileSync(path, 'utf8')
 
-test('Windows bundles register Markdown files with a dedicated document icon', () => {
+test('Windows bundles register Markdown, text and code files', () => {
   const config = JSON.parse(read('src-tauri/tauri.conf.json'))
   const windowsConfig = JSON.parse(read('src-tauri/tauri.windows.conf.json'))
-  const association = config.bundle.fileAssociations?.find(
-    (item: { ext?: string[] }) => item.ext?.includes('md'),
-  )
+  const byName = (name: string) =>
+    config.bundle.fileAssociations?.find((item: { name?: string }) => item.name === name)
 
-  assert.deepEqual(association?.ext, ['md', 'markdown'])
-  assert.equal(association?.name, 'Zeditor.Markdown')
-  assert.equal(association?.description, 'Markdown Document')
+  const markdown = byName('Zeditor.Markdown')
+  assert.deepEqual(markdown?.ext, ['md', 'markdown', 'mdx'])
+  assert.equal(markdown?.description, 'Markdown Document')
+
+  const text = byName('Zeditor.Text')
+  assert.ok(text, 'text association should be declared')
+  for (const ext of ['txt', 'text', 'log', 'diff', 'patch', 'csv', 'tsv']) {
+    assert.ok(text.ext.includes(ext), `text association should include .${ext}`)
+  }
+
+  const code = byName('Zeditor.Code')
+  assert.ok(code, 'code association should be declared')
+  for (const ext of ['ts', 'tsx', 'js', 'py', 'rs', 'go', 'json', 'yaml', 'css', 'html', 'sh', 'sql', 'cpp']) {
+    assert.ok(code.ext.includes(ext), `code association should include .${ext}`)
+  }
+
   assert.ok(existsSync('src-tauri/icons/markdown-file.ico'))
   assert.ok(windowsConfig.bundle.resources.includes('icons/markdown-file.ico'))
   assert.match(windowsConfig.bundle.windows.nsis.installerHooks, /markdown-file-association\.nsh$/)
@@ -30,7 +42,7 @@ test('Windows bundles register Markdown files with a dedicated document icon', (
   assert.match(wix, /markdown-file\.ico,0/)
 })
 
-test('desktop startup and later launches forward Markdown paths to the editor', () => {
+test('desktop startup and later launches forward supported paths to the editor', () => {
   const cargo = read('src-tauri/Cargo.toml')
   const main = read('src-tauri/src/main.rs')
   const app = read('src/App.tsx')
@@ -40,6 +52,11 @@ test('desktop startup and later launches forward Markdown paths to the editor', 
   assert.match(main, /enqueue_open_files/)
   assert.match(main, /tauri_plugin_single_instance::init/)
   assert.match(main, /open-files/)
+  // 打开方式/双击传入的代码文件必须被后端放行，而不是只接受 md/txt。
+  assert.match(main, /OPENABLE_TEXT_EXTENSIONS/)
+  assert.match(main, /"py"/)
+  assert.match(main, /"rs"/)
+  assert.match(main, /"ts"/)
   assert.match(app, /take_pending_open_files/)
   assert.match(app, /listen<string\[\]>\('open-files'/)
 })
