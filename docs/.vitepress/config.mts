@@ -3,8 +3,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
 
-const REPO = 'zhcx/zeditor'
-const BASE = '/zeditor/'
+const REPO = 'zhcx/Zeditor'
+const BASE = '/Zeditor/'
 
 // 导航栏版本号直接从应用 package.json 读取，避免每次发布漏改文档（曾漏过一次，页面停留在 v0.5.9）。
 // 解析失败时回退到占位值，避免文档站因无关的格式问题整个构建失败。
@@ -34,7 +34,7 @@ export default defineConfig({
   ],
 
   themeConfig: {
-    logo: `${BASE}logo.png`,
+    logo: '/logo.png',
     siteTitle: 'Zeditor',
 
     nav: [
