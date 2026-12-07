@@ -280,6 +280,31 @@
 .knowledge-section-chevron { flex: 0 0 auto; transition: transform .12s ease; }
 .knowledge-section-chevron.is-collapsed { transform: rotate(-90deg); }
 .explorer-sidebar .knowledge-panel { height: auto; min-height: 0; background: transparent; }
+.knowledge-section-head { display: flex; align-items: center; gap: 2px; }
+.knowledge-section-manage { flex: 0 0 auto; width: 22px; min-height: 22px; margin-right: 6px; }
+.knowledge-tree { padding-bottom: 4px; }
+.knowledge-tree .explorer-row { font-size: 13px; }
+.knowledge-empty { padding: 8px 12px 12px 24px; color: var(--knowledge-muted); font-size: 12px; }
+.knowledge-empty p { margin: 0 0 8px; }
+
+.knowledge-settings-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2, 8px); margin-bottom: var(--space-2, 8px); }
+.knowledge-settings-stats div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--space-2, 8px); border: 1px solid var(--border-color, var(--border)); border-radius: var(--radius-sm, 6px); }
+.knowledge-settings-stats strong { font-size: 18px; color: var(--text-color); }
+.knowledge-settings-stats span { font-size: var(--ui-font-size-xs, 10px); color: var(--text-muted); }
+.knowledge-settings-hint { margin: 0 0 var(--space-2, 8px); color: var(--text-muted); font-size: 12px; }
+.knowledge-settings-hint code { font-size: 12px; }
+.knowledge-settings-actions { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); margin-bottom: var(--space-2, 8px); }
+.knowledge-settings-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.knowledge-settings-roots { list-style: none; margin: var(--space-2, 8px) 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.knowledge-settings-roots li { display: flex; align-items: center; gap: 4px; }
+.knowledge-settings-roots li.is-active .knowledge-settings-root { color: var(--text-color); font-weight: 500; }
+.knowledge-settings-root { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm, 6px); background: transparent; text-align: left; }
+.knowledge-settings-root:hover { background: var(--bg-hover); }
+.knowledge-settings-root span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.knowledge-settings-root em { flex: 0 0 auto; font-style: normal; font-size: 11px; color: var(--text-muted); }
+.knowledge-settings-empty, .knowledge-settings-status { margin: var(--space-2, 8px) 0 0; color: var(--text-muted); font-size: 12px; }
+.knowledge-settings-view { margin-top: var(--space-3, 12px); max-height: 420px; overflow: auto; border: 1px solid var(--border-color, var(--border)); border-radius: var(--radius-md, 8px); }
+.knowledge-settings-view .knowledge-view { height: auto; }
 
 .knowledge-quick-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2, 8px); padding: var(--space-2, 8px) var(--space-3, 12px); border-bottom: 1px solid var(--knowledge-border); background: var(--knowledge-raised); color: var(--knowledge-muted); }
 .knowledge-quick-note input { flex: 1; min-width: 120px; }
@@ -319,3 +344,19 @@
 @media (prefers-reduced-motion: reduce) {
   .knowledge-spin { animation: none; }
 }
+
+/* 知识库树缩进：与资源管理器一致，按层级设置左内边距（避免内联样式） */
+.knowledge-tree [data-depth="0"] > .explorer-row { padding-left: 12px; }
+.knowledge-tree [data-depth="1"] > .explorer-row { padding-left: 26px; }
+.knowledge-tree [data-depth="2"] > .explorer-row { padding-left: 40px; }
+.knowledge-tree [data-depth="3"] > .explorer-row { padding-left: 54px; }
+.knowledge-tree [data-depth="4"] > .explorer-row { padding-left: 68px; }
+.knowledge-tree [data-depth="5"] > .explorer-row { padding-left: 82px; }
+.knowledge-tree [data-depth="6"] > .explorer-row { padding-left: 96px; }
+.knowledge-tree [data-depth="7"] > .explorer-row { padding-left: 110px; }
+.knowledge-tree [data-depth="8"] > .explorer-row { padding-left: 124px; }
+.knowledge-tree [data-depth="9"] > .explorer-row { padding-left: 138px; }
+.knowledge-tree [data-depth="10"] > .explorer-row { padding-left: 152px; }
+.knowledge-tree [data-depth="11"] > .explorer-row { padding-left: 166px; }
+.knowledge-tree [data-depth="12"] > .explorer-row { padding-left: 180px; }
+.knowledge-tree .explorer-empty-state { padding-left: 40px; }

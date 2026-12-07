@@ -330,7 +330,7 @@ interface CheckedSaveResult {
 
 export type UploadStatus = 'idle' | 'uploading' | 'success' | 'error';
 export type ConversionStatus = 'idle' | 'converting' | 'success' | 'error';
-export type SettingsTab = 'appearance' | 'editor' | 'image' | 'export' | 'ai' | 'web_search' | 'explorer' | 'workflow' | 'converter' | 'cloud' | 'mcp' | 'project_context' | 'extensions';
+export type SettingsTab = 'appearance' | 'editor' | 'image' | 'export' | 'ai' | 'web_search' | 'explorer' | 'workflow' | 'converter' | 'cloud' | 'mcp' | 'project_context' | 'extensions' | 'knowledge';
 
 export interface ConverterModuleStatus {
   state: 'missing' | 'installing' | 'ready' | 'update_available' | 'incompatible' | 'corrupt' | 'error';

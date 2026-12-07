@@ -9,14 +9,17 @@ function source(name: string): string {
   return readFileSync(path, 'utf8');
 }
 
-test('面板提供六个 tab、工作区根目录、状态与窄屏滚动导航', () => {
+test('知识库分区以文件夹树嵌入资源管理器，管理动作跳转设置', () => {
   const panel = source('KnowledgePanel');
   const tabs = source('KnowledgeTabs');
-  for (const tab of ['database', 'tasks', 'calendar', 'graph', 'properties', 'migration']) assert.match(`${panel}\n${tabs}`, new RegExp(`['"]${tab}['"]`));
-  assert.match(panel, /KnowledgeTabs/);
+  const settings = readFileSync('src/components/Settings/KnowledgeSettingsPanel.tsx', 'utf8');
+  for (const tab of ['database', 'tasks', 'calendar', 'graph', 'properties', 'migration']) assert.match(panel + tabs + settings, new RegExp("['\"]" + tab + "['\"]"));
+  assert.match(panel, /KnowledgeTree/);
+  assert.match(panel, /knowledge-section-toggle/);
+  assert.match(panel, /setSettingsTab\('knowledge'\)/);
+  assert.match(settings, /KnowledgeTabs/);
   assert.match(panel, /root\?:\s*string/);
   assert.match(panel, /onOpenDocument\?/);
-  assert.match(panel, /refresh/);
   assert.match(panel, /KnowledgeLoading/);
   assert.match(panel, /KnowledgeError/);
   assert.match(source('KnowledgeStates'), /role="status"/);
@@ -30,7 +33,7 @@ test('面板提供六个 tab、工作区根目录、状态与窄屏滚动导航'
 });
 
 test('所有知识组件复用 AppIcon 与主题 token，样式仅在 knowledge.css', () => {
-  const files = ['KnowledgePanel', 'KnowledgeTabs', 'KnowledgeStates', 'KnowledgeSetup', 'KnowledgeSummary', 'KnowledgeQuickNote', 'DatabaseView', 'TasksView', 'CalendarView', 'GraphView', 'PropertiesView', 'MigrationView'];
+  const files = ['KnowledgePanel', 'KnowledgeTree', 'KnowledgeTabs', 'KnowledgeStates', 'KnowledgeSetup', 'KnowledgeSummary', 'KnowledgeQuickNote', 'DatabaseView', 'TasksView', 'CalendarView', 'GraphView', 'PropertiesView', 'MigrationView'];
   const combined = files.map(source).join('\n');
   assert.match(combined, /AppIcon/);
   const css = readFileSync('src/styles/knowledge.css', 'utf8');
@@ -41,7 +44,7 @@ test('所有知识组件复用 AppIcon 与主题 token，样式仅在 knowledge.
 });
 
 test('每个知识 UI 组件不超过 200 行', () => {
-  for (const name of ['KnowledgePanel', 'KnowledgeTabs', 'KnowledgeStates', 'DatabaseView', 'TasksView', 'CalendarView', 'GraphView', 'PropertiesView', 'MigrationView']) {
+  for (const name of ['KnowledgePanel', 'KnowledgeTree', 'KnowledgeTabs', 'KnowledgeStates', 'DatabaseView', 'TasksView', 'CalendarView', 'GraphView', 'PropertiesView', 'MigrationView']) {
     assert.ok(source(name).trimEnd().split(/\r?\n/).length <= 200, `${name} exceeds 200 lines`);
   }
 });

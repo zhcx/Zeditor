@@ -4,15 +4,18 @@ import { readFileSync } from 'node:fs';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 
-test('知识库作为资源管理器内的可折叠分区，笔记搜索并入搜索面板', () => {
+test('知识库作为资源管理器内的文件夹树分区，管理动作收敛到设置', () => {
   const panel = read('src/components/Knowledge/KnowledgePanel.tsx');
   assert.match(panel, /knowledge-section-toggle/);
   assert.match(panel, /aria-expanded=\{!collapsed\}/);
-  assert.match(panel, /<KnowledgeSummary \/>/);
-  assert.match(panel, /<KnowledgeTabs \/>/);
-  assert.match(panel, /<main className="knowledge-view"/);
-  assert.match(panel, /aria-pressed=\{quickNoteOpen\}/);
+  assert.match(panel, /<KnowledgeTree /);
+  assert.match(panel, /setSettingsTab\('knowledge'\)/);
+  assert.ok(!panel.includes('KnowledgeSummary'));
+  assert.ok(!panel.includes('KnowledgeTabs'));
   assert.ok(!panel.includes('KnowledgeSearch'));
+  const tree = read('src/components/Knowledge/KnowledgeTree.tsx');
+  assert.match(tree, /explorer-row folder-row/);
+  assert.match(tree, /aria-expanded=\{openState\}/);
   const search = read('src/components/Sidebar/DocumentSearchPanel.tsx');
   assert.match(search, /filterKnowledgeNotes/);
   assert.match(search, /knowledge-search-result/);

@@ -34,6 +34,7 @@ import { S3Settings } from '../WebDav/S3Settings';
 import { WebDavHistoryDialog } from '../WebDav/WebDavHistoryDialog';
 import { ProjectContextPanel } from './ProjectContextPanel';
 import { SafePluginsPanel } from './SafePluginsPanel';
+import { KnowledgeSettingsPanel } from './KnowledgeSettingsPanel';
 import '../../styles/settings-ui.css';
 
 const isTauriRuntime = () => '__TAURI_INTERNALS__' in window;
@@ -224,7 +225,7 @@ const fetchModelsFromApi = async (apiKey: string, apiEndpoint: string, provider?
   });
 };
 
-const SettingsNavIconNames = {"appearance":"palette","editor":"penLine","image":"image","export":"download","web_search":"webSearch","explorer":"folder","workflow":"workflow","converter":"fileConvert","cloud":"cloudSync","ai":"assistant","mcp":"plug","project_context":"notebook","extensions":"package"} as const satisfies Record<string, IconName>;
+const SettingsNavIconNames = {"appearance":"palette","editor":"penLine","image":"image","export":"download","web_search":"webSearch","explorer":"folder","workflow":"workflow","converter":"fileConvert","cloud":"cloudSync","ai":"assistant","mcp":"plug","project_context":"notebook","extensions":"package","knowledge":"database"} as const satisfies Record<string, IconName>;
 
 function SettingsNavIcon({ type }: { type: SettingsTab }) {
   return <AppIcon name={SettingsNavIconNames[type]} />;
@@ -600,6 +601,7 @@ export function SettingsPanel() {
     { id: 'project_context', label: '项目 AI 配置', description: '文风、资料库、技能与请求上下文' },
     { id: 'extensions', label: '安全插件', description: '声明式插件、白名单动作与斜杠命令' },
     { id: 'explorer', label: '资源管理器', description: '文件浏览与工作区管理' },
+    { id: 'knowledge', label: '知识库', description: '知识库文件夹、索引扫描与视图' },
     { id: 'workflow', label: '工作流', description: 'GitHub Actions 工作流查看器与结构化编辑' },
     { id: 'mcp', label: '集成', description: 'MCP 服务器与 AI 助手接入' },
     { id: 'web_search', label: '网络搜索', description: '搜索服务与结果偏好' },
@@ -2128,6 +2130,7 @@ export function SettingsPanel() {
 
           {activeTab === 'project_context' && <ProjectContextPanel />}
           {activeTab === 'extensions' && <SafePluginsPanel />}
+          {activeTab === 'knowledge' && <KnowledgeSettingsPanel />}
 
           {activeTab === 'cloud' && (
             <div className="settings-section">
