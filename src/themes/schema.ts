@@ -11,7 +11,7 @@
 
 export type ThemeMode = 'light' | 'dark';
 
-/** 主题目录内 manifest.json 的结构（字段与 Morz THEME-DEVELOPMENT 对齐并加严）。 */
+/** 主题目录内 manifest.json 的结构（字段与参考实现的 THEME-DEVELOPMENT 对齐并加严）。 */
 export interface ThemeManifest {
   /** 稳定主题 id：用户偏好与设置的锚点，改名会失联，发布后不可变。 */
   id: string;
@@ -50,7 +50,7 @@ const CSS_VAR_PATTERN = /^--[a-z0-9-]+$/;
 
 /** 单个主题文本文件（manifest/css/export）大小上限：与 Typora 主题校验的 2 MiB 对齐。 */
 export const MAX_THEME_FILE_BYTES = 2 * 1024 * 1024;
-/** 单个内联资源（data: 图片/字体）大小上限：对齐 Morz 的 12 MB。 */
+/** 单个内联资源（data: 图片/字体）大小上限：对齐参考实现的 12 MB。 */
 export const MAX_THEME_RESOURCE_BYTES = 12 * 1024 * 1024;
 
 /** manifest 中绝不出现的键：声明式主题不得携带代码或远程入口。 */
@@ -241,7 +241,7 @@ export function assertThemeCssSafe(css: string): void {
 
 // ---------------------------------------------------------------------------
 // 主题设置 schema（Style Settings 等价物）：阶段 1 定义格式与解析，阶段 2 接设置 UI。
-// 与 Morz Style Settings 的 8 种类型对齐，归并为 7 种控件：
+// 与参考实现的 Style Settings 的 8 种类型对齐，归并为 7 种控件：
 //   heading（分组标题）/ color（颜色）/ number（数值）/ slider（滑块）/
 //   text（文本）/ toggle（开关，绑定 body class）/ select（下拉）。
 // 变量型设置绑定 CSS 变量名（tokens），控件型设置绑定 body class 名（className）。

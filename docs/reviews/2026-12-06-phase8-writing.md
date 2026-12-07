@@ -1,6 +1,6 @@
 # 阶段 8 报告 · 写作体验（专注 / 打字机 / 阅读进度 / 大纲）
 
-> Zeditor 对标 Morz 升级 · P0/P1 路线 · 阶段 8
+> Zeditor 对标升级 · P0/P1 路线 · 阶段 8
 > 日期：2026-12-06 · 分支 `fix/code-file-highlighting` · 基线 HEAD `10a04d9`（v0.7.2）
 > 范围口径：`docs/implementation/IMPLEMENTATION_ROADMAP.md` 阶段 8「写作体验」
 

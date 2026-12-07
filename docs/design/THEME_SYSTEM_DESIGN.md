@@ -5,7 +5,7 @@
 ## 1. 设计原则
 
 1. **底座保留 + 外围补齐**：现有 `src/themes/{index,apply,colorTokens,monaco}.ts` 注入管道成熟（38 base token + 11 syntax 派生 `--code-*` + 对比度自动派生），不推倒重写；新增「主题作为用户资产」外围——文件格式、加载器、每主题设置、导出联动、分发校验。
-2. **稳定 ID 锚点**：主题以 `manifest.id` 为持久化锚点（借鉴 Morz）；文件夹改名不失联。历史 id 按 `-light`/`-dark` 后缀迁移到旗舰（`apply.ts:29-36` 既有先例）。
+2. **稳定 ID 锚点**：主题以 `manifest.id` 为持久化锚点（借鉴参考实现）；文件夹改名不失联。历史 id 按 `-light`/`-dark` 后缀迁移到旗舰（`apply.ts:29-36` 既有先例）。
 3. **单一 Token 体系**：全应用只有一层语义 Token，UI/编辑器/预览/导出共享；禁止维护两套主题 Token。
 4. **零 JS 执行面**：主题包只含 CSS/JSON，导入时格式校验 + SHA-256，禁止任意 JS（CSP 友好）。
 5. **向后兼容**：legacy 12 套主题保留；`settings.json` 扩展字段全可选；旧版读新配置不报错。

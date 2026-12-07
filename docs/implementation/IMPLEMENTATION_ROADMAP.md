@@ -1,6 +1,6 @@
 # Zeditor 升级实施路线图（P0/P1）
 
-> 配套文档：`docs/architecture/MORZ_COMPARISON_AUDIT.md`（审计全文）。本文档给出主题系统详细设计、分期实施计划、工程量估算、风险与回滚方案。
+> 配套文档：`docs/architecture/REFERENCE_COMPARISON_AUDIT.md`（审计全文）。本文档给出主题系统详细设计、分期实施计划、工程量估算、风险与回滚方案。
 > 状态：**待用户确认**。确认前不进行任何代码改造。
 > 范围：仅 P0+P1；P2 仅登记暂缓（见审计文档第九节）。
 
@@ -10,8 +10,8 @@
 
 ### 1.1 设计原则
 
-1. **底座不动，外围补齐**：Zeditor 现有注入管道（`apply.ts` 行内注入 `<html>`、优先级高于样式表）、派生管道（`colorTokens.ts` 自动 AA 对比度、`monaco.ts` Monaco 主题派生）成熟度高于 Morz 对应部分，全部保留；新建的是"主题作为用户资产"的外围（文件格式、加载器、设置、导出联动、校验）。
-2. **稳定 ID 锚点**：主题 id 以 `manifest.id` 为准（文件夹名可改，id 不变——借鉴 Morz manifest.id 锚点思想）；12 套现有 legacy 主题 id 与 settings.json 存量值必须向后兼容，`apply.ts:34-35` 已有迁移先例可扩展为"未知 id→旗舰+记录日志"。
+1. **底座不动，外围补齐**：Zeditor 现有注入管道（`apply.ts` 行内注入 `<html>`、优先级高于样式表）、派生管道（`colorTokens.ts` 自动 AA 对比度、`monaco.ts` Monaco 主题派生）成熟度高于参考实现对应部分，全部保留；新建的是"主题作为用户资产"的外围（文件格式、加载器、设置、导出联动、校验）。
+2. **稳定 ID 锚点**：主题 id 以 `manifest.id` 为准（文件夹名可改，id 不变——借鉴参考实现的 manifest.id 锚点思想）；12 套现有 legacy 主题 id 与 settings.json 存量值必须向后兼容，`apply.ts:34-35` 已有迁移先例可扩展为"未知 id→旗舰+记录日志"。
 3. **单一 Token 体系**：不新造第二套 Token。现有三层（主题语义层 ~38 base → 别名层 main.css:8 → `--ui-*` 工作台契约层 81 个）保持；新增一层 **Markdown 层 token**（`--md-h1`…`--md-h6`、`--md-link`、`--md-blockquote` 等）支撑 Blue Topaz 标题梯度与引用样式，映射进 `.preview-document`（main.css:4574-4716 已全 token 化，只需扩展映射）。
 4. **零 JS 执行面**：主题文件只含 CSS 变量与声明式设置 schema，与现有声明式插件白名单同一安全哲学（`pluginManifest.ts` 拒绝 code/script/entrypoint/url 键的先例直接复用）。
 5. **CSP 兼容**：外置主题 CSS 只走行内变量注入（现有管道）或 `<style>` 标签，禁 inline script。
@@ -46,7 +46,7 @@ themes/
   "version": "1.0.0",
   "author": "zeditor",
   "description": "默认商务蓝，浅色旗舰",
-  "modes": ["light", "dark"],     // 声明支持的模式；缺失模式静默回退该模式旗舰（Morz 机制）
+  "modes": ["light", "dark"],     // 声明支持的模式；缺失模式静默回退该模式旗舰（参考实现机制）
   "partner": "midnight",          // 可选，明暗配对锚点
   "base": "vscode-light",         // 可选，从哪套 legacy 主题派生（用于"已修改/恢复默认"）
   "preview": "preview.png",       // 可选，512×288 预览图
@@ -94,7 +94,7 @@ themes/
 ### 1.7 主题安全
 
 - 禁止任意 JS 执行（schema 校验拒绝 code/script/entrypoint/module/url 键）。
-- 限制外部资源加载（CSS 内禁 url() 外链；图片走 data: 内联，单资源 ≤12MB——借鉴 Morz 上限）。
+- 限制外部资源加载（CSS 内禁 url() 外链；图片走 data: 内联，单资源 ≤12MB——借鉴参考实现上限）。
 - 危险 URL 过滤（javascript:/data:text/html 等）。
 - 防主题覆盖关键交互组件（白名单选择器机制）。
 - 导入前格式/兼容性检查 + SHA-256 校验 + 可卸载恢复默认。
@@ -149,7 +149,7 @@ themes/
 
 ### 阶段 9：专业导出（P1-9/P1-10，~11-17 人日）
 
-PDF 书签/TOC 页码（两遍导出或 PDF outline 注入——**先评估再投入**，Morz 在 macOS/Linux 也无书签，行业先例可接受降级）；DOCX 增强（图片对齐/图注/Callout/块公式转图，不换库）。
+PDF 书签/TOC 页码（两遍导出或 PDF outline 注入——**先评估再投入**，参考实现在 macOS/Linux 也无书签，行业先例可接受降级）；DOCX 增强（图片对齐/图注/Callout/块公式转图，不换库）。
 
 ### 阶段 10：跨平台与性能（P1-11，~6-10 人日）
 
@@ -195,7 +195,7 @@ PDF 书签/TOC 页码（两遍导出或 PDF outline 注入——**先评估再�
 | 导出模板存量选择破坏 | 中 | zeditor.export-template 键不动；"应用当前主题"为新增开关默认开但可关 |
 | 表格公式破坏原始 Markdown | 高 | 纯函数解析器（禁 eval）；公式结果与源码分离策略先出对比说明；sourcePreservation 测试扩展；fuzz 测试 |
 | WikiLink 引用批量改写误伤 | 高 | 确认弹窗+dry-run 报告（先展示将改动的文件/位置清单）；逐文件原子写；改写前快照进本地历史 |
-| PDF 书签/TOC 页码不可行 | 中 | 先 1 人日 spike；不可行则降级（页码修复仍做，书签记录为已知限制——有 Morz macOS/Linux 先例） |
+| PDF 书签/TOC 页码不可行 | 中 | 先 1 人日 spike；不可行则降级（页码修复仍做，书签记录为已知限制——有参考实现 macOS/Linux 先例） |
 | CSP 拦截外置主题 CSS | 低 | 只走行内变量注入或 <style> 标签；theme-boot 首帧路径同步验证 |
 | 双运行时（浏览器模式）功能缺失 | 中 | 每个新功能明确浏览器模式降级路径（loader 降级为内置注册表等） |
 

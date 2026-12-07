@@ -1,7 +1,7 @@
 # 阶段 2 复核报告 — 主题设置与 Markdown 渲染层 Token
 
 > 日期：2026-12-06 · 阶段：2（主题设置）· 基线：阶段 1 完成后工作树（阶段 0/1/2 同树未提交）
-> 上游依据：`docs/implementation/IMPLEMENTATION_ROADMAP.md` 阶段 2、`docs/architecture/MORZ_COMPARISON_AUDIT.md` §1.1.3/§1.5/§1.6
+> 上游依据：`docs/implementation/IMPLEMENTATION_ROADMAP.md` 阶段 2、`docs/architecture/REFERENCE_COMPARISON_AUDIT.md` §1.1.3/§1.5/§1.6
 > 用户确认：m00734/m00735「确认结果，执行下一阶段」
 
 ---
@@ -28,7 +28,7 @@
 ### 1.1 Markdown 渲染层 Token（Blue Topaz 标题梯度）
 - `src/themes/index.ts` 新增 `export interface ThemeMarkdown { h1?..h6?; link?; blockquote? }`；`defineTheme` 增加第 9 参数 `markdown?: ThemeMarkdown`，在语法 token 派生后写入 8 个 `--md-*` 变量到 `vars`：
   - `--md-h1..h4` 缺省回落 `text-color`、`--md-h5` 回落 `text-secondary`、`--md-h6` 回落 `text-color`（与 .preview-document 基色一致）、`--md-link` 回落 `accent-color`、`--md-blockquote` 回落 `text-secondary` —— **缺省即等价既有渲染，零回归**。
-- Blue Topaz 两模式传入标题梯度：light `#1e5fa8→#5a6b82`（品牌蓝→石板蓝）、dark `#6fcf97→#9fb0c8`（绿→青→蓝→紫，Morz 签名），均对各自 bg-document ≥ 4.5:1。
+- Blue Topaz 两模式传入标题梯度：light `#1e5fa8→#5a6b82`（品牌蓝→石板蓝）、dark `#6fcf97→#9fb0c8`（绿→青→蓝→紫，参考实现的签名），均对各自 bg-document ≥ 4.5:1。
 - `src/styles/main.css` `.preview-document`：h1-h4 共享规则移除 `color:var(--text-color)`，各级标题改 `color:var(--md-hN, var(--text-color))`；新增 `h6` 规则；blockquote/a 分别改 `var(--md-blockquote,…)` / `var(--md-link,…)`。回退值与既有逐字一致。
 
 ### 1.2 theme_overrides 持久化链路

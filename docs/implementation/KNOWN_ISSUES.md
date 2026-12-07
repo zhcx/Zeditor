@@ -19,7 +19,7 @@
 
 | 项 | 来源阶段 | 降级原因 | 现状 |
 | --- | --- | --- | --- |
-| PDF 书签/TOC 页码 | 阶段 9 | Chrome `PrintToPdf` 无 outline 参数；注入需重 PDF 后处理依赖 + 脆弱 heading→page 映射 | 保留体内 TOC；页码修复（footerTemplate）仍做。Morz macOS/Linux 亦无书签（先例可接受） |
+| PDF 书签/TOC 页码 | 阶段 9 | Chrome `PrintToPdf` 无 outline 参数；注入需重 PDF 后处理依赖 + 脆弱 heading→page 映射 | 保留体内 TOC；页码修复（footerTemplate）仍做。参考实现 macOS/Linux 亦无书签（先例可接受） |
 | DOCX Callout | 阶段 9 | 净新功能需预览/编辑器/DOCX 三端一致（无 GitHub alert 插件） | 当前 `> [!NOTE]` 渲染为普通 blockquote |
 | 块公式转 Word 公式 | 阶段 9 | 需 KaTeX→image 渲染基础设施 | 保留 TeX 原文 + warning（诚实可编辑） |
 

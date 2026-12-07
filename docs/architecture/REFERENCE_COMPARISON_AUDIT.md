@@ -1,8 +1,8 @@
-# Zeditor × Morz 对标升级审计报告
+# Zeditor 对标升级审计报告
 
 - **审计对象**：`D:\Projects\Zeditor` @ `10a04d9`（v0.7.2，main = origin/main，工作树干净，仅 `docs/reviews/2026-12-04-rust-architecture-audit.md` 未跟踪）
 - **审计日期**：2026-12-06
-- **参考项目**：Morz（`cumany/Morz` @ `2397e50`）。Morz 应用本体非开源（README 明示，MIT 仅覆盖 docs/registry/示例插件），本审计只借鉴其设计、交互、主题机制与知识管理思路，不复制其未开源代码。
+- **参考项目**：一个闭源 Markdown 编辑器参考实现（仅文档 / registry / 示例插件开源）。本审计只借鉴其设计、交互、主题机制与知识管理思路，不复制其未开源代码。
 - **审计方式**：全仓库只读审计，五条专项线并行（主题-UI / 编辑器-Markdown / 知识管理 / 内容与导出工具 / 平台-工程），全部结论附 `file:line` 证据。未修改任何文件、未执行构建/测试、无 git 写操作。
 - **分级口径**：A=完整实现无需重复开发 / B=已有需优化 / C=部分实现需补全 / D=缺失需新增 / E=架构问题需重新设计。
 
@@ -50,7 +50,7 @@ Rust: main.rs ─┬─ AgentSupervisor(agent-runtime/)  ├─ ConverterManager
 6. **回收站先记账后删除**（`recycle.rs:1-2` 注释自证）：绝不静默永久删除；Windows 走 Win32 IFileOperation。
 7. **搜索代际取消**（`WORKSPACE_SEARCH_GENERATION`，commands.rs:2227/2506/2557）+ 文件清单缓存 + 双预算（1500 文件/2s）。
 8. **声明式插件白名单**（`pluginManifest.ts`）：零代码执行面，加载时重跑 manifest 校验防存储篡改（`pluginStore.ts:20-25`）。
-9. **主题对比度自动派生**（`colorTokens.ts:55-83`）：accessibleSolidColor/accessibleTextColor 保证 AA 4.5:1——超过 Morz 的人工验收模式。
+9. **主题对比度自动派生**（`colorTokens.ts:55-83`）：accessibleSolidColor/accessibleTextColor 保证 AA 4.5:1——超过参考实现的人工验收模式。
 10. **验证脚本文化**：scripts/ 34 个（7 benchmark + 24 verify-*）；发布门禁强制 `docs/releases/<tag>.md` 存在（build.yml:116-117）。
 
 ### 1.4 双运行时【已确认】
@@ -146,7 +146,7 @@ Rust: main.rs ─┬─ AgentSupervisor(agent-runtime/)  ├─ ConverterManager
 
 - 现状【已确认】：导入链路扎实——`imageAssets.ts` 要求已保存文档+.assets 同级目录；Rust 侧 assets_target_dir(:1709-1727) 路径安全、reserve_asset_name 冲突后缀、64MB 上限、base64 直写命名"粘贴图片-时间戳"；剪贴板粘贴链完整（Editor.tsx:1407-1485，防串文档）；图床四服务（local/cloudinary/picgo/s3）+50MB 上限；导出内嵌 imaging.rs embed_images（HTML/PDF/Word 共用）+export_image.rs 路径约束完整。
 - 缺口【D×3 已确认】：①无拖拽导入（全仓 grep onDrop/dataTransfer 零命中；media.ts:41 注释声称拖放识别是空头支票）；②无灯箱预览；③资源管理空白——linkCheck 四态检测存在但消费方仅 aiStore 诊断流，无缺失图片清单 UI、无"文件已移动→批量改路径"修复工具、无资源面板。
-- 图片语法【C】：支持 {width= height=} 像素属性，但无对齐/图注/画廊语法（对照 Morz）。
+- 图片语法【C】：支持 {width= height=} 像素属性，但无对齐/图注/画廊语法（对照参考实现）。
 - 死代码【已确认】：`src-tauri/src/image/custom.rs`（90 行）未被 mod.rs 声明、全仓零引用——编译不进，应接入或删除。
 - WebP/压缩：不存在（sharp 仅 devDep 用于图标生成）。
 - 架构债：图片管线无统一抽象——本地导入/媒体/图床/导出内嵌四套各自为政，缓存失效各自实现；资源面板落地前建议先收敛 ImageSource 接口层。
@@ -162,7 +162,7 @@ Rust: main.rs ─┬─ AgentSupervisor(agent-runtime/)  ├─ ConverterManager
 - **PDF【C】**：管线工程质量好（浏览器池 Mutex 串行+崩溃重建+TabGuard RAII+uuid 临时文件+字体探测+五阶段进度），但输出能力面窄【已确认】：❌无书签（Chrome print-to-pdf 不产 outline）；❌TOC 仅标题列表无页码（exportTemplates.ts:45 正则提取 `<ol>`）；❌页码默认关闭且开启后是 Chrome 默认页眉页脚（含 file:// 临时路径泄露）；★exportTemplates.ts:52 `.page-number:after{content:counter(page)}` 失效【推断高置信 Bug】——counter(page) 只在 @page margin box 有效，Chrome 不支持 body 内容使用，footer 渲染成"第 页"；❌无 A5；❌无打印预览；❌固定浅色不跟随主题。两条 PDF 路径并存（MenuBar 直导 options:null vs PdfExportDialog 完整选项）功能重叠维护分叉。
 - **DOCX【B+，四种导出里最完整】**：原生 HeadingLevel 1-6（导航窗格可见）+TableOfContents 字段（hyperlink+updateFields）+页脚"第 X 页/共 Y 页"+原生脚注+图片缩放+图表 PNG+任务列表检测+代码块 shading+表格样式+9 级列表；缺口：无图片对齐/图注/画廊、块级公式仅 TeX 原文+warning（无 OMML/转图）、无 Callout 样式。不建议换库（Pandoc 引入外部二进制依赖违背本地优先）。
 - **HTML【B】**：embed_images+wrap_html_page 可用；债务：双重样式源（wrapper `<style>` 在 head+模板片段在 body，两处 @page margin 一个来自 settings.pdf_margin 一个来自 template.margin，级联后者胜——语义混乱【推断需实测】）；缺"无样式 HTML"变体与"复制为 HTML 代码"。
-- **长图【C，P0 缺陷】**：`ImageExportDialog.tsx:77-87` 宽度固定 1200/高度=宽/比例固定+容器 overflow:hidden——【已确认】长文档超出固定高度即被裁切，无自动高度长图、无分页、无 zip（对照 Morz >6000px 自动分页）。
+- **长图【C，P0 缺陷】**：`ImageExportDialog.tsx:77-87` 宽度固定 1200/高度=宽/比例固定+容器 overflow:hidden——【已确认】长文档超出固定高度即被裁切，无自动高度长图、无分页、无 zip（对照参考实现 >6000px 自动分页）。
 - **公众号【B】**：6 主题内联样式+富文本复制+封面，够用。
 - Markdown 导出/工作区备份/静态站：无（超本轮核心范围，仅记录）。
 
@@ -203,9 +203,9 @@ Rust: main.rs ─┬─ AgentSupervisor(agent-runtime/)  ├─ ConverterManager
 
 ---
 
-## 三、Zeditor × Morz 功能对照表
+## 三、Zeditor 功能对照表
 
-| 能力域 | Morz | Zeditor 现状 | 差距判定 |
+| 能力域 | 参考实现 | Zeditor 现状 | 差距判定 |
 |---|---|---|---|
 | 编辑内核 | Typora 式 WYSIWYG+源码+阅读三视图 | 五模式机（split/source/wysiwyg/immersive/zen）+双表面 EditorController | **Zeditor 更强（A）** |
 | 表格 | 就地编辑/=SUM 公式/排序/填充柄/整格撤销 | 结构编辑 A；公式/排序/填充柄/TSV 粘贴/宽表预览 D | **大缺口（P0）** |
@@ -271,7 +271,7 @@ Rust: main.rs ─┬─ AgentSupervisor(agent-runtime/)  ├─ ConverterManager
 | # | 功能 | 现状→目标 | 价值 | 成本 | 优先级 |
 |---|---|---|---|---|---|
 | 1 | **主题引擎用户资产化** | 12 套硬编码 TS 主题 → 文件化 manifest+CSS 主题、4 套旗舰（Ocean Blue/Midnight/Paper/Blue Topaz）各明暗+export、主题设置面板、导入导出+SHA-256、导出跟随主题 | 任务书核心；主题成为可分发资产；Zeditor 注入管道底座已强，外围全缺 | 中-高 | P0 |
-| 2 | **表格公式引擎** | 表格仅结构编辑 → 独立纯函数公式解析器（禁 eval）、SUM/AVERAGE/MIN/MAX/COUNT+四则、依赖计算/循环引用检测/增量重算、结果不破坏原始 Markdown | 任务书核心；Morz 已验证 =SUM 类公式是表格编辑器的分水岭 | 中-高 | P0 |
+| 2 | **表格公式引擎** | 表格仅结构编辑 → 独立纯函数公式解析器（禁 eval）、SUM/AVERAGE/MIN/MAX/COUNT+四则、依赖计算/循环引用检测/增量重算、结果不破坏原始 Markdown | 任务书核心；参考实现已验证 =SUM 类公式是表格编辑器的分水岭 | 中-高 | P0 |
 | 3 | **表格编辑引擎补强** | 缺排序/填充柄/TSV 粘贴铺开/宽表预览 → 扩 TableAction 枚举+纯函数+三处 UI 复用 | 任务书核心；扩展点清晰（markdownTable.ts:64-77） | 中 | P0 |
 | 4 | **WikiLink 重命名/移动引用同步** | rename 只改文件系统、引用全部断链 → 索引同步+打开标签路径修正+引用批量改写（确认弹窗+dry-run） | 知识库规模化阻断点；不修复则图谱/反链/Database 全建在沙上 | 中-高 | P0（建议提前） |
 | 5 | **安全修复包** | S1 凭证明文/S2 签名可跳过/S3 权限/N1 三个覆盖写命令无授权根校验 → fail-closed 修复 | 数据泄露面；N1 是本轮新发现的高危缺口 | 低-中 | P0 |
@@ -366,7 +366,7 @@ Rust: main.rs ─┬─ AgentSupervisor(agent-runtime/)  ├─ ConverterManager
 | P1-6 | 图片优化（WebP 转换/压缩/尺寸调整，本地处理+原图保留） | 任务书核心 | 中 | 低 | 依赖决策（sharp 提为依赖或 Rust image crate） |
 | P1-7 | 专注写作+打字机模式+阅读进度 | 任务书核心 | 中 | 低 | workspaceMode 扩展+Monaco revealOffset |
 | P1-8 | 大纲优化（scrollspy+搜索+层级折叠） | 任务书核心 | 低-中 | 低 | ImmersiveOutline/OutlinePanel 复用 [data-source-line] |
-| P1-9 | PDF 书签/TOC 页码（两遍导出或 PDF outline 注入——先评估再投入） | 专业导出 | 高 | 高 | pdf/ 模块（Morz macOS/Linux 也无书签，有行业先例可接受降级） |
+| P1-9 | PDF 书签/TOC 页码（两遍导出或 PDF outline 注入——先评估再投入） | 专业导出 | 高 | 高 | pdf/ 模块（参考实现 macOS/Linux 也无书签，有行业先例可接受降级） |
 | P1-10 | DOCX 增强（图片对齐/图注/Callout/块公式转图） | 专业导出 | 低-中 | 低 | docxExport.ts（不换库） |
 | P1-11 | 跨平台兼容与性能（文件树虚拟化/SSE O(n²)/macOS 回收站补齐/索引持久化） | 任务书核心 | 中-高 | 中 | Sidebar/client.rs/recycle.rs/knowledgeIndex.ts |
 | P1-12 | 图片管线统一抽象（ImageSource 接口层收敛四套实现） | 架构还债 | 中 | 中 | services/ |
@@ -429,7 +429,7 @@ Rust: main.rs ─┬─ AgentSupervisor(agent-runtime/)  ├─ ConverterManager
 | 社区主题发布/分发 | 同上；且涉及账户体系与内容审核，超出本地编辑器定位 | 导出/导入主题文件即为最小分发单元 |
 | 在线主题下载/更新 | 依赖市场基建；引入网络依赖违背本地优先 | loader 已分离"本地目录"与"未来远程源" |
 | 第三方主题商城 | 商业/生态决策，未定 | — |
-| 高级 DQL | 任务书明确仅基础查询；完整查询语言工程量大且 Morz 自身也只做子集 | MetadataIndex.query 白名单字段设计可渐进扩展 |
+| 高级 DQL | 任务书明确仅基础查询；完整查询语言工程量大且参考实现自身也只做子集 | MetadataIndex.query 白名单字段设计可渐进扩展 |
 | 完整 Obsidian Dataview 兼容 | Dataview 语义庞大（dataviewjs/内联字段/多源），兼容承诺风险高 | Database 查询层独立于视图，未来可加方言 |
 | 超出需求的高级插件生态 | 当前声明式插件安全边界是资产；真代码插件需沙箱/权限/签名全新架构决策（handoff 文档已明确"不要主 WebView 执行第三方 JS"） | pluginManifest 白名单结构+ed25519 基建可复用 |
 | Android/PWA 平台 | 任务书范围 Win/mac/Linux | Tauri 架构本身可扩展 |
@@ -440,7 +440,7 @@ Rust: main.rs ─┬─ AgentSupervisor(agent-runtime/)  ├─ ConverterManager
 
 ## 十、审计结论
 
-Zeditor 工程成熟度明显高于典型个人项目：原子写、CAS 版本、回收站先记账后删除、搜索代际取消、声明式插件白名单、34 个验证脚本、强制 release notes 发布门禁，都是主动设计的痕迹。与 Morz 的差距**不在底座而在外围**：主题的用户资产化、表格计算层、知识管理闭环（重命名同步/图谱/查询）、图片资源管理、导出专业度（PDF 页码/书签、长图分页）。
+Zeditor 工程成熟度明显高于典型个人项目：原子写、CAS 版本、回收站先记账后删除、搜索代际取消、声明式插件白名单、34 个验证脚本、强制 release notes 发布门禁，都是主动设计的痕迹。与参考实现的差距**不在底座而在外围**：主题的用户资产化、表格计算层、知识管理闭环（重命名同步/图谱/查询）、图片资源管理、导出专业度（PDF 页码/书签、长图分页）。
 
 主要风险集中在：①既有 4 个 P0 安全项+新发现 N1 授权根覆盖缺口；②体验债（文件树无虚拟化、无会话恢复、长图裁切、PDF 页码失效）；③结构债（commands.rs 巨型文件、工作区状态错位、图片管线四套各自为政）。
 

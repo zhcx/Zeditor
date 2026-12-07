@@ -25,7 +25,7 @@
 新增 `src/themes/blueTopazPresets.ts`：
 - `interface BlueTopazPreset{id,label,labelEn,description,light:Record<string,string>,dark:Record<string,string>}`
 - `PRESET_TOKEN_KEYS`（7 个强调色族 token）：accent-color / accent-hover / brand-color / accent-soft / bg-app / bg-shell / bg-document
-- `BLUE_TOPAZ_PRESETS` 六套（参照 Morz BLUE-TOPAZ.md 命名，每套 light+dark）：
+- `BLUE_TOPAZ_PRESETS` 六套（参照参考实现 BLUE-TOPAZ.md 命名，每套 light+dark）：
   | id | 名称 | 强调色（light） |
   | --- | --- | --- |
   | topaz | 默认·蓝宝 | #2f7fd1 |

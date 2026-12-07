@@ -1,9 +1,9 @@
 # 阶段 1 复核报告：主题引擎基础（Theme Engine Foundation）
 
 - 日期：2026-12-06
-- 范围：Zeditor 对标 Morz 升级 · P0 主题系统
+- 范围：Zeditor 对标升级 · P0 主题系统
 - 前置：阶段 0（安全修复包）已完成，见 `docs/reviews/2026-12-06-phase0-security-fixes.md`
-- 依据：`docs/implementation/IMPLEMENTATION_ROADMAP.md` 阶段 1、`docs/architecture/MORZ_COMPARISON_AUDIT.md` §7 第一阶段文件清单
+- 依据：`docs/implementation/IMPLEMENTATION_ROADMAP.md` 阶段 1、`docs/architecture/REFERENCE_COMPARISON_AUDIT.md` §7 第一阶段文件清单
 - 用户确认：按 12 阶段顺序执行（m00300/m00301）、进入阶段 1（m00461）
 
 ---

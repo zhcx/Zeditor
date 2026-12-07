@@ -1,6 +1,6 @@
 # 阶段 9 报告 · 专业导出（DOCX 增强）
 
-> Zeditor 对标 Morz 升级 · P0/P1 实施 · 阶段 9
+> Zeditor 对标升级 · P0/P1 实施 · 阶段 9
 > 日期：2026-12-06 · 分支：fix/code-file-highlighting · 基线 HEAD 10a04d9（v0.7.2）
 > 路线图：docs/implementation/IMPLEMENTATION_ROADMAP.md:150-152（专业导出 P1-9/P1-10）
 
@@ -125,7 +125,7 @@ MenuBar.tsx:810  createDocx(snapshot.content, { ..., loadImage, loadDiagram })
 
 **评估**：Zeditor PDF 走 `headless_chrome` 的 `PrintToPdf`（src-tauri/src/pdf/chrome.rs）。核查 `PrintToPdfOptions`（chrome.rs:209 构造）：仅 `header_template`（阶段 4 置空 `Some("")` 阻断 file:// URL 泄露）、`footer_template`（pdf_footer_template() 提供页码页脚）、landscape/margin/scale 等——**Chrome PrintToPdf API 原生不支持 PDF outline/bookmark（书签）参数**。
 
-**为何不注入**：实现书签需 PDF 后处理库（如 pdf-writer/lopdf 类）解析页面并注入 outline，且需「heading → 页码」映射（两遍导出或 DOM 测量），脆弱且引重依赖。roadmap:150-152 明确「先评估再投入，Morz 在 macOS/Linux 也无书签，行业先例可接受降级」。
+**为何不注入**：实现书签需 PDF 后处理库（如 pdf-writer/lopdf 类）解析页面并注入 outline，且需「heading → 页码」映射（两遍导出或 DOM 测量），脆弱且引重依赖。roadmap:150-152 明确「先评估再投入，参考实现在 macOS/Linux 也无书签，行业先例可接受降级」。
 
 **裁定**：保留现有**体内 TOC**（exportTemplates.ts 生成 `<ol>` 目录，阶段 4 已处理页码渲染），不实现 PDF 书签。降级理由记录在案，后续若引入可靠 PDF 后处理依赖再评估。
 
@@ -155,4 +155,4 @@ MenuBar.tsx:810  createDocx(snapshot.content, { ..., loadImage, loadDiagram })
 
 ---
 
-*报告生成：2026-12-06 · Zeditor Morz 对标升级 · 阶段 9（专业导出）*
+*报告生成：2026-12-06 · Zeditor 对标升级 · 阶段 9（专业导出）*

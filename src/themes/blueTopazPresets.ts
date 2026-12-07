@@ -1,7 +1,7 @@
 /**
  * Blue Topaz 六套配色预设（阶段 2 暂缓项，现补全）。
  *
- * 参考 Morz Blue Topaz 的六套配色（默认·蓝宝 / Simplicity 极简 / Avocado 牛油果 /
+ * 参考 Blue Topaz 的六套配色（默认·蓝宝 / Simplicity 极简 / Avocado 牛油果 /
  * Honey milk 蜂蜜牛奶 / Hazelnut chocolate 榛子巧克力 / Autumn 秋），每套含明暗两版。
  * 预设以「token 覆盖集」形式表达，可叠加到 blue-topaz / blue-topaz-dark 基础主题之上
  * （复用阶段 2 的 theme_overrides 机制）。

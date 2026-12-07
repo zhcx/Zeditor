@@ -1,5 +1,5 @@
 // Zeditor 主题系统：6 套旗舰配色方案（阶段 1 起仅保留此 6 套）。
-// 命名与分组参考 Morz / ColaMD 主题体系，并结合各主题的官方/社区色板：
+// 命名与分组参考实现 / ColaMD 主题体系，并结合各主题的官方/社区色板：
 //   浅色：Ocean Blue、纸张(Paper)、蓝晶(Blue Topaz)
 //   深色：Midnight、纸张(Paper Dark)、蓝晶(Blue Topaz Dark)
 //
@@ -293,7 +293,7 @@ const darkTerminal = (over: Partial<ThemeTerminal>): ThemeTerminal => ({
 });
 
 export const THEMES: ThemeDefinition[] = [
-  // ─────────────────────────── Morz 对标新主题（阶段 1） ───────────────────────────
+  // ─────────────────────────── 参考实现对标新主题（阶段 1） ───────────────────────────
   // Ocean Blue / Midnight / Paper / Blue Topaz 四套基础主题。旗舰对 Ocean Blue↔Midnight
   // 共享 lightBase/darkBase 色值（vars={}）；Paper / Blue Topaz 用独立色板。
   // 规范产物在 themes/builtin/*，themeTokens.test.ts 校验文件色板与注册表一致（防漂移）。
@@ -376,7 +376,7 @@ export const THEMES: ThemeDefinition[] = [
     darkTerminal({}),
     'blue-topaz',
     {
-      // 蓝晶深色标题梯度：绿→青→蓝→紫（参考 Morz Blue Topaz 签名），亮色对深色背景可读。
+      // 蓝晶深色标题梯度：绿→青→蓝→紫（参考 Blue Topaz 签名），亮色对深色背景可读。
       h1: '#6fcf97', h2: '#56c8d8', h3: '#6db3f2', h4: '#8b9ff0', h5: '#a78bfa', h6: '#9fb0c8',
       link: '#6db3f2',
     },

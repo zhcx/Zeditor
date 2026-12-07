@@ -1,6 +1,6 @@
 # Zeditor 升级变更日志（Changelog）
 
-> P0/P1 对标 Morz 升级，阶段 0–10。分支 `fix/code-file-highlighting`，基线 HEAD `10a04d9`（v0.7.2）。所有改动**尚未提交**（累积工作树）。各阶段详细报告见 `docs/reviews/2026-12-0{4,6,7}-*.md`。
+> P0/P1 对标升级，阶段 0–10。分支 `fix/code-file-highlighting`，基线 HEAD `10a04d9`（v0.7.2）。所有改动**尚未提交**（累积工作树）。各阶段详细报告见 `docs/reviews/2026-12-0{4,6,7}-*.md`。
 
 ## 阶段 0 — 安全修复包（P0-1）
 

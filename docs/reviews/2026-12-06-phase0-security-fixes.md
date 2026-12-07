@@ -2,7 +2,7 @@
 
 - 日期：2026-12-06
 - 仓库：D:\Projects\Zeditor，分支 fix/code-file-highlighting，HEAD 10a04d9（v0.7.2）
-- 阶段范围：审计安全发现包 S1–S4 + N1–N3（见 docs/architecture/MORZ_COMPARISON_AUDIT.md 第五节）
+- 阶段范围：审计安全发现包 S1–S4 + N1–N3（见 docs/architecture/REFERENCE_COMPARISON_AUDIT.md 第五节）
 - 硬约束：不得破坏现有功能 / 用户数据 / 配置 / 主题 / 工作区
 
 ---
