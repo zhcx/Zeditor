@@ -1,0 +1,11 @@
+{
+  "id": "paper",
+  "name": "Paper",
+  "version": "1.0.0",
+  "author": "Zeditor",
+  "description": "纸张质感：暖米色主窗口 #F4F0E6、写作区 #FBF9F4、强调色 #A53F2B、正文 #302D29；含明暗两模式。",
+  "modes": ["light", "dark"],
+  "light": "light.css",
+  "dark": "dark.css",
+  "export": "export.css"
+}

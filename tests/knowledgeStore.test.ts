@@ -109,6 +109,26 @@ test('upsertCurrentContent 增量更新服务并递增 revision', () => {
   assert.equal(store.getState().revision, revision + 1);
 });
 
+test('removeRoot 删除根目录并持久化，移除激活根后切换到下一根并扫描', () => {
+  storage.set('zeditor.workspace-roots', JSON.stringify(['C:/a', 'C:/b']));
+  const { index, calls } = fixture();
+  const store = createKnowledgeStore(index);
+  assert.deepEqual(store.getState().roots, ['C:/a', 'C:/b']);
+  assert.equal(store.getState().activeRoot, 'C:/a');
+  const revision = store.getState().revision;
+  store.getState().removeRoot('C:/a');
+  assert.deepEqual(store.getState().roots, ['C:/b']);
+  assert.equal(store.getState().activeRoot, 'C:/b');
+  assert.ok(store.getState().revision > revision);
+  assert.deepEqual(JSON.parse(storage.get('zeditor.workspace-roots')!), ['C:/b']);
+  assert.equal(calls.filter(call => call.method === 'scan').length, 1);
+  assert.deepEqual(calls.find(call => call.method === 'scan')?.args, ['C:/b']);
+  store.getState().removeRoot('C:/b');
+  assert.deepEqual(store.getState().roots, []);
+  assert.equal(store.getState().activeRoot, '');
+  assert.deepEqual(JSON.parse(storage.get('zeditor.workspace-roots')!), []);
+});
+
 test('selectors 按需查询索引，不在 Zustand state 中复制文档', async () => {
   const { index } = fixture();
   const store = createKnowledgeStore(index);

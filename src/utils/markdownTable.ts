@@ -80,7 +80,19 @@ export type TableAction =
   | 'align-right'
   | 'align-none'
   | 'format'
-  | 'table-delete';
+  | 'table-delete'
+  /** 按当前列对正文行升序/降序排序（表头不动，数值感知）。 */
+  | 'sort-asc'
+  | 'sort-desc'
+  /** 上下移动当前正文行（表头与其余正文行不参与交换）。 */
+  | 'row-move-up'
+  | 'row-move-down'
+  /** 左右移动当前列（连带对齐方式一起交换）。 */
+  | 'column-move-left'
+  | 'column-move-right'
+  /** 沿当前列向下 / 沿当前行向右自动填充（数字递增、文本重复）。 */
+  | 'fill-down'
+  | 'fill-right';
 
 const MIN_COLUMN_WIDTH = 3;
 const DELIMITER_PATTERN = /^:?-+:?$/;
@@ -452,6 +464,133 @@ export function formatTableSource(content: string, offset: number): TableEdit | 
   });
 }
 
+/** 把单元格解析为可排序数值：忽略千分位逗号，非纯数值返回 null。 */
+function sortableNumber(text: string): number | null {
+  const normalized = text.trim().replace(/,/g, '');
+  if (normalized === '' || !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(normalized)) return null;
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** 排序比较：空单元格恒排最后；双方均为纯数值按数值比较，否则按中文 locale 比较。返回 -1/0/1。 */
+export function compareTableCells(a: string, b: string): number {
+  const aEmpty = a.trim() === '';
+  const bEmpty = b.trim() === '';
+  if (aEmpty && bEmpty) return 0;
+  if (aEmpty) return 1;
+  if (bEmpty) return -1;
+  const numA = sortableNumber(a);
+  const numB = sortableNumber(b);
+  if (numA !== null && numB !== null) return Math.sign(numA - numB);
+  return Math.sign(a.localeCompare(b, 'zh'));
+}
+
+/** 按当前列对正文行升序/降序排序（表头不参与，空值沉底）。 */
+export function sortTableColumn(content: string, offset: number, direction: 'asc' | 'desc'): TableEdit | null {
+  const table = parseTableAt(content, offset);
+  if (!table) return null;
+  const position = cellPositionAt(table, offset);
+  if (!position) return null;
+
+  const rows = dataRowsOf(table);
+  const column = Math.min(position.column, table.columns - 1);
+  const focusRow = dataRowIndexAt(table, position);
+  if (rows.length <= 2) return formatTableSource(content, offset);
+
+  const header = rows[0];
+  const body = rows.slice(1).sort((left, right) => {
+    const result = compareTableCells(left[column] ?? '', right[column] ?? '');
+    return direction === 'desc' ? -result : result;
+  });
+  return rebuild(table, [header, ...body], table.aligns, { row: focusRow, column });
+}
+
+/** 上下移动当前正文行（表头不参与交换，越界返回 null）。 */
+export function moveRow(content: string, offset: number, direction: 'up' | 'down'): TableEdit | null {
+  const table = parseTableAt(content, offset);
+  if (!table) return null;
+  const position = cellPositionAt(table, offset);
+  if (!position) return null;
+
+  const rows = dataRowsOf(table);
+  const target = dataRowIndexAt(table, position);
+  const swapWith = direction === 'up' ? target - 1 : target + 1;
+  // 正文行为 dataRows[1..]：上移不得越过表头，下移不得越过末行。
+  if (target < 1 || swapWith < 1 || swapWith > rows.length - 1) return null;
+  const moved = [...rows];
+  [moved[target], moved[swapWith]] = [moved[swapWith], moved[target]];
+  return rebuild(table, moved, table.aligns, { row: swapWith, column: Math.min(position.column, table.columns - 1) });
+}
+
+/** 左右移动当前列（单元格与对齐方式一起交换，越界或单列返回 null）。 */
+export function moveColumn(content: string, offset: number, direction: 'left' | 'right'): TableEdit | null {
+  const table = parseTableAt(content, offset);
+  if (!table) return null;
+  const position = cellPositionAt(table, offset);
+  if (!position) return null;
+  if (table.columns <= 1) return null;
+
+  const from = position.column;
+  const to = direction === 'left' ? from - 1 : from + 1;
+  if (to < 0 || to > table.columns - 1) return null;
+
+  const rows = dataRowsOf(table).map((row) => {
+    const next = [...row];
+    [next[from], next[to]] = [next[to], next[from]];
+    return next;
+  });
+  const aligns = [...table.aligns];
+  [aligns[from], aligns[to]] = [aligns[to], aligns[from]];
+  return rebuild(table, rows, aligns, { row: dataRowIndexAt(table, position), column: to });
+}
+
+/** 自动填充值：纯数值 +step；末尾含数字则递增该数字并保留前后缀；否则重复原值。 */
+export function autoIncrementValue(text: string, step = 1): string {
+  const trimmed = text.trim();
+  if (trimmed === '') return '';
+  const pure = trimmed.replace(/,/g, '');
+  if (/^[+-]?\d+(\.\d+)?$/.test(pure)) return String(Number(pure) + step);
+  const match = trimmed.match(/^(.*?)(\d+(?:\.\d+)?)(.*)$/);
+  if (match) {
+    const [, prefix, num, suffix] = match;
+    return `${prefix}${Number(num) + step}${suffix}`;
+  }
+  return trimmed;
+}
+
+/** 沿当前列向下 / 沿当前行向右填充（填充柄）：数字递增、文本重复，从当前格 onward。 */
+export function fillCells(content: string, offset: number, direction: 'down' | 'right'): TableEdit | null {
+  const table = parseTableAt(content, offset);
+  if (!table) return null;
+  const position = cellPositionAt(table, offset);
+  if (!position) return null;
+
+  const rows = dataRowsOf(table);
+  const column = Math.min(position.column, table.columns - 1);
+  const focusRow = dataRowIndexAt(table, position);
+  if (direction === 'down') {
+    let previous = rows[focusRow]?.[column] ?? '';
+    for (let row = focusRow + 1; row < rows.length; row += 1) {
+      rows[row][column] = autoIncrementValue(previous);
+      previous = rows[row][column];
+    }
+  } else {
+    let previous = rows[focusRow]?.[column] ?? '';
+    for (let col = column + 1; col < table.columns; col += 1) {
+      rows[focusRow][col] = autoIncrementValue(previous);
+      previous = rows[focusRow][col];
+    }
+  }
+  return rebuild(table, rows, table.aligns, { row: focusRow, column });
+}
+
+/** 取光标所在表格的正文行（含表头，rows[0] 为表头），供复制/导出；不在表格内返回 null。 */
+export function tableDataRows(content: string, offset: number): string[][] | null {
+  const table = parseTableAt(content, offset);
+  if (!table) return null;
+  return dataRowsOf(table);
+}
+
 /** 删除整张表格（连同换行）。 */
 export function deleteTable(content: string, offset: number): TableEdit | null {
   const table = parseTableAt(content, offset);
@@ -552,6 +691,14 @@ export function applyTableAction(content: string, offset: number, action: TableA
     case 'align-none': return setColumnAlignment(content, offset, 'none');
     case 'format': return formatTableSource(content, offset);
     case 'table-delete': return deleteTable(content, offset);
+    case 'sort-asc': return sortTableColumn(content, offset, 'asc');
+    case 'sort-desc': return sortTableColumn(content, offset, 'desc');
+    case 'row-move-up': return moveRow(content, offset, 'up');
+    case 'row-move-down': return moveRow(content, offset, 'down');
+    case 'column-move-left': return moveColumn(content, offset, 'left');
+    case 'column-move-right': return moveColumn(content, offset, 'right');
+    case 'fill-down': return fillCells(content, offset, 'down');
+    case 'fill-right': return fillCells(content, offset, 'right');
     default: return null;
   }
 }

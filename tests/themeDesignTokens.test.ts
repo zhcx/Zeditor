@@ -9,18 +9,18 @@ const rgb = (value: string) => {
   return color;
 };
 
-test('保留 12 套主题 ID、名称与明暗分组', () => {
-  assert.deepEqual(THEMES.map(theme => theme.id), [
-    'vscode-light', 'elegant-light', 'notion-light', 'writer-light', 'bear-light', 'sepia-light',
-    'vscode-dark', 'gruvbox-dark', 'midnight-dark', 'solarized-dark', 'nord-dark', 'dracula-dark',
-  ]);
-  assert.equal(THEMES.filter(theme => theme.mode === 'light').length, 6);
-  assert.equal(THEMES.filter(theme => theme.mode === 'dark').length, 6);
+test('注册表仅保留阶段 1 新增的 6 套旗舰主题', () => {
+  const ids = THEMES.map(theme => theme.id);
+  assert.deepEqual(ids, [
+    'ocean-blue', 'midnight', 'paper', 'paper-dark', 'blue-topaz', 'blue-topaz-dark',
+  ], '应仅保留 6 套旗舰主题且顺序不变');
+  assert.equal(THEMES.filter(theme => theme.mode === 'light').length, 3);
+  assert.equal(THEMES.filter(theme => theme.mode === 'dark').length, 3);
 });
 
 test('旗舰浅色与深色主题使用指定的 Zeditor 语义配色', () => {
-  const light = THEMES.find(theme => theme.id === 'vscode-light')!.vars;
-  const dark = THEMES.find(theme => theme.id === 'vscode-dark')!.vars;
+  const light = THEMES.find(theme => theme.id === 'ocean-blue')!.vars;
+  const dark = THEMES.find(theme => theme.id === 'midnight')!.vars;
   assert.equal(light['bg-app'], '#f7f8fa');
   assert.equal(light['bg-panel'], '#eef1f5');
   assert.equal(light['bg-document'], '#ffffff');

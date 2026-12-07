@@ -145,6 +145,13 @@ impl Drop for TabGuard<'_> {
     }
 }
 
+/// PDF 页脚模板：Chrome 在页脚区域渲染 `.pageNumber` / `.totalPages` 占位符
+/// （仅当 `display_header_footer` 为真时生效）。提供干净的“页码 / 总页数”页脚，
+/// 替代 Chrome 默认页脚（含 URL / 日期 / 标题，导出文档通常不需要）。
+fn pdf_footer_template() -> String {
+    r#"<div style="font-size:10px;width:100%;text-align:center;color:#57606a;font-family:'Microsoft YaHei',-apple-system,sans-serif;"><span class="pageNumber"></span> / <span class="totalPages"></span></div>"#.to_string()
+}
+
 fn generate_pdf_via_chrome(
     html: &str,
     options: &PdfExportOptions,
@@ -213,6 +220,10 @@ fn generate_pdf_via_chrome(
         margin_bottom: Some(options.margin_mm as f64 / 25.4),
         margin_left: Some(options.margin_mm as f64 / 25.4),
         margin_right: Some(options.margin_mm as f64 / 25.4),
+        // 关闭 URL 泄露：未提供页眉模板时 Chrome 默认页眉会渲染 file:// 临时路径；
+        // 置空页眉模板阻断泄露（页码页脚由 footer_template 单独提供）。
+        header_template: Some(String::new()),
+        footer_template: Some(pdf_footer_template()),
         ..Default::default()
     };
 
@@ -253,5 +264,24 @@ impl TempHtmlFile {
 impl Drop for TempHtmlFile {
     fn drop(&mut self) {
         std::fs::remove_file(&self.path).ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn footer_template_contains_chrome_page_number_placeholders() {
+        let template = pdf_footer_template();
+        assert!(
+            template.contains(r#"class="pageNumber""#),
+            "页脚应包含 .pageNumber 占位符"
+        );
+        assert!(
+            template.contains(r#"class="totalPages""#),
+            "页脚应包含 .totalPages 占位符"
+        );
+        assert!(template.contains("<div"), "页脚应为 HTML 片段");
     }
 }

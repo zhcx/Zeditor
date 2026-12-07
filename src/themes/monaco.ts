@@ -1,5 +1,5 @@
 // 由主题定义构建 Monaco 编辑器主题（编辑器画布 + 语法高亮 + 差异对比 + 内建组件）。
-// 颜色全部派生自主题的 vars/syntax token，保证 12 套配色在编辑器内外的视觉一致。
+// 颜色全部派生自主题的 vars/syntax token，保证各主题在编辑器内外的视觉一致。
 import { getThemeById, themeModeOf, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID, type ThemeDefinition } from './index';
 
 export interface MonacoTokenThemeRule {

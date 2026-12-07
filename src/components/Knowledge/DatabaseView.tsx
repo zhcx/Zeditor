@@ -5,6 +5,9 @@ import { useKnowledgeStore } from '../../stores/knowledgeStore.ts';
 import type { NoteMetadata } from '../../utils/metadataIndex.ts';
 import { databaseRecord, downloadKnowledgeJson, noteDue, noteStatus, propertyText, useKnowledgeDocumentOpener, type KnowledgeViewProps } from './knowledgeModel.ts';
 import { KnowledgeEmpty, KnowledgeError } from './KnowledgeStates.tsx';
+import { runDatabaseQuery } from '../../utils/databaseQuery.ts';
+import { DatabaseQueryResults } from './DatabaseQueryResults.tsx';
+import { DatabaseQueryBuilder } from './DatabaseQueryBuilder.tsx';
 
 export function DatabaseView({ onOpenDocument, onCreateNote }: KnowledgeViewProps) {
   const revision = useKnowledgeStore(state => state.revision);
@@ -15,11 +18,14 @@ export function DatabaseView({ onOpenDocument, onCreateNote }: KnowledgeViewProp
   const [tag, setTag] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [mode, setMode] = useState<'table' | 'board'>('table');
+  const [queryText, setQueryText] = useState('');
   const { openDocument, error } = useKnowledgeDocumentOpener(onOpenDocument);
   const allNotes = useMemo(() => {
     void revision; void activeRoot;
     return knowledgeIndexService.all();
   }, [revision, activeRoot]);
+  const queryActive = queryText.trim().length > 0;
+  const queryOutcome = useMemo(() => (queryActive ? runDatabaseQuery(queryText, allNotes) : null), [queryActive, queryText, allNotes]);
   const notes = useMemo(() => allNotes.filter(note => {
     if (status === '未设置' ? propertyText(note.properties.status) : status && noteStatus(note) !== status) return false;
     if (tag && !note.tags.includes(tag)) return false;
@@ -39,6 +45,7 @@ export function DatabaseView({ onOpenDocument, onCreateNote }: KnowledgeViewProp
       <AppIcon name="star" size={14} />
     </button>
   );
+  const queryResultCount = queryOutcome?.error ? 0 : queryOutcome ? (queryOutcome.query?.type === 'task' ? queryOutcome.tasks.length : queryOutcome.rows.length) : 0;
 
   return (
     <div className="knowledge-database">
@@ -59,9 +66,20 @@ export function DatabaseView({ onOpenDocument, onCreateNote }: KnowledgeViewProp
         <button type="button" onClick={exportJson}><AppIcon name="download" size={14} />JSON</button>
         <button type="button" onClick={onCreateNote}><AppIcon name="filePlus" size={14} />新建</button>
       </div>
-      <div className="knowledge-result-count">{notes.length} 篇笔记{favoritesOnly ? ' · 仅收藏' : ''}</div>
+      <DatabaseQueryBuilder value={queryText} onChange={setQueryText} tags={tags} statuses={statuses} />
+      <div className="knowledge-result-count">
+        {queryActive ? `${queryResultCount} 条结果` : `${notes.length} 篇笔记${favoritesOnly ? ' · 仅收藏' : ''}`}
+      </div>
       {error && <KnowledgeError message={error} />}
-      {!notes.length ? (
+      {queryActive ? (
+        queryOutcome?.error ? (
+          <KnowledgeError message={queryOutcome.error} />
+        ) : queryOutcome && (queryOutcome.rows.length > 0 || queryOutcome.tasks.length > 0) ? (
+          <DatabaseQueryResults outcome={queryOutcome} onOpenDocument={onOpenDocument} />
+        ) : (
+          <KnowledgeEmpty title="没有匹配的笔记" icon="database"><p>调整查询条件后再试。</p></KnowledgeEmpty>
+        )
+      ) : !notes.length ? (
         <KnowledgeEmpty title={allNotes.length ? '没有匹配的笔记' : '知识库还是空的'} icon="database">
           <p>{allNotes.length ? '调整状态、标签或收藏筛选后再试。' : '创建第一篇笔记，或刷新已有文件夹。'}</p>
           {onCreateNote && <button type="button" onClick={onCreateNote}><AppIcon name="filePlus" size={15} />新建笔记</button>}

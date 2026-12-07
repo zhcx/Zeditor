@@ -191,3 +191,89 @@ body > .font-picker-dropdown .font-picker-item.active {
 body > .font-picker-dropdown .font-picker-item.selected {
   background: var(--accent-soft);
 }
+
+/* ── 主题预览与主题级配色自定义（阶段 2：声明式设置 schema + theme_overrides） ── */
+
+.settings-panel .settings-main .theme-preview-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-panel .settings-main .theme-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--ui-radius-sm);
+  flex: 0 0 auto;
+}
+
+.settings-panel .settings-main .theme-settings-toggle {
+  height: var(--ui-control-height-lg);
+  padding: 0 14px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-input);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+}
+.settings-panel .settings-main .theme-settings-toggle:hover { border-color: var(--border-strong); }
+
+.settings-panel .settings-main .theme-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--surface-subtle);
+}
+
+.settings-panel .settings-main .theme-token-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.settings-panel .settings-main .theme-token-row label {
+  flex: 0 0 96px;
+  font-size: var(--ui-font-size-md);
+  color: var(--ui-text-primary);
+}
+.settings-panel .settings-main .theme-token-row input[type="color"] {
+  width: 44px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-input);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.settings-panel .settings-main .theme-token-value {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: var(--ui-font-size-sm, 12px);
+  color: var(--text-secondary);
+}
+
+.settings-panel .settings-main .theme-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.settings-panel .settings-main .theme-settings-reset {
+  height: var(--ui-control-height-lg);
+  padding: 0 14px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+}
+.settings-panel .settings-main .theme-settings-reset:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+.settings-panel .settings-main .theme-settings-reset:disabled { opacity: 0.5; cursor: default; }

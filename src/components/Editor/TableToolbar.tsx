@@ -8,6 +8,10 @@ const actionIcons: Record<TableAction, IconName> = {
   'column-left': 'arrowLeft', 'column-right': 'arrowRight', 'column-delete': 'trash',
   'align-left': 'alignLeft', 'align-center': 'alignCenter', 'align-right': 'alignRight', 'align-none': 'table',
   format: 'sliders', 'table-delete': 'trash',
+  'sort-asc': 'chevronUp', 'sort-desc': 'chevronDown',
+  'row-move-up': 'arrowUp', 'row-move-down': 'arrowDown',
+  'column-move-left': 'arrowLeft', 'column-move-right': 'arrowRight',
+  'fill-down': 'arrowDown', 'fill-right': 'arrowRight',
 };
 
 interface TableToolbarProps {
@@ -72,6 +76,26 @@ const ALIGN_ACTIONS: { action: TableAction; label: string; title: string; alignm
   { action: 'align-left', label: '左', title: '当前列左对齐', alignment: 'left' },
   { action: 'align-center', label: '中', title: '当前列居中', alignment: 'center' },
   { action: 'align-right', label: '右', title: '当前列右对齐', alignment: 'right' },
+];
+
+/** 按当前列排序正文行（表头不动，数值感知）。 */
+const SORT_ACTIONS: ToolbarEntry[] = [
+  { action: 'sort-asc', label: '升序', title: '按当前列升序排序' },
+  { action: 'sort-desc', label: '降序', title: '按当前列降序排序' },
+];
+
+/** 移动当前行/列（表头不参与交换）。 */
+const MOVE_ACTIONS: ToolbarEntry[] = [
+  { action: 'row-move-up', label: '上移行', title: '将当前行上移' },
+  { action: 'row-move-down', label: '下移行', title: '将当前行下移' },
+  { action: 'column-move-left', label: '左移列', title: '将当前列左移' },
+  { action: 'column-move-right', label: '右移列', title: '将当前列右移' },
+];
+
+/** 填充柄：沿当前列向下 / 沿当前行向右自动填充（数字递增、文本重复）。 */
+const FILL_ACTIONS: ToolbarEntry[] = [
+  { action: 'fill-down', label: '下填充', title: '沿当前列向下自动填充' },
+  { action: 'fill-right', label: '右填充', title: '沿当前行向右自动填充' },
 ];
 
 /**
@@ -146,6 +170,9 @@ export function TableToolbar({ anchorLeft, anchorTop, anchorBottom, alignment, c
           </button>
         ))}
       </div>
+      <div className="table-toolbar-group">{SORT_ACTIONS.map(renderEntry)}</div>
+      <div className="table-toolbar-group">{MOVE_ACTIONS.map(renderEntry)}</div>
+      <div className="table-toolbar-group">{FILL_ACTIONS.map(renderEntry)}</div>
       <div className="table-toolbar-group">
         <button
           type="button"

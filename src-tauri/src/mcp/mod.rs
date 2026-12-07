@@ -100,6 +100,9 @@ impl McpBridge {
             serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
+        // S3: 桥接文件含访问令牌，Unix 上收紧为仅当前用户可读写（0600）。
+        // Windows 由 ACL 管理权限，此调用为 no-op（无副作用）。复用 clients 既有模式。
+        clients::set_new_file_permissions(&info_path);
 
         let (shutdown_tx, _) = broadcast::channel::<()>(1);
         *self.shutdown.lock().await = Some(shutdown_tx.clone());

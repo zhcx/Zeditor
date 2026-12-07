@@ -78,3 +78,46 @@ export async function insertImageFromPath(sourcePath: string, alt?: string): Pro
 export async function insertImageFromBytes(dataBase64: string, extension: string, alt?: string): Promise<boolean> {
   return runImport(() => importImageBytes(dataBase64, extension), alt, '正在保存剪贴板图片…', '图片已复制到 .assets 并插入');
 }
+
+/** 桌面端 list_image_assets 的返回结构（camelCase 映射 Rust ImageAssetInfo）。 */
+export interface ImageAssetInfo {
+  fileName: string;
+  relativePath: string;
+  absolutePath: string;
+  size: number;
+  modifiedAt: number;
+}
+
+/** 列出文档同级 `.assets` 目录中的图片资源；浏览器预览模式返回空数组。 */
+export async function listImageAssets(documentPath: string): Promise<ImageAssetInfo[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<ImageAssetInfo[]>('list_image_assets', { documentPath });
+}
+
+/** 删除 `.assets` 中的图片资源；浏览器预览模式不支持。 */
+export async function deleteImageAsset(documentPath: string, assetName: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    throw new Error('浏览器预览模式不支持删除图片资源，请使用桌面版');
+  }
+  await invoke('delete_image_asset', { documentPath, assetName });
+}
+
+/** 桌面端 optimize_image_asset 的返回结构（camelCase 映射 Rust ImageOptimizeResult）。 */
+export interface ImageOptimizeResult {
+  originalFileName: string;
+  webpFileName: string;
+  originalSize: number;
+  webpSize: number;
+  savedBytes: number;
+}
+
+/** 将 `.assets` 中的图片转为无损 WebP（另存新文件、保留原图）；浏览器预览模式不支持。 */
+export async function optimizeImageAsset(
+  documentPath: string,
+  assetName: string,
+): Promise<ImageOptimizeResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('浏览器预览模式不支持优化图片资源，请使用桌面版');
+  }
+  return invoke<ImageOptimizeResult>('optimize_image_asset', { documentPath, assetName });
+}

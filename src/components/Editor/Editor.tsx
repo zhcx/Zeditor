@@ -1641,6 +1641,28 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
     foldingRangesChanged.fire(markdownFoldingProvider);
   }, [foldHeadings, foldIndentation, indentGuides]);
 
+  // 打字机模式：光标移动（键入 / 方向键 / 点击定位）后把当前行垂直居中；
+  // 滚轮浏览不移动光标，故不会干预阅读。依赖 editorReady 保证编辑器创建后再挂载监听。
+  useEffect(() => {
+    const editor = monacoRef.current;
+    if (!editor || settings.editor.typewriter !== true) return;
+    const centerCurrentLine = () => {
+      const position = editor.getPosition();
+      if (!position) return;
+      const layout = editor.getLayoutInfo();
+      const maxTop = Math.max(0, editor.getScrollHeight() - layout.height);
+      const target = Math.max(
+        0,
+        Math.min(editor.getTopForLineNumber(position.lineNumber) - layout.height / 2, maxTop),
+      );
+      if (Math.abs(editor.getScrollTop() - target) > 1) {
+        editor.setScrollTop(target, monaco.editor.ScrollType.Smooth);
+      }
+    };
+    const disposable = editor.onDidChangeCursorPosition(centerCurrentLine);
+    return () => disposable.dispose();
+  }, [settings.editor.typewriter, editorReady]);
+
   useEffect(() => {
     monacoRef.current?.updateOptions({
       fontSize: settings.appearance.font_size,

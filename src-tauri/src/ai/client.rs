@@ -1693,9 +1693,13 @@ pub async fn chat_streaming(
                         buffer.push_str(&text);
 
                         let mut stream_finished = false;
-                        while let Some(pos) = buffer.find("\n\n") {
-                            let event_str = buffer[..pos].to_string();
-                            buffer = buffer[pos + 2..].to_string();
+                        // 从移动偏移就地切分 SSE 事件，批量到达时保持线性；
+                        // 旧写法每个事件都把整个余量重新 to_string，累积成平方级复制。
+                        let mut start = 0;
+                        while let Some(relative) = buffer[start..].find("\n\n") {
+                            let pos = start + relative;
+                            let event_str = &buffer[start..pos];
+                            start = pos + 2;
 
                             for line in event_str.lines() {
                                 if let Some(data) = line.strip_prefix("data: ") {
@@ -1748,6 +1752,7 @@ pub async fn chat_streaming(
                                 }
                             }
                         }
+                        buffer = buffer.split_off(start);
                         if stream_finished {
                             break;
                         }

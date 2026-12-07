@@ -1,0 +1,11 @@
+{
+  "id": "midnight",
+  "name": "Midnight",
+  "version": "1.0.0",
+  "author": "Zeditor",
+  "description": "深色旗舰：主窗口 #171B22、侧栏 #1D232D、编辑区 #202733、交互蓝 #6EA8FE、正文 #E6EBF2；与 Ocean Blue 浅色主题配对。",
+  "modes": ["dark"],
+  "partner": "ocean-blue",
+  "dark": "dark.css",
+  "export": "export.css"
+}

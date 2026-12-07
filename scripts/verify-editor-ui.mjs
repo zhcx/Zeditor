@@ -51,7 +51,7 @@ try {
     const {useAppStore}=await import(source.match(/from ["']([^"']*appStore[.]ts[^"']*)["']/)[1]);
     window.__uiStore=useAppStore;
     const state=useAppStore.getState();
-    state.setSettings({...state.settings,appearance:{...state.settings.appearance,theme:'vscode-dark',language:'zh-CN'},editor:{...state.settings.editor,pin_toolbar:true}});
+    state.setSettings({...state.settings,appearance:{...state.settings.appearance,theme:'midnight',language:'zh-CN'},editor:{...state.settings.editor,pin_toolbar:true}});
     window.__plan=state.addTab({title:'写作计划.md',path:'web://demo/写作计划.md',content:${JSON.stringify(sampleDoc)}});
     window.__ideas=state.addTab({title:'灵感记录.md',content:'# 灵感记录'});
     state.setActiveTab(window.__plan);
@@ -125,8 +125,8 @@ try {
   })()`);
   assert.equal(themes.length, 12);
   assert.ok(themes.every(theme => theme.applied && !theme.overflow));
-  await evaluate("(() => {const state=window.__uiStore.getState();state.setSettings({...state.settings,appearance:{...state.settings.appearance,theme:'vscode-light'}});return true;})()");
-  await waitFor("document.documentElement.dataset.theme==='vscode-light'");
+  await evaluate("(() => {const state=window.__uiStore.getState();state.setSettings({...state.settings,appearance:{...state.settings.appearance,theme:'ocean-blue'}});return true;})()");
+  await waitFor("document.documentElement.dataset.theme==='ocean-blue'");
   await run(['screenshot', 'test-output/ui-after-light.png']);
   await run(['click', '[aria-label="设置"]']);
   await waitFor("document.querySelector('.settings-panel')");

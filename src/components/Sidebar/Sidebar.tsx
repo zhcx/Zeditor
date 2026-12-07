@@ -27,6 +27,7 @@ import {
 } from '../../utils/documentFormats';
 import { refreshWorkspaceFolderTree, replaceNodeChildren, type FileNode } from '../../utils/workspaceTree';
 import { deleteDocument, enqueueDocumentWrite, isPathWithin } from '../../utils/documentSafety';
+import { knowledgeIndexService } from '../../services/knowledgeIndex';
 import { FileTypeIcon } from './FileTypeIcon';
 import { useTabClose } from '../../hooks/useTabClose';
 import { PinnedSection } from '../Library/PinnedSection';
@@ -525,6 +526,37 @@ function ExplorerSidebar({ style }: SidebarProps) {
         // Refresh the parent folder
         const parentDir = renaming.path.replace(/[\\/][^\\/]+$/, '');
         void refreshWorkspaceFolder(parentDir);
+      }
+      // ── WikiLink 引用同步 + 索引/标签一致性（P0）──
+      if (isTauriRuntime() && /\.(md|markdown)$/i.test(renaming.path)) {
+        const oldPath = renaming.path;
+        const newFileName = renameValue.trim();
+        const roots = workspaceFolders.map(folder => folder.path);
+        try {
+          const preview = await invoke<{ updatedFiles: string[]; updatedLinks: number; skippedPathLinks: number; applied: boolean }>(
+            'update_wiki_references', { oldPath, newPath, roots, apply: false });
+          if (preview.updatedLinks > 0 || preview.skippedPathLinks > 0) {
+            const detail = `检测到 ${preview.updatedLinks} 处 WikiLink 引用（涉及 ${preview.updatedFiles.length} 个文件）`
+              + (preview.skippedPathLinks > 0 ? `；另有 ${preview.skippedPathLinks} 处路径式链接将跳过` : '');
+            const confirmed = await confirmDialog(`${detail}。是否同步更新这些引用？`, { title: '同步 WikiLink 引用', kind: 'info' });
+            if (confirmed) {
+              const result = await invoke<{ updatedFiles: string[]; updatedLinks: number; skippedPathLinks: number; applied: boolean }>(
+                'update_wiki_references', { oldPath, newPath, roots, apply: true });
+              for (const changed of result.updatedFiles) {
+                try {
+                  const doc = await invoke<{ content: string }>('read_text_document', { path: changed });
+                  knowledgeIndexService.upsert(changed, doc.content);
+                } catch { /* 尽力而为：单个文件重索引失败不阻断整体 */ }
+              }
+            }
+          }
+        } catch (error) {
+          console.error('WikiLink 引用同步失败:', error);
+        }
+        knowledgeIndexService.rename(oldPath, newPath);
+        useAppStore.setState(state => ({
+          tabs: state.tabs.map(tab => (tab.path === oldPath ? { ...tab, path: newPath, title: newFileName } : tab)),
+        }));
       }
     } catch (error) {
       console.error('重命名失败:', error);

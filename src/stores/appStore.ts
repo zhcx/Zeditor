@@ -68,6 +68,8 @@ export interface Settings {
     font_family: string;
     font_size: number;
     line_height: number;
+    /** 主题设置面板写入的按主题 token 覆盖：theme id → token 名（不带 --）→ 值。可选，缺省即无覆盖。 */
+    theme_overrides?: Record<string, Record<string, string>>;
   };
   editor: {
     auto_save_interval: number;
@@ -96,6 +98,10 @@ export interface Settings {
     auto_number_headings?: boolean;
     /** 预览中鼠标悬停链接时弹出内容预览卡片。 */
     link_preview?: boolean;
+    /** 打字机模式：源码 / 沉浸写作时当前行始终保持在视口中央（默认关闭，按需开启）。 */
+    typewriter?: boolean;
+    /** 阅读进度：沉浸阅读模式顶部显示滚动进度条（默认关闭）。 */
+    reading_progress?: boolean;
     favorite_emojis: string[];
     /**
      * Monaco 输入引擎路径：
@@ -442,7 +448,7 @@ const defaultSettings: Settings = {
   appearance: {
     ui_font_size: DEFAULT_UI_FONT_SIZE,
     letter_spacing: DEFAULT_LETTER_SPACING,
-    theme: 'vscode-dark',
+    theme: 'midnight',
     language: detectSystemLanguage(),
     ui_font_family: 'Microsoft YaHei',
     font_family: 'Microsoft YaHei',
@@ -466,6 +472,8 @@ const defaultSettings: Settings = {
     show_view_state_button: true,
     auto_number_headings: false,
     link_preview: true,
+    typewriter: false,
+    reading_progress: false,
     favorite_emojis: ['😀', '👍', '❤️', '🎉', '✅', '⚠️', '💡', '🚀'],
     input_engine: 'editContext',
   },

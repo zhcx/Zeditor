@@ -29,6 +29,7 @@ export function KnowledgePanel({ root, style, onOpenDocument }: KnowledgePanelPr
   const scanning = useKnowledgeStore(state => state.scanning);
   const error = useKnowledgeStore(state => state.error);
   const setRoot = useKnowledgeStore(state => state.setRoot);
+  const removeRoot = useKnowledgeStore(state => state.removeRoot);
   const scan = useKnowledgeStore(state => state.scan);
   const clearError = useKnowledgeStore(state => state.clearError);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -63,7 +64,7 @@ export function KnowledgePanel({ root, style, onOpenDocument }: KnowledgePanelPr
       </header>
 
       {!activeRoot ? (
-        <KnowledgeSetup roots={roots} onSelect={path => void setRoot(path)} busy={scanning} />
+        <KnowledgeSetup roots={roots} onSelect={path => void setRoot(path)} onRemove={path => removeRoot(path)} busy={scanning} />
       ) : (
         <>
           <div className="knowledge-root-bar">
@@ -71,6 +72,7 @@ export function KnowledgePanel({ root, style, onOpenDocument }: KnowledgePanelPr
             <select aria-label="知识库根目录" value={activeRoot} onChange={event => void setRoot(event.target.value)}>
               {[...new Set([...roots, activeRoot].filter(Boolean))].map(item => <option value={item} key={item}>{item}</option>)}
             </select>
+            <button type="button" className="knowledge-icon-button" aria-label="移除当前知识库" title="移除当前知识库" disabled={scanning} onClick={() => removeRoot(activeRoot)}><AppIcon name="close" size={14} /></button>
           </div>
           {!searchOpen && <><KnowledgeSummary /><KnowledgeTabs /></>}
           {scanning && <KnowledgeLoading />}

@@ -1,0 +1,11 @@
+{
+  "id": "ocean-blue",
+  "name": "Ocean Blue",
+  "version": "1.0.0",
+  "author": "Zeditor",
+  "description": "默认商务蓝：主窗口 #F7F8FA、编辑区 #FFFFFF、品牌蓝 #173E7A、交互蓝 #356AE6、正文 #202938；与 Midnight 深色主题配对。",
+  "modes": ["light"],
+  "partner": "midnight",
+  "light": "light.css",
+  "export": "export.css"
+}

@@ -40,7 +40,7 @@ try {
   await waitFor("document.querySelector('.open-editor-row')");
   await loadStore();
   const exampleDoc = '# 排版设置\n\n文字间距将同步到编辑器与预览。';
-  await evaluate(`(()=>{const s=window.__settingsStore.getState();s.setSettings({...s.settings,appearance:{...s.settings.appearance,theme:'vscode-dark',language:'zh-CN',ui_font_size:13,letter_spacing:0.6},editor:{...s.settings.editor,pin_toolbar:true}});s.addTab({title:'排版设置测试.md',path:'web://demo/排版设置测试.md',content:${JSON.stringify(exampleDoc)}});s.setSettingsOpen(true);return true;})()`);
+  await evaluate(`(()=>{const s=window.__settingsStore.getState();s.setSettings({...s.settings,appearance:{...s.settings.appearance,theme:'midnight',language:'zh-CN',ui_font_size:13,letter_spacing:0.6},editor:{...s.settings.editor,pin_toolbar:true}});s.addTab({title:'排版设置测试.md',path:'web://demo/排版设置测试.md',content:${JSON.stringify(exampleDoc)}});s.setSettingsOpen(true);return true;})()`);
   await waitFor("document.querySelector('[aria-label=界面字号]') && document.querySelector('.monaco-editor .view-lines')");
   assert.equal((await typography()).gap, '0.6px');
   await run(['screenshot', 'test-output/typography-settings.png']);

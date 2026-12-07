@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createOutlineDetectionKey,
+  filterCollapsedHeadings,
+  findCollapsibleHeadingLines,
   parseMarkdownHeadings,
+  resolveActiveHeading,
   selectActiveDocumentContent,
   shouldAutoRevealOutline,
 } from '../src/utils/markdownOutline.ts';
@@ -71,4 +74,47 @@ test('automatically reveals an outline when headings first appear in a document'
   assert.equal(shouldAutoRevealOutline(emptyKey, headingKey, true, false), true);
   assert.equal(shouldAutoRevealOutline(headingKey, headingKey, true, false), false);
   assert.equal(shouldAutoRevealOutline(null, createOutlineDetectionKey('document-b', false), false, false), false);
+});
+
+test('resolveActiveHeading locates the section owning the current source line', () => {
+  const headings = [
+    { level: 1, text: 'A', line: 5 },
+    { level: 1, text: 'B', line: 10 },
+    { level: 2, text: 'B1', line: 15 },
+  ];
+  assert.equal(resolveActiveHeading(headings, 0), null);
+  assert.equal(resolveActiveHeading(headings, 4), null);
+  assert.equal(resolveActiveHeading(headings, 5), 5);
+  assert.equal(resolveActiveHeading(headings, 9), 5);
+  assert.equal(resolveActiveHeading(headings, 10), 10);
+  assert.equal(resolveActiveHeading(headings, 15), 15);
+  assert.equal(resolveActiveHeading(headings, 100), 15);
+  assert.equal(resolveActiveHeading([], 3), null);
+});
+
+test('findCollapsibleHeadingLines marks headings that own deeper sub-headings', () => {
+  const headings = [
+    { level: 1, text: 'A', line: 1 },
+    { level: 2, text: 'A1', line: 5 },
+    { level: 1, text: 'B', line: 10 },
+    { level: 2, text: 'B1', line: 15 },
+    { level: 2, text: 'B2', line: 20 },
+  ];
+  assert.deepEqual([...findCollapsibleHeadingLines(headings)].sort((a, b) => a - b), [1, 10]);
+  assert.equal(findCollapsibleHeadingLines([{ level: 1, text: 'only', line: 1 }]).size, 0);
+  assert.equal(findCollapsibleHeadingLines([]).size, 0);
+});
+
+test('filterCollapsedHeadings hides only the subtree of collapsed headings', () => {
+  const headings = [
+    { level: 1, text: 'A', line: 1 },
+    { level: 2, text: 'A1', line: 5 },
+    { level: 3, text: 'A1a', line: 9 },
+    { level: 2, text: 'A2', line: 13 },
+    { level: 1, text: 'B', line: 17 },
+  ];
+  assert.equal(filterCollapsedHeadings(headings, new Set<number>()), headings);
+  assert.deepEqual(filterCollapsedHeadings(headings, new Set([1])).map((h) => h.line), [1, 17]);
+  assert.deepEqual(filterCollapsedHeadings(headings, new Set([5])).map((h) => h.line), [1, 5, 13, 17]);
+  assert.deepEqual(filterCollapsedHeadings(headings, new Set([1, 5])).map((h) => h.line), [1, 17]);
 });

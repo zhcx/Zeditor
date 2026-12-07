@@ -468,7 +468,7 @@ export function WysiwygEditor() {
   const pendingRevealRef = useRef<number | null>(null);
   const sourceDraftsRef = useRef(new Map<number, BlockSourceDraftLocation & { draft: string }>());
   const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
-  const theme = document.documentElement.dataset.theme || 'vscode-dark';
+  const theme = document.documentElement.dataset.theme || 'midnight';
   const [initialView] = useState(() => activeTabId ? editorViewMemory.peek(activeTabId, 'wysiwyg') : undefined);
   const initialViewRestored = useRef(false);
   const cancelInitialViewRestore = useCallback(() => {

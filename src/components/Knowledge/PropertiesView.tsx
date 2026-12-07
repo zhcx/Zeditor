@@ -15,7 +15,7 @@ const FIELDS = [
   { key: 'due', label: '截止日期' },
 ] as const;
 
-type PropertyKey = typeof FIELDS[number]['key'];
+const CORE_KEYS: string[] = FIELDS.map(field => field.key);
 
 export function PropertiesView() {
   const currentFile = useAppStore(state => state.currentFile);
@@ -28,8 +28,15 @@ export function PropertiesView() {
   const snapshotPath = currentFile;
   const snapshotTabId = activeTabId;
   const editable = Boolean(tab && tab.id === activeTabId && tab.path === currentFile && tab.content === content && !parsed.errors.length);
+  const entries = useMemo(() => {
+    const core = FIELDS.map(field => ({ key: field.key as string, label: field.label }));
+    const extra = Object.keys(parsed.data)
+      .filter(key => !CORE_KEYS.includes(key))
+      .map(key => ({ key, label: key }));
+    return [...core, ...extra];
+  }, [parsed.data]);
 
-  const commit = (key: PropertyKey, raw: string) => {
+  const commit = (key: string, raw: string) => {
     if (!editable || !snapshotTabId) return;
     try {
       const app = useAppStore.getState();
@@ -43,7 +50,7 @@ export function PropertiesView() {
         || latest.currentFile !== snapshotPath || latestTab?.path !== snapshotPath) {
         setError('编辑器身份已变化，未写入旧文档'); return;
       }
-      const value = key === 'tags'
+      const value = key === 'tags' || Array.isArray(parsed.data[key])
         ? raw.split(/[,，\s]+/).map(item => item.trim()).filter(Boolean)
         : raw.trim() || null;
       if (JSON.stringify(parsed.data[key]) === JSON.stringify(value)) { setError(null); return; }
@@ -60,27 +67,29 @@ export function PropertiesView() {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
   };
-  const blur = (key: PropertyKey) => (event: FocusEvent<HTMLInputElement>) => commit(key, event.currentTarget.value);
+  const blur = (key: string) => (event: FocusEvent<HTMLInputElement>) => commit(key, event.currentTarget.value);
   const enter = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
   };
-  const valueFor = (key: PropertyKey) => key === 'title'
-    ? propertyText(parsed.data.title ?? knowledgeIndexService.get(snapshotPath || '')?.title)
-    : propertyText(parsed.data[key]);
+  const valueFor = (key: string) => {
+    if (key === 'title') return propertyText(parsed.data.title ?? knowledgeIndexService.get(snapshotPath || '')?.title);
+    const value = parsed.data[key];
+    return Array.isArray(value) ? value.join(', ') : propertyText(value);
+  };
 
   if (!tab) return <KnowledgeEmpty title="没有当前文档" icon="notebook">打开一篇文档后可编辑 frontmatter 属性。</KnowledgeEmpty>;
   return (
     <div className="knowledge-properties">
       <div className="knowledge-toolbar"><span className="knowledge-hint">{snapshotPath || '未保存文档'}</span></div>
-      <p className="knowledge-hint">失焦或回车保存到编辑器；一次属性修改只产生一次全文替换。</p>
+      <p className="knowledge-hint">失焦或回车保存到编辑器；一次属性修改只产生一次全文替换；数组属性以逗号分隔，留空保存将移除该属性。</p>
       {parsed.errors.length > 0 && <KnowledgeError message={`YAML 错误，属性编辑已禁用：${parsed.errors.join('；')}`} />}
       {error && <KnowledgeError message={error} />}
       <table className="knowledge-table knowledge-properties-table">
         <thead><tr><th>属性</th><th>值</th></tr></thead>
-        <tbody>{FIELDS.map(field => (
-          <tr key={field.key}>
-            <th scope="row"><code>{field.key}</code></th>
-            <td><input aria-label={field.label} defaultValue={valueFor(field.key)} key={`${snapshotTabId}:${snapshotPath}:${field.key}:${content}`} disabled={!editable} onBlur={blur(field.key)} onKeyDown={enter} /></td>
+        <tbody>{entries.map(entry => (
+          <tr key={entry.key}>
+            <th scope="row"><code>{entry.key}</code></th>
+            <td><input aria-label={entry.label} defaultValue={valueFor(entry.key)} key={`${snapshotTabId}:${snapshotPath}:${entry.key}:${content}`} disabled={!editable} onBlur={blur(entry.key)} onKeyDown={enter} /></td>
           </tr>
         ))}</tbody>
       </table>

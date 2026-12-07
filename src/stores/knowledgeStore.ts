@@ -18,6 +18,7 @@ export interface KnowledgeState {
   favorites: string[];
   toggleFavorite: (path: string) => void;
   setRoot: (root: string) => Promise<void>;
+  removeRoot: (root: string) => void;
   scan: (root?: string) => Promise<void>;
   setActiveTab: (tab: KnowledgeTab) => void;
   clearError: () => void;
@@ -74,6 +75,16 @@ export function createKnowledgeStore(index: KnowledgeIndex = knowledgeIndexServi
       writeRoots(roots);
       set({ roots, activeRoot: normalized, error: null });
       await get().scan(normalized);
+    },
+    removeRoot: root => {
+      const normalized = root.trim();
+      if (!normalized) return;
+      const remaining = get().roots.filter(item => item !== normalized);
+      writeRoots(remaining);
+      const wasActive = get().activeRoot === normalized;
+      const nextActive = wasActive ? (remaining[0] || '') : get().activeRoot;
+      set(state => ({ roots: remaining, activeRoot: nextActive, error: null, revision: state.revision + 1 }));
+      if (wasActive && nextActive) void get().scan(nextActive);
     },
     scan: async requestedRoot => {
       const root = (requestedRoot ?? get().activeRoot).trim();

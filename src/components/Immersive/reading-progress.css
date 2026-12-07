@@ -1,0 +1,14 @@
+/* 阅读进度条：沉浸阅读文档区顶部 2px 细条，颜色全部走主题 token。 */
+.reading-progress {
+  flex: 0 0 2px;
+  height: 2px;
+  width: 100%;
+  background: var(--ui-border-subtle);
+  overflow: hidden;
+}
+
+.reading-progress-bar {
+  height: 100%;
+  background: var(--ui-accent);
+  transition: width 90ms linear;
+}

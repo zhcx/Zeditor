@@ -92,3 +92,49 @@ export function parseMarkdownHeadings(content: string): MarkdownHeading[] {
 
   return headings;
 }
+
+/**
+ * Scrollspy：按当前源行定位所属章节的标题行。
+ *
+ * `headings` 必须按行号升序（`parseMarkdownHeadings` 的输出顺序）。取最后一个 `line <= currentLine`
+ * 的标题；当前行在第一个标题之前（如文档顶部仍是前言）时返回 `null`，不高亮任何章节。
+ */
+export function resolveActiveHeading(headings: MarkdownHeading[], currentLine: number): number | null {
+  let active: number | null = null;
+  for (const heading of headings) {
+    if (heading.line <= currentLine) active = heading.line;
+    else break;
+  }
+  return active;
+}
+
+/**
+ * 大纲层级折叠：计算「可折叠」的标题行集合——下一个标题层级更深（即有子标题）的标题。
+ * 只有这些标题会在大纲里获得折叠箭头。
+ */
+export function findCollapsibleHeadingLines(headings: MarkdownHeading[]): Set<number> {
+  const collapsible = new Set<number>();
+  for (let index = 0; index < headings.length - 1; index += 1) {
+    if (headings[index + 1].level > headings[index].level) collapsible.add(headings[index].line);
+  }
+  return collapsible;
+}
+
+/**
+ * 按折叠标题行集合过滤大纲列表：隐藏被折叠标题内部层级更深的子标题，直到遇到层级
+ * 小于等于该折叠标题的标题（离开子树）为止。被折叠标题自身保持可见。
+ */
+export function filterCollapsedHeadings(headings: MarkdownHeading[], collapsedLines: Set<number>): MarkdownHeading[] {
+  if (collapsedLines.size === 0) return headings;
+  const visible: MarkdownHeading[] = [];
+  let collapsedLevel: number | null = null;
+  for (const heading of headings) {
+    if (collapsedLevel !== null) {
+      if (heading.level > collapsedLevel) continue;
+      collapsedLevel = null;
+    }
+    visible.push(heading);
+    if (collapsedLines.has(heading.line)) collapsedLevel = heading.level;
+  }
+  return visible;
+}

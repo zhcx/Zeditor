@@ -25,7 +25,8 @@ import {
 import { LANGUAGE_OPTIONS, normalizeLanguage } from '../../i18n';
 import { formatShortcut } from '../../utils/platformShortcuts';
 import { resolveEditorDisplay } from '../../utils/editorDisplay';
-import { THEMES } from '../../themes/apply';
+import { THEMES, applyThemeToDocument } from '../../themes/apply';
+import { THEME_TOKEN_SETTINGS, resolveThemeTokenValue, hasThemeOverrides } from '../../themes/themeSettings';
 import type { AgentBackendId, AgentBackendStatus } from '../../types/agent';
 import { parseAIProviderProfiles } from '../../utils/aiProviderProfiles';
 import { WebDavSettings } from '../WebDav/WebDavSettings';
@@ -444,6 +445,27 @@ export function SettingsPanel() {
     window.dispatchEvent(new CustomEvent('zeditor-typography-preview', { detail: normalizeTypography(appearance) }));
   };
 
+  // 主题级配色自定义：改动即时预览（复用 applyThemeToDocument 注入管道），随「保存」
+  // 写入 theme_overrides。只暴露叶子 token（标题/链接/引用/代码块色），不触碰派生色。
+  const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
+  const updateThemeToken = (settingId: string, value: string) => {
+    const themeId = localSettings.appearance.theme;
+    const currentOverrides = localSettings.appearance.theme_overrides ?? {};
+    const nextOverrides = {
+      ...currentOverrides,
+      [themeId]: { ...(currentOverrides[themeId] ?? {}), [settingId]: value },
+    };
+    setLocalSettings({ ...localSettings, appearance: { ...localSettings.appearance, theme_overrides: nextOverrides } });
+    applyThemeToDocument(themeId, nextOverrides);
+  };
+  const resetThemeTokens = () => {
+    const themeId = localSettings.appearance.theme;
+    const currentOverrides = { ...(localSettings.appearance.theme_overrides ?? {}) };
+    delete currentOverrides[themeId];
+    setLocalSettings({ ...localSettings, appearance: { ...localSettings.appearance, theme_overrides: currentOverrides } });
+    applyThemeToDocument(themeId, currentOverrides);
+  };
+
   const editorDisplay = resolveEditorDisplay(localSettings.editor);
 
   /**
@@ -667,6 +689,60 @@ export function SettingsPanel() {
                   }
                 />
               </div>
+              {(() => {
+                const themeId = localSettings.appearance.theme;
+                const currentTheme = THEMES.find((t) => t.id === themeId);
+                const overrides = localSettings.appearance.theme_overrides;
+                const swatchBg = currentTheme?.vars['bg-document'] ?? currentTheme?.vars['bg-app'];
+                const swatchText = currentTheme?.vars['text-color'];
+                const swatchAccent = currentTheme?.vars['accent-color'];
+                return (
+                  <>
+                    {currentTheme && swatchBg && swatchText && swatchAccent && (
+                      <div className="setting-item theme-preview-item">
+                        <label>主题预览<small>编辑区背景 / 正文 / 强调色</small></label>
+                        <div className="theme-preview-swatches" aria-label="当前主题配色预览">
+                          <span className="theme-swatch" style={{ background: swatchBg, boxShadow: 'inset 0 0 0 1px var(--border)' }} />
+                          <span className="theme-swatch" style={{ background: swatchText }} />
+                          <span className="theme-swatch" style={{ background: swatchAccent }} />
+                        </div>
+                      </div>
+                    )}
+                    {currentTheme && (
+                      <div className="setting-item theme-settings-item">
+                        <label>主题设置<small>自定义当前主题的标题、链接与代码块配色，改动即时预览</small></label>
+                        <button type="button" className="theme-settings-toggle" onClick={() => setThemeSettingsOpen((v) => !v)}>
+                          {themeSettingsOpen ? '收起配色设置' : '自定义配色…'}
+                        </button>
+                        {themeSettingsOpen && (
+                          <div className="theme-settings-panel">
+                            {THEME_TOKEN_SETTINGS.map((setting) => {
+                              const value = resolveThemeTokenValue(themeId, setting, overrides) ?? '#808080';
+                              return (
+                                <div className="theme-token-row" key={setting.id}>
+                                  <label htmlFor={`theme-token-${setting.id}`}>{setting.label}</label>
+                                  <input
+                                    id={`theme-token-${setting.id}`}
+                                    type="color"
+                                    value={value}
+                                    onChange={(event) => updateThemeToken(setting.id, event.target.value)}
+                                  />
+                                  <code className="theme-token-value">{value}</code>
+                                </div>
+                              );
+                            })}
+                            <div className="theme-settings-actions">
+                              <button type="button" className="theme-settings-reset" disabled={!hasThemeOverrides(themeId, overrides)} onClick={resetThemeTokens}>
+                                恢复默认
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               <div className="setting-item font-setting-item">
                 <label>
                   界面字体
@@ -847,6 +923,20 @@ export function SettingsPanel() {
                 description="在预览中把鼠标悬停在链接上时弹出卡片：外部链接显示域名，本地笔记显示标题与开头内容"
                 checked={localSettings.editor.link_preview !== false}
                 onChange={(checked) => applyEditorDisplay({ link_preview: checked })}
+              />
+              <div className="settings-subsection-divider" />
+              <div className="settings-section-title">写作体验</div>
+              <SettingToggle
+                label="打字机模式"
+                description="源码与沉浸写作时让当前行始终保持在视口中央，减少长文编辑时的视线移动"
+                checked={localSettings.editor.typewriter === true}
+                onChange={(checked) => applyEditorDisplay({ typewriter: checked })}
+              />
+              <SettingToggle
+                label="阅读进度"
+                description="沉浸阅读模式顶部显示阅读进度条，实时反映当前浏览位置"
+                checked={localSettings.editor.reading_progress === true}
+                onChange={(checked) => applyEditorDisplay({ reading_progress: checked })}
               />
               <div className="settings-subsection-divider" />
               <div className="setting-item">

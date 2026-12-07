@@ -10,6 +10,8 @@ import { useS3Store } from './stores/s3Store';
 import { TabsBar } from './components/TabsBar/TabsBar';
 import { Toolbar } from './components/Toolbar/Toolbar';
 import { ChineseTypographyDialog } from './components/Toolbar/ChineseTypographyDialog';
+import { ReadingProgress } from './components/Immersive/ReadingProgress';
+import { AssetManagerDialog } from './components/Library/AssetManagerDialog';
 import { LargeDocumentBanner } from './components/Editor/LargeDocumentBanner';
 // 编辑器内核单独加载，使标题栏、资源管理器和预览先完成渲染。
 const Editor = lazy(() => import('./components/Editor/Editor').then(m => ({ default: m.Editor })));
@@ -876,8 +878,9 @@ function App() {
 
   useEffect(() => {
     const preference = settings.appearance.theme;
+    const overrides = settings.appearance.theme_overrides;
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const applyTheme = () => applyThemeToDocument(preference);
+    const applyTheme = () => applyThemeToDocument(preference, overrides);
 
     applyTheme();
 
@@ -891,7 +894,7 @@ function App() {
       mediaQuery.removeEventListener('change', applyTheme);
       document.documentElement.classList.remove('theme-switching');
     };
-  }, [settings.appearance.theme]);
+  }, [settings.appearance.theme, settings.appearance.theme_overrides]);
 
   // MCP 工具执行器：接收桥接转发的 AI 助手工具调用（设置 → 集成）。
   useEffect(() => {
@@ -1042,7 +1045,7 @@ function App() {
     // Desktop persistence crosses the Tauri bridge and may be delayed. Apply
     // the visual state synchronously so the activity-bar button always gives
     // immediate feedback, then persist the same value in the background.
-    applyThemeToDocument(nextTheme);
+    applyThemeToDocument(nextTheme, currentSettings.appearance.theme_overrides);
     void useAppStore.getState().saveSettings(nextSettings);
   }, []);
 
@@ -1479,6 +1482,9 @@ function App() {
                   </div>
                 </header>
                 <div className="immersive-document-surface">
+                  {mode === 'immersive' && settings.editor.reading_progress && (
+                    <ReadingProgress scrollElement={immersivePreviewScrollElement} />
+                  )}
                   {mode === 'zen' ? (
                     <Suspense fallback={<div className="editor-container zen-editor-pane"><div className="editor-loading-placeholder" role="status">正在加载编辑器…</div></div>}>
                       <Editor
@@ -1581,6 +1587,7 @@ function App() {
       </div>
       <StatusBar />
       <ChineseTypographyDialog />
+      <AssetManagerDialog />
       <LineWidthWheel />
       <Suspense fallback={null}>
         <LibraryDialogs />

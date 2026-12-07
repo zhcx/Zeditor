@@ -2,9 +2,10 @@ import { useState, type FormEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { AppIcon } from '../Icons/AppIcon.tsx';
 
-export function KnowledgeSetup({ roots, onSelect, busy }: {
+export function KnowledgeSetup({ roots, onSelect, onRemove, busy }: {
   roots: readonly string[];
   onSelect: (root: string) => void;
+  onRemove?: (root: string) => void;
   busy?: boolean;
 }) {
   const [manual, setManual] = useState('');
@@ -41,9 +42,16 @@ export function KnowledgeSetup({ roots, onSelect, busy }: {
         <section className="knowledge-recent-roots" aria-label="最近知识库">
           <h3>最近使用</h3>
           {roots.map(root => (
-            <button type="button" key={root} onClick={() => onSelect(root)} disabled={busy}>
-              <AppIcon name="folder" size={15} /><span>{root}</span>
-            </button>
+            <div className="knowledge-recent-root" key={root}>
+              <button type="button" className="knowledge-recent-root-select" onClick={() => onSelect(root)} disabled={busy}>
+                <AppIcon name="folder" size={15} /><span>{root}</span>
+              </button>
+              {onRemove && (
+                <button type="button" className="knowledge-icon-button knowledge-recent-root-remove" aria-label={`移除知识库 ${root}`} title="从列表移除" disabled={busy} onClick={() => onRemove(root)}>
+                  <AppIcon name="close" size={14} />
+                </button>
+              )}
+            </div>
           ))}
         </section>
       )}

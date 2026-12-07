@@ -1,0 +1,27 @@
+/* Ocean Blue · Light — 旗舰商务蓝主题（与 Midnight 深色配对）。
+   色值与 src/themes/index.ts 的 lightBase 及任务书一致：
+   主窗口 #F7F8FA / 编辑区 #FFFFFF / 品牌 #173E7A / 交互 #356AE6 / 正文 #202938。
+   变量由 apply.ts 行内注入 <html>；本文件是规范产物，themeLoader.test.ts 经 fs 校验其与注册表一致。 */
+:root {
+  --bg-app: #f7f8fa;
+  --bg-shell: #eef1f5;
+  --bg-document: #ffffff;
+  --bg-elevated: #ffffff;
+  --text-color: #202938;
+  --text-primary: #202938;
+  --text-secondary: #667085;
+  --text-muted: #98a2b3;
+  --border: #e2e6ed;
+  --border-strong: rgba(32, 41, 56, 0.15);
+  --brand-color: #173e7a;
+  --accent-color: #356ae6;
+  --accent-hover: #2858c7;
+  --accent-soft: rgba(53, 106, 230, 0.12);
+  --success-color: #249b68;
+  --warning-color: #d99a24;
+  --danger-color: #d94b55;
+  --code-bg: #f1f3f6;
+  --code-text: #344054;
+  --tab-active-bg: #ffffff;
+  --statusbar-bg: #eef1f5;
+}

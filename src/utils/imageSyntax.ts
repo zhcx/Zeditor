@@ -168,6 +168,21 @@ export function findImage(content: string, src: string, alt?: string): ImageMatc
     ?? null;
 }
 
+/**
+ * 从内容中移除符合条件的图片引用。
+ * findImages 已跳过代码围栏，因此代码块内的 `![...](...)` 不会被误删；
+ * 按偏移倒序移除，保持靠前匹配位置始终有效。仅移除语法本身，不额外整理空行。
+ */
+export function removeImageReferences(content: string, shouldRemove: (match: ImageMatch) => boolean): string {
+  const matches = findImages(content).filter(shouldRemove);
+  if (matches.length === 0) return content;
+  let result = content;
+  for (const match of [...matches].sort((a, b) => b.from - a.from)) {
+    result = result.slice(0, match.from) + result.slice(match.to);
+  }
+  return result;
+}
+
 /** 文件选择器使用的扩展名分组。 */
 export function imageDialogFilters() {
   return [{ name: '图片', extensions: [...IMAGE_FILE_EXTENSIONS] }];

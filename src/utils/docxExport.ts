@@ -56,6 +56,30 @@ const unescapeHtml = (text: string) => text.replace(/&(?:amp|quot|apos|lt|gt|#39
   });
 const textOfHtml = (html: string) => unescapeHtml(html.replace(/<[^>]*>/g, ''));
 
+/**
+ * 图片对齐/图注：识别「仅由图片构成」的段落（忽略布局空白），使其在 Word 中居中，
+ * 并从首图 title/alt 提取图注。含文字/链接/代码等其他内容时不算独立图片段。
+ */
+const scanStandaloneImage = (items: Token[], start: number, end: number): { standalone: boolean; caption: string } => {
+  let sawImage = false;
+  let caption = '';
+  for (let index = start; index < end; index += 1) {
+    const token = items[index];
+    if (token.type !== 'inline') continue;
+    for (const child of token.children ?? []) {
+      if (child.type === 'image') {
+        sawImage = true;
+        if (!caption) caption = (child.attrGet('title') || child.content || '').trim();
+      } else if (child.type === 'text') {
+        if (child.content.trim()) return { standalone: false, caption: '' };
+      } else if (child.type !== 'softbreak' && child.type !== 'hardbreak') {
+        return { standalone: false, caption: '' };
+      }
+    }
+  }
+  return { standalone: sawImage, caption };
+};
+
 export async function createDocx(source: string, options: DocxExportOptions): Promise<{ base64: string; warnings: string[] }> {
   const warnings = new Set<string>();
   if (findMediaEmbeds(source).length) warnings.add('音视频和平台播放器保留标题及来源地址，Word 文档不包含可播放的媒体对象。');
@@ -234,13 +258,22 @@ export async function createDocx(source: string, options: DocxExportOptions): Pr
             headingNumbers.fill(0, heading);
             children.unshift(new TextRun(`${headingNumbers.slice(0, heading).join('.')} `));
           }
+          const standaloneImage = heading ? { standalone: false, caption: '' } : scanStandaloneImage(items, cursor + 1, end);
           const list = lists[lists.length - 1];
           const properties: IParagraphOptions = {
             children, ...(heading ? { heading: headings[heading - 1] } : {}),
+            ...(standaloneImage.standalone ? { alignment: AlignmentType.CENTER } : {}),
             ...(list?.pending ? { numbering: { reference: list.reference, level: list.level } } : list ? { indent: { left: 720 * (list.level + 1) } } : {}),
             ...(quoteDepth ? { indent: { left: quoteDepth * 360 }, border: { left: { color: 'CCCCCC', style: BorderStyle.SINGLE, size: 12, space: 8 } } } : {}),
           };
           output.push(new Paragraph(properties));
+          if (standaloneImage.standalone && standaloneImage.caption) {
+            output.push(new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 20, after: 120 },
+              children: [new TextRun({ text: standaloneImage.caption, italics: true, size: 20, color: '6B7280' })],
+            }));
+          }
           if (list) list.pending = false;
         }
         cursor = end;

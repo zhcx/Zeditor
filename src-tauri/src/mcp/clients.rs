@@ -391,13 +391,13 @@ fn config_snippet(format: ClientConfigFormat, binary: &Path) -> String {
 }
 
 #[cfg(unix)]
-fn set_new_file_permissions(path: &Path) {
+pub(super) fn set_new_file_permissions(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
 }
 
 #[cfg(not(unix))]
-fn set_new_file_permissions(_path: &Path) {}
+pub(super) fn set_new_file_permissions(_path: &Path) {}
 
 fn write_config_atomic(path: &Path, content: &str) -> Result<PathBuf, String> {
     let parent = path

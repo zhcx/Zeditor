@@ -1,24 +1,25 @@
 import { AppIcon } from '../Icons/AppIcon';
 import { useEffect, useMemo, useState } from 'react';
-import { applyExportTemplate, EXPORT_TEMPLATES, loadExportTemplate, saveExportTemplate, type ExportTemplate } from './exportTemplates';
+import { applyExportTemplate, buildThemeExportCss, EXPORT_TEMPLATES, loadExportTemplate, saveExportTemplate, type ExportTemplate } from './exportTemplates';
 import { renderMarkdownToHtml } from '../../utils/markdownPipeline';
 import { enhanceExportHtml, isExportDiagramRequestReady, type ExportDiagramRequest } from '../../utils/exportDiagrams';
 import { useAppStore } from '../../stores/appStore';
 import { resolveThemePreference } from '../../themes/apply';
 
-type ImageRatio = 'square' | 'landscape' | 'wide' | 'portrait' | 'a4';
+type ImageRatio = 'square' | 'landscape' | 'wide' | 'portrait' | 'a4' | 'long';
 
 interface ImageExportDialogProps {
   content: string;
   onClose: () => void;
 }
 
-const formats: Array<{ id: ImageRatio; label: string; ratio: number; hint: string }> = [
+const formats: Array<{ id: ImageRatio; label: string; ratio: number; hint: string; autoHeight?: boolean }> = [
   { id: 'square', label: '1 : 1', ratio: 1, hint: '社交媒体 / 卡片' },
   { id: 'landscape', label: '4 : 3', ratio: 4 / 3, hint: '演示文稿 / 平板' },
   { id: 'wide', label: '16 : 9', ratio: 16 / 9, hint: '宽屏 / 视频封面' },
   { id: 'portrait', label: '9 : 16', ratio: 9 / 16, hint: '手机长图 / 故事' },
   { id: 'a4', label: 'A4', ratio: 210 / 297, hint: '打印 / 文档' },
+  { id: 'long', label: '长图', ratio: 0.75, hint: '完整文档 · 自动高度', autoHeight: true },
 ];
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -76,10 +77,19 @@ export function ImageExportDialog({ content, onClose }: ImageExportDialogProps) 
     setExporting(true);
     const scale = 2;
     const width = current.id === 'a4' ? 794 : 1200;
-    const height = Math.round(width / current.ratio);
     const background = getComputedStyle(document.documentElement).getPropertyValue('--bg-document').trim() || '#fffdf8';
     const foreground = getComputedStyle(document.documentElement).getPropertyValue('--text-color').trim() || '#242321';
-    const themedHtml = applyExportTemplate(renderedHtml, 'Zeditor', template);
+    const themedHtml = applyExportTemplate(renderedHtml, 'Zeditor', template, buildThemeExportCss(theme) ?? '');
+    // 长图（自动高度）：先在离屏测量内容真实高度，避免固定比例画布裁切长文档。
+    let height = Math.round(width / current.ratio);
+    if (current.autoHeight) {
+      const measure = document.createElement('div');
+      measure.setAttribute('style', `position:absolute;left:-99999px;top:0;box-sizing:border-box;width:${width}px;padding:${Math.round(width * 0.04)}px;background:${background};color:${foreground};font-size:${Math.max(18, Math.round(width / 48))}px`);
+      measure.innerHTML = `<style>img{max-width:100%}</style>${themedHtml}`;
+      document.body.appendChild(measure);
+      height = Math.max(400, Math.ceil(measure.scrollHeight));
+      document.body.removeChild(measure);
+    }
     // foreignObject 内部必须是良构 XHTML：Markdown 生成的 `<img>` / `<br>` 不是
     // 自闭合标签，直接拼进 SVG 会让整张图无法解码。先交给 XMLSerializer。
     const container = document.createElement('div');

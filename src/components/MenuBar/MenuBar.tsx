@@ -266,7 +266,7 @@ graph TD
 - 沉浸阅读 / 沉浸写作 / AI Chatbox
 - 多标签页编辑，可调节布局
 - 数学公式（KaTeX）、Mermaid 图表、代码高亮
-- 多主题：12 套主题（6 浅色 + 6 深色，含 VS Code / Gruvbox / Nord / Dracula / Solarized 等）
+- 多主题：6 套旗舰主题（3 浅色 + 3 深色：Ocean Blue / 纸张 Paper / 蓝晶 Blue Topaz 及对应深色）
 - 文件夹浏览、最近文档、拖拽打开
 - 多图床支持：Cloudinary、PicGo、S3、本地存储
 - AI 智能助手：对话面板、校对、重写、翻译、摘要、大纲
@@ -967,6 +967,7 @@ export function MenuBar() {
             { label: t('检查链接', language), action: () => { setActiveMenu(null); window.dispatchEvent(new CustomEvent('zeditor-check-links')); }, shortcut: 'Ctrl+Alt+V' },
             { divider: true, label: '' },
             { label: '本地版本历史', action: () => { window.dispatchEvent(new CustomEvent('zeditor-open-history')); } },
+            { label: '资源管理', action: () => { setActiveMenu(null); window.dispatchEvent(new CustomEvent('zeditor-open-assets')); } },
           ],
         },
         {

@@ -8,6 +8,7 @@ import {
   isImageFilePath,
   normalizeImageSize,
   parseImageAttributes,
+  removeImageReferences,
   withImageSize,
 } from '../src/utils/imageSyntax.ts';
 
@@ -86,4 +87,34 @@ test('findImage locates a picture by source and alternative text', () => {
   assert.equal(findImage(content, 'pic/a.png', 'B')?.from, content.indexOf('![B]'));
   assert.equal(findImage(content, 'pic/a.png')?.alt, 'A');
   assert.equal(findImage(content, 'missing.png'), null);
+});
+
+test('removeImageReferences removes only matching images and keeps the rest', () => {
+  const content = 'before ![a](pic/a.png) middle ![b](pic/b.png) after';
+  const result = removeImageReferences(content, (m) => m.src === 'pic/a.png');
+  assert.equal(result, 'before  middle ![b](pic/b.png) after');
+});
+
+test('removeImageReferences removes multiple matches without offset drift', () => {
+  const content = '![a](x.png) and ![b](x.png) and ![c](y.png)';
+  const result = removeImageReferences(content, (m) => m.src === 'x.png');
+  assert.equal(result, ' and  and ![c](y.png)');
+});
+
+test('removeImageReferences leaves code-fenced images untouched', () => {
+  const content = '```\n![code](pic/code.png)\n```\n\n![real](pic/real.png)';
+  const result = removeImageReferences(content, () => true);
+  assert.equal(result, '```\n![code](pic/code.png)\n```\n\n');
+});
+
+test('removeImageReferences returns identical content when nothing matches', () => {
+  const content = 'no images here ![a](pic/a.png)';
+  const result = removeImageReferences(content, () => false);
+  assert.equal(result, content);
+});
+
+test('removeImageReferences removes sized image syntax completely', () => {
+  const content = 'text ![a](pic/a.png){width=200} more';
+  const result = removeImageReferences(content, (m) => m.src === 'pic/a.png');
+  assert.equal(result, 'text  more');
 });

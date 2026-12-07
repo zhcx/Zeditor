@@ -2,7 +2,7 @@
 // 约定：<html data-theme="<主题 id>">（全部 id 以 -light/-dark 结尾，
 //       既有 [data-theme$="-dark"] 后缀选择器与旗舰主题的精确块照常匹配）。
 // 主题的全部 token 以行内 CSS 变量注入 <html>，优先级高于样式表中的
-// :root / [data-theme=...] 变量定义，因此 12 套主题无需改动任何既有组件样式。
+// :root / [data-theme=...] 变量定义，因此各主题无需改动任何既有组件样式。
 import {
   THEMES,
   THEME_MAP,
@@ -12,6 +12,7 @@ import {
   SYSTEM_THEME,
   type ThemeDefinition,
 } from './index';
+import { resolveUnknownTheme } from './loader.ts';
 
 export { THEMES, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID, SYSTEM_THEME };
 export type { ThemeDefinition };
@@ -32,7 +33,8 @@ export function resolveThemePreference(preference: string): string {
   if (preference === 'light') return DEFAULT_LIGHT_THEME_ID;
   if (THEME_MAP.has(preference)) return preference;
   // 历史遗留主题 id（claude-*/notion-*/已下线方案）按明暗迁移到旗舰主题。
-  return preference.endsWith('-light') ? DEFAULT_LIGHT_THEME_ID : DEFAULT_DARK_THEME_ID;
+  // 回退逻辑统一到 loader.resolveUnknownTheme（单一来源，themeLoader.test.ts 覆盖）。
+  return resolveUnknownTheme(preference, DEFAULT_LIGHT_THEME_ID, DEFAULT_DARK_THEME_ID).id;
 }
 
 /** 当前生效的主题 id（含 'system' 解析）。 */
@@ -44,11 +46,15 @@ export function currentThemeId(): string {
 // 记录上一次注入的变量键，切换主题时先清理，避免残留。
 let injectedVarKeys: string[] = [];
 
-function injectThemeVars(theme: ThemeDefinition): void {
+function injectThemeVars(theme: ThemeDefinition, overrides?: Record<string, string>): void {
   const root = document.documentElement;
   for (const key of injectedVarKeys) root.style.removeProperty(`--${key}`);
-  injectedVarKeys = Object.keys(theme.vars);
-  for (const [key, value] of Object.entries(theme.vars)) {
+  // 主题级覆盖叠加在基础色板之上：覆盖值直接生效。设置面板只暴露叶子 token
+  // （标题梯度、链接/引用色等）；accent-solid 等派生 token 由 defineTheme 从基础
+  // 色板算出，覆盖 accent-color 本身不会联动重算——避免覆盖后派生色失配。
+  const merged: Record<string, string> = { ...theme.vars, ...(overrides ?? {}) };
+  injectedVarKeys = Object.keys(merged);
+  for (const [key, value] of Object.entries(merged)) {
     root.style.setProperty(`--${key}`, value);
   }
 }
@@ -58,7 +64,7 @@ function injectThemeVars(theme: ThemeDefinition): void {
  * 并广播 zeditor-theme-change（detail 为主题 id，以 -light/-dark 结尾，
  * 既有监听按后缀判断明暗的逻辑继续有效）。返回解析后的主题 id。
  */
-export function applyThemeToDocument(preference: string): string {
+export function applyThemeToDocument(preference: string, overrides?: Record<string, Record<string, string>>): string {
   const id = resolveThemePreference(preference);
   const theme = getThemeById(id) ?? getThemeById(DEFAULT_DARK_THEME_ID)!;
   const root = document.documentElement;
@@ -66,7 +72,7 @@ export function applyThemeToDocument(preference: string): string {
   if (themeSwitchFrame !== null) window.cancelAnimationFrame(themeSwitchFrame);
   root.classList.add('theme-switching');
 
-  injectThemeVars(theme);
+  injectThemeVars(theme, overrides?.[theme.id]);
   root.setAttribute('data-theme', theme.id);
   root.style.colorScheme = theme.mode;
 

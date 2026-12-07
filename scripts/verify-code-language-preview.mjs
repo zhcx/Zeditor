@@ -37,7 +37,7 @@ try {
     assert.equal(await page.locator('.immersive-preview .preview-code-language').count(), 4);
     const box = await page.locator('.preview-code-language').first().boundingBox();
     assert.ok(box.height >= 20 && box.height <= 40, `header height ${box.height}`);
-    await page.evaluate(async () => (await import('/src/themes/apply.ts')).applyThemeToDocument('vscode-light'));
+    await page.evaluate(async () => (await import('/src/themes/apply.ts')).applyThemeToDocument('ocean-blue'));
     await frame();
     await page.screenshot({ path: `${output}/reading-light.png` });
     assert.ok(await page.locator('.preview-code-language').first().isVisible());

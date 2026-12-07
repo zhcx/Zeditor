@@ -1,0 +1,114 @@
+/* 图片资源管理弹窗（阶段 7b）—— 配色沿用主题 token，与全局 .modal-* 一致；基础面板/遮罩/滚动由全局 .modal-content/.modal-body 提供 */
+
+.asset-manager-hint {
+  margin: 0 0 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.asset-manager-error {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger-color);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--danger-color);
+}
+
+.asset-manager-success {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent-color);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--accent-color);
+}
+
+.asset-manager-empty {
+  margin: 24px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.asset-manager-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.asset-manager-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+}
+
+.asset-manager-item:hover {
+  background: var(--bg-hover);
+}
+
+.asset-manager-thumb {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--bg-hover);
+}
+
+.asset-manager-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.asset-manager-name {
+  font-size: 13px;
+  color: var(--text-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-manager-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.asset-manager-actions {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
+.asset-manager-insert,
+.asset-manager-delete,
+.asset-manager-optimize {
+  padding: 5px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-color);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.asset-manager-insert:hover,
+.asset-manager-optimize:hover {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
+
+.asset-manager-delete:hover {
+  border-color: var(--danger-color);
+  color: var(--danger-color);
+}

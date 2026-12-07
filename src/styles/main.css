@@ -4576,12 +4576,15 @@ textarea {
 .preview-document h3,
 .preview-document h4 {
   font-family: var(--font-reading);
-  color: var(--text-color);
   font-weight: 650;
   letter-spacing: -0.012em;
 }
 
+/* 标题颜色经 --md-h1..h6（主题层 token）；回退值与既有渲染一致
+   （h1-h4=text-color、h5=text-secondary、h6=text-color 继承），因此未定义
+   标题梯度的主题渲染与之前完全相同。 */
 .preview-document h1 {
+  color: var(--md-h1, var(--text-color));
   margin: 0 0 1.15em;
   padding-bottom: 0;
   border-bottom: 0;
@@ -4590,15 +4593,17 @@ textarea {
 }
 
 .preview-document h2 {
+  color: var(--md-h2, var(--text-color));
   margin: 1.9em 0 0.75em;
   padding-bottom: 0.34em;
   border-bottom-color: var(--border);
   font-size: 1.48em;
 }
 
-.preview-document h3 { margin: 1.65em 0 0.64em; font-size: 1.22em; }
-.preview-document h4 { margin: 1.45em 0 0.56em; font-size: 1.08em; }
-.preview-document h5 { color: var(--text-secondary); }
+.preview-document h3 { color: var(--md-h3, var(--text-color)); margin: 1.65em 0 0.64em; font-size: 1.22em; }
+.preview-document h4 { color: var(--md-h4, var(--text-color)); margin: 1.45em 0 0.56em; font-size: 1.08em; }
+.preview-document h5 { color: var(--md-h5, var(--text-secondary)); }
+.preview-document h6 { color: var(--md-h6, var(--text-color)); }
 
 .preview-document p,
 .preview-document li {
@@ -4625,7 +4630,7 @@ textarea {
   border-left: 3px solid color-mix(in srgb, var(--accent-color) 42%, var(--border));
   border-radius: 0 10px 10px 0;
   background: color-mix(in srgb, var(--surface-muted) 74%, transparent);
-  color: var(--text-secondary);
+  color: var(--md-blockquote, var(--text-secondary));
 }
 
 .preview-document blockquote > :first-child { margin-top: 0; }
@@ -4716,7 +4721,7 @@ textarea {
 .preview-document tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-muted) 48%, transparent); }
 
 .preview-document a {
-  color: var(--accent-color);
+  color: var(--md-link, var(--accent-color));
   text-decoration-color: color-mix(in srgb, var(--accent-color) 42%, transparent);
   text-underline-offset: 0.16em;
 }
@@ -6366,10 +6371,61 @@ textarea:focus-visible {
   gap: 1px;
 }
 
+.outline-row {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.outline-search {
+  padding: 6px 10px;
+}
+
+.outline-search input {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: 6px;
+  background: var(--ui-bg-input);
+  color: var(--ui-text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.outline-search input:focus {
+  border-color: var(--ui-border-focus);
+}
+
+.outline-fold {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ui-text-muted);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.outline-fold:hover {
+  color: var(--ui-text-primary);
+}
+
+.outline-fold.is-placeholder {
+  cursor: default;
+}
+
 .outline-item {
   display: flex;
   align-items: center;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 28px;
   padding: 4px 10px;
   border: none;
@@ -6385,6 +6441,11 @@ textarea:focus-visible {
 .outline-item:hover {
   background: var(--hover);
   color: var(--text-color);
+}
+
+.outline-item.is-active {
+  background: var(--ui-bg-active);
+  color: var(--ui-text-primary);
 }
 
 .outline-item[data-level="1"] .outline-item-text {

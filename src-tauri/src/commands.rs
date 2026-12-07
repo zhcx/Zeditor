@@ -285,6 +285,11 @@ pub struct AppearanceSettings {
     pub font_family: String,
     pub font_size: u32,
     pub line_height: f32,
+    /// 主题设置面板写入的按主题 token 覆盖：theme id → token 名（不带 --）→ 值。
+    /// None 表示无覆盖。可选字段，向后兼容缺少该字段的旧 settings.json。
+    #[serde(default)]
+    pub theme_overrides:
+        Option<std::collections::HashMap<String, std::collections::HashMap<String, String>>>,
 }
 
 fn default_ui_font_size() -> u32 {
@@ -467,6 +472,7 @@ impl Default for Settings {
                 font_family: "Microsoft YaHei".into(),
                 font_size: 14,
                 line_height: 1.6,
+                theme_overrides: None,
             },
             editor: EditorSettings {
                 auto_save_interval: 30000,
@@ -625,13 +631,27 @@ pub async fn save_settings(app: AppHandle, settings: Settings) -> Result<(), Str
     save_settings_inner(&app, &settings)
 }
 
+/// S1 部分缓解：settings.json 含 API key 等凭证，Unix 上收紧为仅当前用户可读写（0600）。
+/// Windows 文件权限由 ACL 管理，std::fs::set_permissions 在此为 no-op（无副作用）。
+/// 完整方案为迁移至系统凭证库（Keychain / DPAPI / Credential Manager），详见阶段 0 报告。
+#[cfg(unix)]
+fn restrict_settings_file_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+}
+
+#[cfg(not(unix))]
+fn restrict_settings_file_permissions(_path: &Path) {}
+
 fn save_settings_inner(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let path = app_config_file(app, "settings.json")?;
     std::fs::write(
-        path,
+        &path,
         serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?,
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    restrict_settings_file_permissions(&path);
+    Ok(())
 }
 
 #[tauri::command]
@@ -2068,6 +2088,329 @@ pub async fn import_image_bytes(
     })
 }
 
+/// `.assets` 中的图片资源条目：供文档资源面板列表展示与管理。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageAssetInfo {
+    pub file_name: String,
+    pub relative_path: String,
+    pub absolute_path: String,
+    pub size: u64,
+    pub modified_at: i64,
+}
+
+/// 列出文档同级 `.assets` 目录下的图片资源（文件名/相对路径/绝对路径/大小/修改时间），供资源面板。
+/// 目录不存在时返回空列表；引用计数由前端按编辑器内容计算，不在此处读文档。
+#[tauri::command]
+pub async fn list_image_assets(
+    document_path: String,
+    assets_dir: Option<String>,
+) -> Result<Vec<ImageAssetInfo>, String> {
+    ensure_fs_authorized(&document_path, "读取")?;
+    let (target_dir, folder) = assets_target_dir(&document_path, assets_dir, "图片")?;
+    let mut results: Vec<ImageAssetInfo> = Vec::new();
+    let mut entries = match tokio::fs::read_dir(&target_dir).await {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(results),
+        Err(error) => return Err(format!("无法读取图片资源目录：{error}")),
+    };
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .map_err(|error| format!("遍历图片资源目录失败：{error}"))?
+    {
+        let path = entry.path();
+        let meta = match tokio::fs::metadata(&path).await {
+            Ok(meta) if meta.is_file() => meta,
+            _ => continue,
+        };
+        if !is_image_extension(&path) {
+            continue;
+        }
+        let file_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let modified_at = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis() as i64)
+            .unwrap_or(0);
+        results.push(ImageAssetInfo {
+            file_name: file_name.clone(),
+            relative_path: format!("{folder}/{file_name}"),
+            absolute_path: path_without_verbatim_prefix(&path),
+            size: meta.len(),
+            modified_at,
+        });
+    }
+    results.sort_by(|left, right| left.file_name.cmp(&right.file_name));
+    Ok(results)
+}
+
+/// 删除图片资源文件。文件名先净化，再规范化校验仍位于资源目录内，防止路径穿越与符号链接越界；
+/// 文档内引用清理由前端完成。
+#[tauri::command]
+pub async fn delete_image_asset(
+    document_path: String,
+    asset_name: String,
+    assets_dir: Option<String>,
+) -> Result<(), String> {
+    ensure_fs_authorized(&document_path, "删除")?;
+    let (target_dir, _folder) = assets_target_dir(&document_path, assets_dir, "图片")?;
+    let safe_name = sanitize_media_file_name(&asset_name);
+    if safe_name.is_empty() {
+        return Err("图片资源名称不合法".to_string());
+    }
+    let target_path = target_dir.join(&safe_name);
+    let canonical_dir = tokio::fs::canonicalize(&target_dir)
+        .await
+        .map_err(|error| format!("无法解析图片资源目录：{error}"))?;
+    let canonical_target = tokio::fs::canonicalize(&target_path)
+        .await
+        .map_err(|_| "图片资源不存在或无法访问".to_string())?;
+    if !canonical_target.starts_with(&canonical_dir) {
+        return Err("图片资源路径越界，已拒绝删除".to_string());
+    }
+    tokio::fs::remove_file(&canonical_target)
+        .await
+        .map_err(|error| format!("删除图片资源失败：{error}"))?;
+    Ok(())
+}
+
+/// 无损 WebP 编码（VP8L）：image crate 纯 Rust 实现，无 libwebp C 依赖，跨平台 CI 安全。
+/// 要求 Rgba8 像素数据，返回 WebP 文件字节（RIFF....WEBP 容器）。
+fn encode_webp_lossless(source: &::image::DynamicImage) -> Result<Vec<u8>, String> {
+    use ::image::codecs::webp::WebPEncoder;
+    use ::image::ExtendedColorType;
+    use std::io::Cursor;
+    let rgba = source.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    let mut buffer = Cursor::new(Vec::new());
+    WebPEncoder::new_lossless(&mut buffer)
+        .encode(rgba.as_raw(), width, height, ExtendedColorType::Rgba8)
+        .map_err(|error| format!("WebP 编码失败：{error}"))?;
+    Ok(buffer.into_inner())
+}
+
+/// 图片资源优化结果：无损 WebP 转换前后的字节对比。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageOptimizeResult {
+    pub original_file_name: String,
+    pub webp_file_name: String,
+    pub original_size: u64,
+    pub webp_size: u64,
+    pub saved_bytes: i64,
+}
+
+/// 将 `.assets` 中的图片资源转为无损 WebP（VP8L），另存为 `<stem>.webp` 并保留原文件。
+/// 文件名先净化、再规范化校验仍位于资源目录内，防止路径穿越与符号链接越界；
+/// 解码/编码为 CPU 密集，放 spawn_blocking 避免阻塞异步运行时。
+#[tauri::command]
+pub async fn optimize_image_asset(
+    document_path: String,
+    asset_name: String,
+    assets_dir: Option<String>,
+) -> Result<ImageOptimizeResult, String> {
+    ensure_fs_authorized(&document_path, "优化")?;
+    let (target_dir, _folder) = assets_target_dir(&document_path, assets_dir, "图片")?;
+    let safe_name = sanitize_media_file_name(&asset_name);
+    if safe_name.is_empty() {
+        return Err("图片资源名称不合法".to_string());
+    }
+    if safe_name.to_ascii_lowercase().ends_with(".webp") {
+        return Err("图片已是 WebP 格式，无需优化".to_string());
+    }
+    let target_path = target_dir.join(&safe_name);
+    let canonical_dir = tokio::fs::canonicalize(&target_dir)
+        .await
+        .map_err(|error| format!("无法解析图片资源目录：{error}"))?;
+    let canonical_target = tokio::fs::canonicalize(&target_path)
+        .await
+        .map_err(|_| "图片资源不存在或无法访问".to_string())?;
+    if !canonical_target.starts_with(&canonical_dir) {
+        return Err("图片资源路径越界，已拒绝优化".to_string());
+    }
+    let stem = canonical_target
+        .file_stem()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if stem.is_empty() {
+        return Err("图片资源名称不合法".to_string());
+    }
+    let webp_file_name = format!("{stem}.webp");
+    let webp_path = canonical_dir.join(&webp_file_name);
+    let (original_size, webp_size) = tokio::task::spawn_blocking(move || {
+        let decoded =
+            ::image::open(&canonical_target).map_err(|error| format!("图片解码失败：{error}"))?;
+        let webp_bytes = encode_webp_lossless(&decoded)?;
+        let original_size = std::fs::metadata(&canonical_target)
+            .map(|meta| meta.len())
+            .unwrap_or(0);
+        std::fs::write(&webp_path, &webp_bytes)
+            .map_err(|error| format!("WebP 资源写入失败：{error}"))?;
+        Ok::<(u64, u64), String>((original_size, webp_bytes.len() as u64))
+    })
+    .await
+    .map_err(|error| format!("优化任务失败：{error}"))??;
+    Ok(ImageOptimizeResult {
+        original_file_name: safe_name,
+        webp_file_name,
+        original_size,
+        webp_size,
+        saved_bytes: original_size as i64 - webp_size as i64,
+    })
+}
+
+#[cfg(test)]
+mod image_asset_tests {
+    use super::*;
+
+    fn setup_authorized_dir(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("zeditor-{name}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        register_authorized_root(root.to_str().unwrap());
+        root
+    }
+
+    #[test]
+    fn encode_webp_lossless_roundtrips() {
+        let img = ::image::DynamicImage::new_rgba8(32, 24);
+        let webp = encode_webp_lossless(&img).unwrap();
+        assert_eq!(&webp[0..4], b"RIFF");
+        assert_eq!(&webp[8..12], b"WEBP");
+        let decoded =
+            ::image::load(std::io::Cursor::new(webp), ::image::ImageFormat::WebP).unwrap();
+        assert_eq!(decoded.width(), 32);
+        assert_eq!(decoded.height(), 24);
+    }
+
+    #[tokio::test]
+    async fn optimize_image_asset_creates_webp_and_preserves_original() {
+        let root = setup_authorized_dir("imgopt");
+        let assets = root.join(".assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        let doc = root.join("note.md");
+        std::fs::write(&doc, b"# note").unwrap();
+        let png_path = assets.join("pic.png");
+        ::image::DynamicImage::new_rgba8(64, 48)
+            .save(&png_path)
+            .unwrap();
+        let result = optimize_image_asset(
+            doc.to_str().unwrap().to_string(),
+            "pic.png".to_string(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.original_file_name, "pic.png");
+        assert_eq!(result.webp_file_name, "pic.webp");
+        assert!(assets.join("pic.webp").exists());
+        assert!(png_path.exists());
+        assert!(result.webp_size > 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn optimize_image_asset_rejects_already_webp() {
+        let root = setup_authorized_dir("imgoptwebp");
+        let assets = root.join(".assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        let doc = root.join("note.md");
+        std::fs::write(&doc, b"# note").unwrap();
+        std::fs::write(assets.join("pic.webp"), b"webp").unwrap();
+        let result = optimize_image_asset(
+            doc.to_str().unwrap().to_string(),
+            "pic.webp".to_string(),
+            None,
+        )
+        .await;
+        assert!(result.is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn list_image_assets_returns_only_images_in_assets_dir() {
+        let root = setup_authorized_dir("imglist");
+        let assets = root.join(".assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        std::fs::write(assets.join("a.png"), b"png").unwrap();
+        std::fs::write(assets.join("b.jpg"), b"jpg").unwrap();
+        std::fs::write(assets.join("note.txt"), b"text").unwrap();
+        let doc = root.join("note.md");
+        std::fs::write(&doc, b"# note").unwrap();
+        let list = list_image_assets(doc.to_str().unwrap().to_string(), None)
+            .await
+            .unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().any(|item| item.file_name == "a.png"));
+        assert!(list.iter().any(|item| item.file_name == "b.jpg"));
+        assert!(list.iter().all(|item| !item.file_name.ends_with(".txt")));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn list_image_assets_missing_dir_returns_empty() {
+        let root = setup_authorized_dir("imgempty");
+        let doc = root.join("note.md");
+        std::fs::write(&doc, b"# note").unwrap();
+        let list = list_image_assets(doc.to_str().unwrap().to_string(), None)
+            .await
+            .unwrap();
+        assert!(list.is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn delete_image_asset_removes_existing_file() {
+        let root = setup_authorized_dir("imgdel");
+        let assets = root.join(".assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        let img = assets.join("a.png");
+        std::fs::write(&img, b"png").unwrap();
+        let doc = root.join("note.md");
+        std::fs::write(&doc, b"# note").unwrap();
+        delete_image_asset(doc.to_str().unwrap().to_string(), "a.png".to_string(), None)
+            .await
+            .unwrap();
+        assert!(!img.exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn delete_image_asset_rejects_parent_traversal() {
+        let root = setup_authorized_dir("imgtrav");
+        let assets = root.join(".assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        let doc = root.join("note.md");
+        std::fs::write(&doc, b"# note").unwrap();
+        let result =
+            delete_image_asset(doc.to_str().unwrap().to_string(), "..".to_string(), None).await;
+        assert!(result.is_err());
+        assert!(root.exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn delete_image_asset_missing_file_errors() {
+        let root = setup_authorized_dir("imgmiss");
+        let assets = root.join(".assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        let doc = root.join("note.md");
+        std::fs::write(&doc, b"# note").unwrap();
+        let result = delete_image_asset(
+            doc.to_str().unwrap().to_string(),
+            "ghost.png".to_string(),
+            None,
+        )
+        .await;
+        assert!(result.is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
 #[tauri::command]
 pub async fn copy_fs_item(source: String, destination: String) -> Result<(), String> {
     ensure_fs_authorized(&source, "复制")?;
@@ -3428,12 +3771,429 @@ pub async fn find_wiki_backlinks(
     .map_err(|error| error.to_string())
 }
 
+/// Rewrite one wiki-link body (the text between `[[` and `]]`) after a rename/move.
+/// Preserves `#anchor` and `|alias`. Matching mirrors `wiki_target_matches`: the
+/// target basename, stripped of its extension and lowercased, must equal `old_note_name`.
+/// On a move (`same_dir == false`), path-form links are skipped and counted because
+/// their directory prefix would become stale.
+/// Returns `(replacement_text, rewritten_count, skipped_count)`.
+fn rewrite_link_body(
+    body: &str,
+    old_note_name: &str,
+    new_stem: &str,
+    same_dir: bool,
+) -> (String, usize, usize) {
+    let (target_part, alias) = match body.split_once('|') {
+        Some((target, alias)) => (target, Some(alias)),
+        None => (body, None),
+    };
+    let (target, anchor) = match target_part.split_once('#') {
+        Some((target, anchor)) => (target, Some(anchor)),
+        None => (target_part, None),
+    };
+    let target_norm = target.trim().replace('\\', "/");
+    let file_name = target_norm
+        .rsplit('/')
+        .next()
+        .unwrap_or(&target_norm)
+        .to_ascii_lowercase();
+    let stem = file_name
+        .strip_suffix(".markdown")
+        .or_else(|| file_name.strip_suffix(".md"))
+        .unwrap_or(&file_name);
+    if stem != old_note_name {
+        return (format!("[[{}]]", body), 0, 0);
+    }
+    let has_path = target_norm.contains('/');
+    if has_path && !same_dir {
+        // Cross-directory move: a path-form link's prefix no longer resolves.
+        return (format!("[[{}]]", body), 0, 1);
+    }
+    let ext = if file_name.ends_with(".markdown") {
+        ".markdown"
+    } else if file_name.ends_with(".md") {
+        ".md"
+    } else {
+        ""
+    };
+    let dir_prefix = if has_path {
+        match target_norm.rfind('/') {
+            Some(idx) => &target_norm[..=idx],
+            None => "",
+        }
+    } else {
+        ""
+    };
+    let mut new_body = format!("{}{}{}", dir_prefix, new_stem, ext);
+    if let Some(anchor) = anchor {
+        new_body.push('#');
+        new_body.push_str(anchor);
+    }
+    if let Some(alias) = alias {
+        new_body.push('|');
+        new_body.push_str(alias);
+    }
+    (format!("[[{}]]", new_body), 1, 0)
+}
+
+/// Rewrite `[[old]]` to `[[new]]` wiki-link references across Markdown content.
+///
+/// Mirrors `markdown_wiki_links`' visibility state machine (block-quote prefixes,
+/// fenced code, indented code, inline code, HTML comments, backslash escapes) so only
+/// *visible* links are rewritten and code/comment/escaped content is never touched.
+/// Returns `(new_content, rewritten_count, skipped_path_link_count)`.
+fn rewrite_wiki_links_in_content(
+    content: &str,
+    old_note_name: &str,
+    new_stem: &str,
+    same_dir: bool,
+) -> (String, usize, usize) {
+    let mut result = String::with_capacity(content.len() + 64);
+    let mut fence: Option<(u8, usize, usize)> = None;
+    let mut code_ticks = 0usize;
+    let mut comment = false;
+    let mut source_offset = 0usize;
+    let mut rewritten = 0usize;
+    let mut skipped = 0usize;
+
+    for raw_line in content.split_inclusive('\n') {
+        let body_part = raw_line.trim_end_matches(['\r', '\n']);
+        let trailing = &raw_line[body_part.len()..];
+        let mut line = body_part;
+        let mut line_offset = source_offset;
+        source_offset += raw_line.len();
+
+        // Strip block-quote prefixes (mirror markdown_wiki_links), keeping them for output.
+        let mut prefix = String::new();
+        let mut quote_depth = 0usize;
+        let quote_limit = fence.map(|(_, _, depth)| depth).unwrap_or(usize::MAX);
+        while quote_depth < quote_limit {
+            let trimmed = line.trim_start_matches(' ');
+            let indent = line.len() - trimmed.len();
+            if indent > 3 || !trimmed.starts_with('>') {
+                break;
+            }
+            let skip = indent
+                + 1
+                + usize::from(
+                    trimmed
+                        .as_bytes()
+                        .get(1)
+                        .is_some_and(|b| *b == b' ' || *b == b'\t'),
+                );
+            prefix.push_str(&line[..skip]);
+            line = &line[skip..];
+            line_offset += skip;
+            quote_depth += 1;
+        }
+        if fence.is_some_and(|(_, _, depth)| quote_depth < depth) {
+            fence = None;
+        }
+
+        // Fenced-code open/close detection (mirror markdown_wiki_links).
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        let mut fence_action = false;
+        if indent <= 3
+            && (trimmed.starts_with('`') || trimmed.starts_with('~'))
+            && !comment
+            && code_ticks == 0
+        {
+            let marker = trimmed.as_bytes()[0];
+            let length = trimmed.bytes().take_while(|b| *b == marker).count();
+            if let Some((open_marker, open_length, _)) = fence {
+                if marker == open_marker
+                    && length >= open_length
+                    && trimmed[length..].trim().is_empty()
+                {
+                    fence = None;
+                }
+                fence_action = true;
+            }
+            if !fence_action && length >= 3 && (marker != b'`' || !trimmed[length..].contains('`'))
+            {
+                fence = Some((marker, length, quote_depth));
+                fence_action = true;
+            }
+        }
+
+        // Fence / indented-code lines: reproduce verbatim, never rewrite inside them.
+        let inside_fence_or_code = fence.is_some() || (indent >= 4 && code_ticks == 0 && !comment);
+        if fence_action || inside_fence_or_code {
+            result.push_str(&prefix);
+            result.push_str(line);
+            result.push_str(trailing);
+            continue;
+        }
+
+        // Visible line: mutate character-by-character, copying code/comment/escape verbatim.
+        result.push_str(&prefix);
+        let mut cursor = 0usize;
+        while cursor < line.len() {
+            let rest = &line[cursor..];
+            if comment {
+                if let Some(end) = rest.find("-->") {
+                    result.push_str(&rest[..end + 3]);
+                    cursor += end + 3;
+                    comment = false;
+                } else {
+                    result.push_str(rest);
+                    cursor = line.len();
+                }
+            } else if code_ticks == 0 && rest.starts_with("<!--") {
+                comment = true;
+                result.push_str("<!--");
+                cursor += 4;
+            } else if rest.starts_with('`') {
+                let count = rest.bytes().take_while(|byte| *byte == b'`').count();
+                if code_ticks == 0
+                    && has_closing_wiki_code_ticks(&content[line_offset + cursor + count..], count)
+                {
+                    code_ticks = count;
+                } else if code_ticks == count {
+                    code_ticks = 0;
+                }
+                result.push_str(&rest[..count]);
+                cursor += count;
+            } else if code_ticks == 0 && rest.as_bytes().first() == Some(&0x5C) {
+                // Backslash escape: copy the escape char and the following char verbatim so
+                // escaped brackets are not treated as links.
+                result.push_str(&rest[..1]);
+                cursor += 1;
+                if let Some(next) = line[cursor..].chars().next() {
+                    result.push(next);
+                    cursor += next.len_utf8();
+                }
+            } else if code_ticks == 0 && rest.starts_with("[[") {
+                let after = &rest[2..];
+                match after.find("]]") {
+                    Some(end) if end > 0 => {
+                        let body = &after[..end];
+                        let clean = !body
+                            .chars()
+                            .any(|c| matches!(c, '[' | ']' | '`' | '<' | '>'));
+                        if clean {
+                            let (replacement, count, skip) =
+                                rewrite_link_body(body, old_note_name, new_stem, same_dir);
+                            result.push_str(&replacement);
+                            rewritten += count;
+                            skipped += skip;
+                            cursor += 2 + end + 2;
+                        } else {
+                            result.push_str("[[");
+                            cursor += 2;
+                        }
+                    }
+                    _ => {
+                        result.push_str("[[");
+                        cursor += 2;
+                    }
+                }
+            } else {
+                let next = rest.chars().next().unwrap();
+                result.push(next);
+                cursor += next.len_utf8();
+            }
+        }
+        result.push_str(trailing);
+    }
+    (result, rewritten, skipped)
+}
+
+/// Result of a wiki-reference update after renaming/moving a note.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiReferenceUpdate {
+    /// Files whose `[[old]]` references were rewritten (or would be, when `applied` is false).
+    pub updated_files: Vec<String>,
+    /// Total number of rewritten links.
+    pub updated_links: usize,
+    /// Path-form links skipped because a cross-directory move would stale their prefix.
+    pub skipped_path_links: usize,
+    /// Whether the files were actually written (false = dry-run count only).
+    pub applied: bool,
+}
+
+/// After renaming/moving a note, batch-rewrite `[[old]]` to `[[new]]` references across the
+/// workspace roots. With `apply == false` this only counts (for a confirmation dialog); with
+/// `apply == true` it performs atomic writes via `write_utf8_text_file`. Only visible links are
+/// rewritten (code blocks, inline code, comments and escapes are preserved verbatim).
+#[tauri::command]
+pub async fn update_wiki_references(
+    old_path: String,
+    new_path: String,
+    roots: Vec<String>,
+    apply: bool,
+) -> Result<WikiReferenceUpdate, String> {
+    let join_result = tokio::task::spawn_blocking(move || {
+        let old = PathBuf::from(&old_path);
+        let new = PathBuf::from(&new_path);
+        let old_stem = old
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(|stem| stem.to_ascii_lowercase())
+            .ok_or_else(|| "Old path has no valid file name".to_string())?;
+        let new_stem = new
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .ok_or_else(|| "New path has no valid file name".to_string())?;
+        let same_dir = old.parent() == new.parent();
+        let mut files = collect_wiki_files(&roots, new.parent());
+        files.sort();
+        files.dedup();
+        let new_identity = std::fs::canonicalize(&new).unwrap_or_else(|_| new.clone());
+        let mut changed: Vec<(PathBuf, String)> = Vec::new();
+        let mut updated_links = 0usize;
+        let mut skipped = 0usize;
+        for file in &files {
+            if std::fs::canonicalize(file).unwrap_or_else(|_| file.clone()) == new_identity {
+                continue;
+            }
+            let metadata = match std::fs::metadata(file) {
+                Ok(metadata) => metadata,
+                Err(_) => continue,
+            };
+            if metadata.len() > 2 * 1024 * 1024 {
+                continue;
+            }
+            let content = match std::fs::read_to_string(file) {
+                Ok(content) => content,
+                Err(_) => continue,
+            };
+            let (new_content, count, skip) =
+                rewrite_wiki_links_in_content(&content, &old_stem, new_stem, same_dir);
+            if count > 0 {
+                changed.push((file.clone(), new_content));
+                updated_links += count;
+            }
+            skipped += skip;
+        }
+        Ok::<(Vec<(PathBuf, String)>, usize, usize), String>((changed, updated_links, skipped))
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let (changed, updated_links, skipped) = join_result?;
+
+    let mut updated_files = Vec::new();
+    if apply {
+        for (path, content) in &changed {
+            let path_str = path.to_string_lossy().to_string();
+            write_utf8_text_file(&path_str, content).await?;
+            updated_files.push(path_str);
+        }
+    } else {
+        updated_files = changed
+            .iter()
+            .map(|(path, _)| path.to_string_lossy().to_string())
+            .collect();
+    }
+    Ok(WikiReferenceUpdate {
+        updated_files,
+        updated_links,
+        skipped_path_links: skipped,
+        applied: apply,
+    })
+}
+
 #[cfg(test)]
 mod wiki_link_tests {
     use super::{
         collect_markdown_files, ensure_markdown_extension, extract_wiki_links, find_wiki_backlinks,
-        resolve_wiki_link, wiki_target_matches,
+        resolve_wiki_link, rewrite_wiki_links_in_content, wiki_target_matches,
     };
+
+    #[test]
+    fn rewrites_wiki_links_preserving_anchor_and_alias() {
+        let (out, count, skipped) = rewrite_wiki_links_in_content(
+            "见 [[Note]] 和 [[Note#heading|alias]] 和 [[Other]].",
+            "note",
+            "Note-new",
+            true,
+        );
+        assert_eq!(count, 2);
+        assert_eq!(skipped, 0);
+        assert!(out.contains("[[Note-new]]"));
+        assert!(out.contains("[[Note-new#heading|alias]]"));
+        assert!(out.contains("[[Other]]"));
+        assert!(!out.contains("[[Note]]"));
+    }
+
+    #[test]
+    fn rewrites_path_links_when_same_dir() {
+        let (out, count, _) = rewrite_wiki_links_in_content(
+            "Link [[folder/Note]] and [[folder/Note.md]].",
+            "note",
+            "Note-new",
+            true,
+        );
+        assert_eq!(count, 2);
+        assert!(out.contains("[[folder/Note-new]]"));
+        assert!(out.contains("[[folder/Note-new.md]]"));
+    }
+
+    #[test]
+    fn skips_path_links_when_moved() {
+        let (out, count, skipped) = rewrite_wiki_links_in_content(
+            "Link [[Note]] and [[folder/Note]].",
+            "note",
+            "Note-new",
+            false,
+        );
+        assert_eq!(count, 1);
+        assert_eq!(skipped, 1);
+        assert!(out.contains("[[Note-new]]"));
+        assert!(out.contains("[[folder/Note]]"));
+    }
+
+    #[test]
+    fn does_not_rewrite_inside_code_blocks() {
+        let content = "```\n[[Note]]\n```\n[[Note]]";
+        let (out, count, _) = rewrite_wiki_links_in_content(content, "note", "Note-new", true);
+        assert_eq!(count, 1);
+        assert!(out.contains("```\n[[Note]]\n```"));
+        assert!(out.contains("\n[[Note-new]]"));
+    }
+
+    #[test]
+    fn does_not_rewrite_inside_inline_code() {
+        let (out, count, _) = rewrite_wiki_links_in_content(
+            "Inline `[[Note]]` code and [[Note]].",
+            "note",
+            "Note-new",
+            true,
+        );
+        assert_eq!(count, 1);
+        assert!(out.contains("`[[Note]]`"));
+        assert!(out.contains("[[Note-new]]"));
+    }
+
+    #[test]
+    fn rewrites_inside_blockquote_and_skips_fenced_code() {
+        let content = "> ~~~md\n> [[Note]]\n> ~~~\n> [[Note]]";
+        let (out, count, _) = rewrite_wiki_links_in_content(content, "note", "Note-new", true);
+        assert_eq!(count, 1);
+        assert!(out.contains("> ~~~md\n> [[Note]]\n> ~~~"));
+        assert!(out.contains("> [[Note-new]]"));
+    }
+
+    #[test]
+    fn does_not_rewrite_escaped_links() {
+        let backslash = char::from(0x5Cu8);
+        let escaped = format!("{}[[Note]]", backslash);
+        let content = format!("Escaped {} and [[Note]].", escaped);
+        let (out, count, _) = rewrite_wiki_links_in_content(&content, "note", "Note-new", true);
+        assert_eq!(count, 1);
+        assert!(out.contains(&escaped));
+        assert!(out.contains("[[Note-new]]"));
+    }
+
+    #[test]
+    fn preserves_blockquote_prefix_and_trailing_newline() {
+        let (out, count, _) =
+            rewrite_wiki_links_in_content("> [[Note]] in quote\n", "note", "Note-new", true);
+        assert_eq!(count, 1);
+        assert_eq!(out, "> [[Note-new]] in quote\n");
+    }
 
     #[test]
     fn parses_wiki_targets_with_anchors_and_aliases() {

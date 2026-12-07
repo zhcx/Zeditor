@@ -39,7 +39,7 @@ export function Preview({ className, style, onScrollContainerReady, onContentRen
   // CSS variables handle normal Markdown theme changes without touching the
   // document tree. Mermaid SVGs bake their own colors, so only those need a
   // refresh when the theme changes.
-  const resolvedThemeRef = useRef(document.documentElement.dataset.theme || 'vscode-dark');
+  const resolvedThemeRef = useRef(document.documentElement.dataset.theme || 'midnight');
   const contentRef = useRef('');
   const [mermaidThemeVersion, setMermaidThemeVersion] = useState(0);
   const [imageEditorIndex, setImageEditorIndex] = useState<number | null>(null);

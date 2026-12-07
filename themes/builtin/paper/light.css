@@ -1,0 +1,24 @@
+/* Paper · Light — 纸张质感主题：暖米色底、强调色 #A53F2B、正文 #302D29。 */
+:root {
+  --bg-app: #f4f0e6;
+  --bg-shell: #ece7d9;
+  --bg-document: #fbf9f4;
+  --bg-elevated: #fbf9f4;
+  --text-color: #302d29;
+  --text-primary: #302d29;
+  --text-secondary: #5f574c;
+  --text-muted: #8a8071;
+  --border: #ddd6c5;
+  --border-strong: rgba(48, 45, 41, 0.16);
+  --brand-color: #8a3320;
+  --accent-color: #a53f2b;
+  --accent-hover: #8a3320;
+  --accent-soft: rgba(165, 63, 43, 0.12);
+  --success-color: #4a7a4f;
+  --warning-color: #b8862b;
+  --danger-color: #b5443a;
+  --code-bg: #f0ebdd;
+  --code-text: #4a4439;
+  --tab-active-bg: #fbf9f4;
+  --statusbar-bg: #ece7d9;
+}

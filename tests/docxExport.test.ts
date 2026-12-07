@@ -155,6 +155,17 @@ test('height-only image sizing retains aspect ratio and explicit width/height re
   ]);
 });
 
+test('standalone images are centered and captioned while inline images stay in flow', async () => {
+  const loadImage = async () => ({ data: png, type: 'png', width: 100, height: 100 });
+  const standalone = await createDocx('![报告封面图](cover.png)', { title: '独立图片', loadImage });
+  const standaloneDoc = await unpack(standalone.base64).then(value => value.xml('word/document.xml'));
+  assert.ok(texts(standaloneDoc).includes('报告封面图'), '独立图片的 alt 作为图注输出');
+  assert.ok((find(standaloneDoc, 'w:jc') as Record<string, string>[]).some(value => value['@w:val'] === 'center'), '独立图片段落居中');
+  const inline = await createDocx('正文如图 ![内联图](inline.png) 所示。', { title: '内联图片', loadImage });
+  const inlineDoc = await unpack(inline.base64).then(value => value.xml('word/document.xml'));
+  assert.ok(!(find(inlineDoc, 'w:jc') as Record<string, string>[]).some(value => value['@w:val'] === 'center'), '内联图片段落不居中');
+});
+
 test('distinct images load with at most four workers while archive order and per-export deduplication remain stable', async () => {
   const source = Array.from({ length: 8 }, (_, index) => `![图${index}](image-${index}.png)`).join('\n\n')
     + '\n\n![再次引用](image-0.png)\n\n脚注[^图]\n\n[^图]: ![脚注图](footnote.png)';

@@ -1,3 +1,5 @@
+import { getThemeById } from '../../themes/index.ts';
+
 export type ExportTemplateId = 'wechat' | 'academic' | 'official' | 'technical' | 'slides' | 'xiaohongshu' | 'a4' | 'github' | 'custom';
 
 export interface ExportTemplate {
@@ -41,14 +43,29 @@ const escapeHtmlText = (value: string) => value
 
 const safeStyleText = (value: string) => value.replace(/</g, '\\3C ');
 
-export function applyExportTemplate(html: string, title: string, template: ExportTemplate) {
+// 由主题语义 token 生成导出 CSS 片段，让导出排版跟随当前主题（阶段 4 导出联动）。
+// 追加在模板 CSS 之后，同特异性规则覆盖模板硬编码色。未知主题返回 null。
+export function buildThemeExportCss(themeId: string): string | null {
+  const theme = getThemeById(themeId);
+  if (!theme) return null;
+  const v = theme.vars;
+  const text = v['text-color'] ?? '#24292f';
+  const accent = v['accent-color'] ?? '#356ae6';
+  const codeBg = v['code-bg'] ?? '#f6f8fa';
+  const codeText = v['code-text'] ?? '#24292f';
+  const border = v['border'] ?? '#d0d7de';
+  const muted = v['surface-muted'] ?? '#f6f8fa';
+  return `.export-document{color:${text}}.export-document a{color:${accent}}.export-document h1,.export-document h2{border-bottom:1px solid ${border}}.export-document blockquote{border-left:3px solid ${accent}}.export-document pre{background:${codeBg};color:${codeText}}.export-document code{color:${codeText}}.export-document table{border:1px solid ${border}}.export-document th{background:${muted}}`;
+}
+
+export function applyExportTemplate(html: string, title: string, template: ExportTemplate, themeCss = '') {
   const safeTitle = escapeHtmlText(title);
   const headings = [...html.matchAll(/<h([1-3])[^>]*>(.*?)<\/h\1>/g)].map((heading) => `<li>${heading[2].replace(/<[^>]+>/g, '')}</li>`).join('');
   const cover = template.cover ? `<section class="export-cover"><h1>${safeTitle}</h1><p>Zeditor 导出文档</p></section>` : '';
   const toc = template.toc && headings ? `<nav class="export-toc"><strong>目录</strong><ol>${headings}</ol></nav>` : '';
   const watermark = template.watermark ? `<div class="export-watermark">${escapeHtmlText(template.watermark)}</div>` : '';
-  const footer = template.headerFooter ? `<footer class="export-footer"><span>${safeTitle}</span><span>第 <span class="page-number">页</span></span></footer>` : '';
+  const footer = template.headerFooter ? `<footer class="export-footer"><span>${safeTitle}</span></footer>` : '';
   const numbering = template.titleNumbering ? `.export-document{counter-reset:h1}.export-document h1{counter-reset:h2}.export-document h2{counter-reset:h3}.export-document h1:before{counter-increment:h1;content:counter(h1) '. '}.export-document h2:before{counter-increment:h2;content:counter(h1) '.' counter(h2) ' '}.export-document h3:before{counter-increment:h3;content:counter(h1) '.' counter(h2) '.' counter(h3) ' '}` : '';
-  const css = `body{font-family:${template.font};font-size:16px;line-height:${template.lineHeight};margin:0;color:#24292f} .export-document{max-width:900px;margin:auto;padding:${template.margin}mm;position:relative}.export-document h1{margin:1.55em 0 .7em;font-size:28px;line-height:1.3}.export-document h2{margin:1.4em 0 .65em;font-size:22px;line-height:1.35}.export-document h3{margin:1.25em 0 .55em;font-size:18px;line-height:1.4}.export-document h4,.export-document h5,.export-document h6{font-size:16px;line-height:1.45}.export-document p{margin:.7em 0}.export-document small{font-size:13px}.export-document table{font-size:14px}.export-document pre{padding:14px;border-radius:8px;overflow:auto;background:${template.codeTheme === 'dark' ? '#1f2937' : '#f6f8fa'};color:${template.codeTheme === 'dark' ? '#f9fafb' : '#24292f'};font-size:13px;line-height:1.6}.export-document code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.9em}.export-cover{min-height:60vh;display:grid;place-content:center;text-align:center;page-break-after:always}.export-cover h1{font-size:32px}.export-toc{page-break-after:always;padding:16px;border:1px solid #d0d7de;border-radius:8px}.export-watermark{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;opacity:.08;font-size:52px;transform:rotate(-28deg)}.export-footer{display:flex;justify-content:space-between;margin-top:32px;padding-top:12px;border-top:1px solid #d0d7de;font-size:12px;color:#57606a}.page-number:after{content:counter(page)}@page{margin:${template.margin}mm}${numbering}${safeStyleText(template.customCss)}`;
+  const css = `body{font-family:${template.font};font-size:16px;line-height:${template.lineHeight};margin:0;color:#24292f} .export-document{max-width:900px;margin:auto;padding:${template.margin}mm;position:relative}.export-document h1{margin:1.55em 0 .7em;font-size:28px;line-height:1.3}.export-document h2{margin:1.4em 0 .65em;font-size:22px;line-height:1.35}.export-document h3{margin:1.25em 0 .55em;font-size:18px;line-height:1.4}.export-document h4,.export-document h5,.export-document h6{font-size:16px;line-height:1.45}.export-document p{margin:.7em 0}.export-document small{font-size:13px}.export-document table{font-size:14px}.export-document pre{padding:14px;border-radius:8px;overflow:auto;background:${template.codeTheme === 'dark' ? '#1f2937' : '#f6f8fa'};color:${template.codeTheme === 'dark' ? '#f9fafb' : '#24292f'};font-size:13px;line-height:1.6}.export-document code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.9em}.export-cover{min-height:60vh;display:grid;place-content:center;text-align:center;page-break-after:always}.export-cover h1{font-size:32px}.export-toc{page-break-after:always;padding:16px;border:1px solid #d0d7de;border-radius:8px}.export-watermark{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;opacity:.08;font-size:52px;transform:rotate(-28deg)}.export-footer{display:flex;justify-content:space-between;margin-top:32px;padding-top:12px;border-top:1px solid #d0d7de;font-size:12px;color:#57606a}@page{margin:${template.margin}mm}${numbering}${safeStyleText(template.customCss)}${themeCss}`;
   return `<style>${css}</style><main class="export-document" data-mermaid-theme="${template.mermaidTheme}">${watermark}${cover}${toc}${html}${footer}</main>`;
 }
