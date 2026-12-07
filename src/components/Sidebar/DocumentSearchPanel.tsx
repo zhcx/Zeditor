@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppIcon } from '../Icons/AppIcon';
 import { useAppStore } from '../../stores/appStore';
 import { t } from '../../i18n';
+import { knowledgeIndexService } from '../../services/knowledgeIndex';
+import { filterKnowledgeNotes } from '../../utils/knowledgeSearch';
+import { useKnowledgeStore } from '../../stores/knowledgeStore';
 import './document-search-panel.css';
 
 interface DocumentSearchPanelProps {
@@ -197,6 +200,15 @@ export function DocumentSearchPanel({ style }: DocumentSearchPanelProps) {
     }
   };
 
+  const revision = useKnowledgeStore(state => state.revision);
+  // 搜索面板同时承载知识库笔记检索：输入即搜标题/正文/标签。
+  const knowledgeResults = useMemo(() => {
+    void revision;
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    return filterKnowledgeNotes(knowledgeIndexService.all(), trimmed).slice(0, 80);
+  }, [revision, query]);
+
   const status = error
     ? error
     : !query
@@ -209,7 +221,7 @@ export function DocumentSearchPanel({ style }: DocumentSearchPanelProps) {
     <aside className="sidebar search-sidebar vscode-explorer" style={style}>
       <div className="sidebar-surface">
         <header className="vscode-explorer-header">
-          <span>{t('搜索当前文档', language)}</span>
+          <span>{t('搜索文档与知识库', language)}</span>
           <div className="vscode-explorer-actions">
             <button type="button" onClick={() => goTo(-1)} disabled={!matches.length} title={t('上一个匹配', language)} aria-label={t('上一个匹配', language)}><AppIcon name="chevronUp" size={14} /></button>
             <button type="button" onClick={() => goTo(1)} disabled={!matches.length} title={t('下一个匹配', language)} aria-label={t('下一个匹配', language)}><AppIcon name="chevronDown" size={14} /></button>
@@ -262,6 +274,22 @@ export function DocumentSearchPanel({ style }: DocumentSearchPanelProps) {
                 <div className="document-find-more" aria-hidden="true">…<small>+{matches.length - visibleMatches.length}</small></div>
               )}
             </div>
+          )}
+          {query.trim() && (
+            <section className="knowledge-search-results" aria-label="知识库搜索结果">
+              <header className="knowledge-search-results-heading">
+                <AppIcon name="database" size={14} />
+                <span>知识库</span>
+                <span className="explorer-count">{knowledgeResults.length}</span>
+              </header>
+              {knowledgeResults.map(note => (
+                <button type="button" className="knowledge-search-result" key={note.path} onClick={() => void useAppStore.getState().openFile(note.path)}>
+                  <AppIcon name="fileText" size={16} />
+                  <span><strong>{note.title}</strong><small>{note.path}</small>{note.searchText ? <em>{note.searchText.slice(0, 90)}</em> : null}</span>
+                </button>
+              ))}
+              {!knowledgeResults.length && <div className="document-find-more">知识库中没有匹配的笔记</div>}
+            </section>
           )}
         </div>
       </div>

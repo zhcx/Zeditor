@@ -30,7 +30,7 @@ test('面板提供六个 tab、工作区根目录、状态与窄屏滚动导航'
 });
 
 test('所有知识组件复用 AppIcon 与主题 token，样式仅在 knowledge.css', () => {
-  const files = ['KnowledgePanel', 'KnowledgeTabs', 'KnowledgeStates', 'KnowledgeSetup', 'KnowledgeSummary', 'KnowledgeSearch', 'KnowledgeQuickNote', 'DatabaseView', 'TasksView', 'CalendarView', 'GraphView', 'PropertiesView', 'MigrationView'];
+  const files = ['KnowledgePanel', 'KnowledgeTabs', 'KnowledgeStates', 'KnowledgeSetup', 'KnowledgeSummary', 'KnowledgeQuickNote', 'DatabaseView', 'TasksView', 'CalendarView', 'GraphView', 'PropertiesView', 'MigrationView'];
   const combined = files.map(source).join('\n');
   assert.match(combined, /AppIcon/);
   const css = readFileSync('src/styles/knowledge.css', 'utf8');

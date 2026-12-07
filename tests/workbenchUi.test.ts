@@ -4,13 +4,23 @@ import { readFileSync } from 'node:fs';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 
-test('知识库搜索独占内容区，不叠加隐藏的 tabpanel', () => {
+test('知识库作为资源管理器内的可折叠分区，笔记搜索并入搜索面板', () => {
   const panel = read('src/components/Knowledge/KnowledgePanel.tsx');
-  assert.match(panel, /!searchOpen && <><KnowledgeSummary \/><KnowledgeTabs \/><\/>/);
-  assert.match(panel, /searchOpen\s*\? <KnowledgeSearch/);
+  assert.match(panel, /knowledge-section-toggle/);
+  assert.match(panel, /aria-expanded=\{!collapsed\}/);
+  assert.match(panel, /<KnowledgeSummary \/>/);
+  assert.match(panel, /<KnowledgeTabs \/>/);
   assert.match(panel, /<main className="knowledge-view"/);
-  assert.match(panel, /aria-pressed=\{searchOpen\}/);
   assert.match(panel, /aria-pressed=\{quickNoteOpen\}/);
+  assert.ok(!panel.includes('KnowledgeSearch'));
+  const search = read('src/components/Sidebar/DocumentSearchPanel.tsx');
+  assert.match(search, /filterKnowledgeNotes/);
+  assert.match(search, /knowledge-search-result/);
+  const activity = read('src/components/ActivityBar/ActivityBar.tsx');
+  assert.ok(!activity.includes("'knowledge'"));
+  const sidebar = read('src/components/Sidebar/Sidebar.tsx');
+  assert.ok(!sidebar.includes("'knowledge'"));
+  assert.ok(sidebar.includes('<KnowledgePanel'));
 });
 
 test('知识库工具栏分组且窄容器下筛选组独占一行', () => {

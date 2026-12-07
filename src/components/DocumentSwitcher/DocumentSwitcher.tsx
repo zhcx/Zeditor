@@ -22,7 +22,7 @@ import { executePluginCommand } from '../../utils/pluginActions';
 interface DocumentSwitcherProps {
   onClose: () => void;
   /** 「搜索当前文档」命令需要把侧边栏切到搜索视图，该状态由 App 持有，故以回调注入。 */
-  onRevealActivityView?: (view: 'explorer' | 'search' | 'review' | 'knowledge') => void;
+  onRevealActivityView?: (view: 'explorer' | 'search' | 'review') => void;
   /** 查询值与输入框都在标题栏（App 持有），面板只负责展示结果。 */
   query: string;
   onQueryChange: (value: string) => void;

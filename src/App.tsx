@@ -975,7 +975,7 @@ function App() {
   }, [mode, setSidebarVisible]);
 
   useEffect(() => {
-    const openKnowledge = () => revealActivityView('knowledge');
+    const openKnowledge = () => revealActivityView('explorer');
     const openHistory = () => revealActivityView('history');
     const toggleSplit = () => {
       const app = useAppStore.getState();

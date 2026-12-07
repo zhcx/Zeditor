@@ -13,10 +13,10 @@ test('应用接入分栏、本地历史和知识管理入口', () => {
   assert.ok(/zeditor-plugin-insert/.test(app), '缺少插件插入事件');
 });
 
-test('活动栏与侧栏提供知识和历史视图', () => {
+test('活动栏与侧栏提供搜索和历史视图，知识库整合进资源管理器', () => {
   const activity = read('src/components/ActivityBar/ActivityBar.tsx');
   const sidebar = read('src/components/Sidebar/Sidebar.tsx');
-  assert.ok(/'knowledge'/.test(activity), '活动栏缺少知识入口');
+  assert.ok(!/'knowledge'/.test(activity), '知识库不再独占活动栏入口');
   assert.ok(/'history'/.test(activity), '活动栏缺少历史入口');
   assert.ok(/KnowledgePanel/.test(sidebar), '侧栏缺少知识面板');
   assert.ok(/LocalHistoryPanel/.test(sidebar), '侧栏缺少历史面板');
