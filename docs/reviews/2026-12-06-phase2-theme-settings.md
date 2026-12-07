@@ -77,7 +77,7 @@
 ```
 ThemeMarkdown(index.ts)
   → defineTheme 派生 --md-h1..h6/link/blockquote 进 vars（缺省回落既有值）
-  → apply.ts injectThemeVars 注入 <html> 行内变量
+  → apply.ts injectThemeVars 注入 `<html>` 行内变量
   → main.css .preview-document h1-h6/a/blockquote 消费 var(--md-*, fallback)
 ```
 
