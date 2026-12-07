@@ -275,13 +275,13 @@
 .knowledge-search-results .knowledge-search-result { display: flex; gap: var(--space-2, 8px); }
 .knowledge-search-results .knowledge-search-result:hover { background: var(--bg-hover, var(--knowledge-raised)); }
 
-.knowledge-section-toggle { flex: 1; min-width: 0; }
-.knowledge-section-toggle > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knowledge-section-toggle { width: 100%; }
+.knowledge-section-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .knowledge-section-chevron { flex: 0 0 auto; transition: transform .12s ease; }
 .knowledge-section-chevron.is-collapsed { transform: rotate(-90deg); }
 .explorer-sidebar .knowledge-panel { height: auto; min-height: 0; background: transparent; }
-.knowledge-section-head { display: flex; align-items: center; gap: 2px; }
-.knowledge-section-manage { flex: 0 0 auto; width: 22px; min-height: 22px; margin-right: 6px; }
+.knowledge-section-actions { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; }
+.knowledge-section-manage { flex: 0 0 auto; width: 20px; min-height: 20px; }
 .knowledge-tree { padding-bottom: 4px; }
 .knowledge-tree .explorer-row { font-size: 13px; }
 .knowledge-empty { padding: 8px 12px 12px 24px; color: var(--knowledge-muted); font-size: 12px; }
@@ -361,25 +361,43 @@
 .knowledge-tree [data-depth="12"] > .explorer-row { padding-left: 180px; }
 .knowledge-tree .explorer-empty-state { padding-left: 40px; }
 
-/* ── 资源管理器内知识库分区：标题行动作按钮与其它分区一致（默认隐形，悬停显现） ── */
-.knowledge-section-head { min-height: 26px; gap: 0; }
-.knowledge-section .knowledge-section-toggle { padding-left: 6px; }
-.knowledge-section .knowledge-icon-button,
-.knowledge-section-manage {
+/* ── 资源管理器内知识库分区：标题行完全对齐其它分区（无边框、左对齐、22px 行高） ── */
+.knowledge-section .explorer-section-heading,
+.knowledge-section .explorer-section-heading.knowledge-section-toggle {
+  width: 100%;
+  min-height: 22px;
+  padding: 0 8px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  text-align: left;
+}
+.knowledge-section .explorer-section-heading:hover { background: var(--bg-hover) !important; }
+.knowledge-section .explorer-section-heading .knowledge-icon-button {
   width: 20px;
   min-height: 20px;
   padding: 0 !important;
   border: 0 !important;
+  border-radius: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
   color: var(--text-muted) !important;
   opacity: 0;
   transition: opacity .12s ease, background .12s ease;
 }
-.knowledge-section-head:hover .knowledge-icon-button,
-.knowledge-section-head:focus-within .knowledge-icon-button { opacity: 1; }
-.knowledge-section .knowledge-icon-button:hover:not(:disabled) { background: var(--bg-hover) !important; color: var(--text-color) !important; opacity: 1; }
-.knowledge-section .explorer-count { margin-left: 4px; }
+.knowledge-section .explorer-section-heading:hover .knowledge-icon-button,
+.knowledge-section .explorer-section-heading:focus-within .knowledge-icon-button { opacity: 1; }
+.knowledge-section .explorer-section-heading .knowledge-icon-button:hover,
+.knowledge-section .explorer-section-heading .knowledge-icon-button:focus-visible { background: var(--bg-hover) !important; color: var(--text-color) !important; opacity: 1; }
+.knowledge-section .explorer-count { margin-left: auto; padding-right: 2px; }
+.knowledge-section .knowledge-empty-block { display: block; margin: 0; padding: 2px 8px 8px 22px; border: 0 !important; border-radius: 0; text-align: left; color: var(--text-muted); font-size: 12px; }
+.knowledge-section .knowledge-empty-block p { margin: 0 0 4px; }
+.knowledge-section .knowledge-empty-block .knowledge-link { min-height: 0; padding: 0 !important; border: 0 !important; background: transparent !important; color: var(--accent-color, var(--accent)); font-size: 12px; }
 
 /* ── 设置 → 知识库：沿用通用 setting-item 布局，避免自成一套样式 ── */
 .knowledge-settings { gap: 12px; }

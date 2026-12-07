@@ -53,26 +53,43 @@ export function KnowledgePanel({ root, style, onOpenDocument }: KnowledgePanelPr
   const toggleCollapsed = () => { knowledgeSectionCollapsed = !collapsed; setCollapsed(!collapsed); };
 
   return (
-    <section className="knowledge-panel knowledge-section" style={style} aria-label="知识库">
-      <div className="knowledge-section-head">
-        <button
-          type="button"
-          className="explorer-section-heading knowledge-section-toggle"
-          onClick={toggleCollapsed}
-          aria-expanded={!collapsed}
-          title={collapsed ? '展开知识库' : '折叠知识库'}
-        >
-          <AppIcon name="chevronDown" size={14} className={`knowledge-section-chevron ${collapsed ? 'is-collapsed' : ''}`} />
-          <span>知识库</span>
-          {activeRoot && noteCount > 0 && <span className="explorer-count">{noteCount}</span>}
-        </button>
-        <button type="button" className="knowledge-icon-button knowledge-section-manage" onClick={() => setQuickNoteOpen(open => !open)} title="新建笔记" aria-label="新建笔记" aria-pressed={quickNoteOpen}>
-          <AppIcon name="filePlus" size={14} />
-        </button>
-        <button type="button" className="knowledge-icon-button knowledge-section-manage" onClick={openKnowledgeSettings} title="知识库设置" aria-label="知识库设置">
-          <AppIcon name="settings" size={14} />
-        </button>
-      </div>
+    <section className="knowledge-panel knowledge-section explorer-section" style={style} aria-label="知识库">
+      <button
+        type="button"
+        className="explorer-section-heading knowledge-section-toggle"
+        onClick={toggleCollapsed}
+        aria-expanded={!collapsed}
+        title={collapsed ? '展开知识库' : '折叠知识库'}
+      >
+        <AppIcon name="chevronDown" size={14} className={`knowledge-section-chevron ${collapsed ? 'is-collapsed' : ''}`} />
+        <span className="knowledge-section-title">知识库</span>
+        {activeRoot && noteCount > 0 && <span className="explorer-count">{noteCount}</span>}
+        <span className="knowledge-section-actions">
+          <span
+            role="button"
+            tabIndex={0}
+            className="knowledge-icon-button knowledge-section-manage"
+            title="新建笔记"
+            aria-label="新建笔记"
+            aria-pressed={quickNoteOpen}
+            onClick={event => { event.stopPropagation(); setQuickNoteOpen(open => !open); }}
+            onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); setQuickNoteOpen(open => !open); } }}
+          >
+            <AppIcon name="filePlus" size={14} />
+          </span>
+          <span
+            role="button"
+            tabIndex={0}
+            className="knowledge-icon-button knowledge-section-manage"
+            title="知识库设置"
+            aria-label="知识库设置"
+            onClick={event => { event.stopPropagation(); openKnowledgeSettings(); }}
+            onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); openKnowledgeSettings(); } }}
+          >
+            <AppIcon name="settings" size={14} />
+          </span>
+        </span>
+      </button>
       {!collapsed && (activeRoot ? (
         <>
           {quickNoteOpen && <KnowledgeQuickNote onCancel={() => setQuickNoteOpen(false)} onOpenDocument={onOpenDocument} />}
@@ -81,9 +98,9 @@ export function KnowledgePanel({ root, style, onOpenDocument }: KnowledgePanelPr
           <KnowledgeTree root={activeRoot} onOpenDocument={onOpenDocument} />
         </>
       ) : (
-        <div className="knowledge-empty">
+        <div className="knowledge-empty knowledge-empty-block">
           <p>尚未添加知识库文件夹</p>
-          <button type="button" className="open-workspace-button" onClick={openKnowledgeSettings}>前往设置添加</button>
+          <button type="button" className="knowledge-link" onClick={openKnowledgeSettings}>前往设置添加</button>
         </div>
       ))}
     </section>
