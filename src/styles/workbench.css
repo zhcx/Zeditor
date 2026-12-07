@@ -2900,6 +2900,9 @@ body {
 }
 
 .review-panel-content { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; }
+/* 审阅侧栏与资源管理器/搜索一致：贴齐顶部菜单栏，不再保留浮动卡片的 10px 内边距与圆角。 */
+.sidebar.review-panel { padding: 0; background: var(--bg-panel); border-right-color: var(--border-soft); }
+.review-panel > .sidebar-surface { border: 0; border-radius: 0; box-shadow: none; background: var(--bg-panel); }
 .review-add-button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--ui-border-subtle); border-radius: 4px; background: transparent; color: var(--ui-text-primary); cursor: pointer; }
 .review-add-button:hover { background: var(--ui-bg-hover); }
 .review-filter { display: flex; align-items: center; gap: 6px; color: var(--ui-text-muted); font-size: 12px; }

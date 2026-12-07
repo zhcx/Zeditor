@@ -36,6 +36,12 @@ test('知识库工具栏分组且窄容器下筛选组独占一行', () => {
   assert.match(database, /knowledge-toolbar-actions/);
 });
 
+test('审阅侧栏与资源管理器一致贴齐顶部菜单栏', () => {
+  const css = read('src/styles/workbench.css');
+  assert.match(css, /\.sidebar\.review-panel\s*\{[^}]*padding:\s*0/);
+  assert.match(css, /\.review-panel > \.sidebar-surface\s*\{[^}]*border:\s*0/);
+});
+
 test('设置分类在图标模式和无障碍树中都有可读名称', () => {
   const settings = read('src/components/Settings/SettingsPanel.tsx');
   assert.match(settings, /role="dialog"/);
