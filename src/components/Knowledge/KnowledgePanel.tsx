@@ -63,6 +63,7 @@ export function KnowledgePanel({ root, style, onOpenDocument }: KnowledgePanelPr
       >
         <AppIcon name="chevronDown" size={14} className={`knowledge-section-chevron ${collapsed ? 'is-collapsed' : ''}`} />
         <span className="knowledge-section-title">知识库</span>
+        <span className="knowledge-section-spacer" aria-hidden="true" />
         {activeRoot && noteCount > 0 && <span className="explorer-count">{noteCount}</span>}
         <span className="knowledge-section-actions">
           <span
