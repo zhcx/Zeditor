@@ -103,7 +103,7 @@ async function syncNativeWindowChrome() {
   const expanded = hex.length === 3 ? hex.split('').map(channel => channel + channel).join('') : hex;
   const rgb = [0, 2, 4].map(offset => Number.parseInt(expanded.slice(offset, offset + 2), 16));
   const color = [...rgb, 255];
-  const dark = (document.documentElement.dataset.theme ?? '').endsWith('-dark');
+  const dark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme ?? '').endsWith('-dark');
   try {
     await invoke('plugin:window|set_background_color', { label: null, value: color, color });
     await invoke('plugin:window|set_theme', { label: null, value: dark ? 'dark' : 'light' });

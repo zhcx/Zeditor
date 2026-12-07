@@ -25,7 +25,7 @@ export type ExportDiagramMode = 'svg' | 'image';
 export interface ExportEnhanceOptions {
   /** svg：内联矢量图，适合 HTML/PDF；image：PNG 数据地址，适合长图/公众号。 */
   mode: ExportDiagramMode;
-  /** 主题 id（如 `midnight`）：决定图表与工作流的明暗配色。 */
+  /** 主题 id（`light` / `dark`）：决定图表与工作流的明暗配色。 */
   theme?: string;
   /** image 模式的栅格底色；缺省跟随图表主题。 */
   background?: string;
@@ -94,7 +94,7 @@ export function diagramCaption(kind: ExportDiagramKind): string {
 
 function resolveTheme(theme?: string): MarkmapTheme {
   if (!theme) return readMarkmapTheme();
-  return theme.endsWith('-dark') ? 'dark' : 'light';
+  return theme === 'dark' || theme.endsWith('-dark') ? 'dark' : 'light';
 }
 
 function languageOf(block: Element): string {

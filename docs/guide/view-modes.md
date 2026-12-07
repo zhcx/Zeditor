@@ -60,4 +60,4 @@ title: 视图模式与演示
 ## 下一步
 
 - [导出](/guide/export) —— 导出为 PDF、图片或公众号排版
-- [界面总览](/guide/interface#主题) —— 12 套主题切换
+- [界面总览](/guide/interface#主题) —— 明亮 / 深色主题切换

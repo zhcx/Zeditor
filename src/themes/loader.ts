@@ -91,8 +91,11 @@ export function parseThemeFiles(files: ThemeSourceFiles): ThemeFileBundle {
   return { manifest, varsByMode, exportCss };
 }
 
+/** 旧版 6 套主题（v0.7.2 及更早）到「明亮 / 深色」的迁移映射。 */
+const LEGACY_DARK_THEMES = new Set(['midnight', 'paper-dark', 'blue-topaz-dark', 'dark']);
+
 /**
- * 未知/遗留主题 id 的回退解析：以 -light 结尾的 id 回退浅色旗舰，其余回退深色旗舰。
+ * 未知/遗留主题 id 的回退解析：已知遗留深色 id 或 -dark 后缀回退深色主题，其余回退明亮主题。
  * 与 apply.ts 既有遗留迁移语义一致（不得回归）；调用方记录回退原因并提示用户。
  */
 export function resolveUnknownTheme(
@@ -100,6 +103,8 @@ export function resolveUnknownTheme(
   fallbackLight: string,
   fallbackDark: string,
 ): { id: string; mode: ThemeMode } {
-  const mode: ThemeMode = preference.endsWith('-light') ? 'light' : 'dark';
+  const mode: ThemeMode = LEGACY_DARK_THEMES.has(preference) || preference.endsWith('-dark')
+    ? 'dark'
+    : 'light';
   return { id: mode === 'light' ? fallbackLight : fallbackDark, mode };
 }

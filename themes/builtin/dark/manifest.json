@@ -1,0 +1,11 @@
+{
+  "id": "dark",
+  "name": "深色",
+  "version": "1.0.0",
+  "author": "Zeditor",
+  "description": "Notion 风格深色主题：近黑画布（#191919）、面板（#202020）、浮层（#252525）、暖白正文（#E6E6E4）与强调蓝（#2383E2）；与「明亮」主题配对。",
+  "modes": ["dark"],
+  "partner": "light",
+  "dark": "dark.css",
+  "export": "export.css"
+}

@@ -651,7 +651,7 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
     const initialTabId = useAppStore.getState().activeTabId;
     if (!root || monacoRef.current || !initialTabId) return;
 
-    const isDark = (document.documentElement.dataset.theme || '').endsWith('-dark');
+    const isDark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme || '').endsWith('-dark');
     const tab = useAppStore.getState().tabs.find(t => t.id === initialTabId);
     if (!tab) return;
     let currentTabId = initialTabId;

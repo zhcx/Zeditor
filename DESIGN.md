@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: zeditor-workbench
-description: Zeditor 的极简专业 Markdown 桌面工作台设计契约。品牌深蓝与交互强调色分离，12 套主题共享语义 Token，覆盖工作台、AI、设置、弹窗与沉浸模式。
+description: Zeditor 的极简专业 Markdown 桌面工作台设计契约。品牌深蓝与交互强调色分离，明亮 / 深色两套主题共享语义 Token，覆盖工作台、AI、设置、弹窗与沉浸模式。
 colors:
   primary: "#356AE6"
   on-primary: "#FFFFFF"
@@ -174,7 +174,7 @@ components:
 
 Zeditor 应该像一件安静、可靠的写作工具：内容优先、 chrome 退后、状态明确。视觉语言融合 Typora / MarkText 的文档纯粹感、VS Code 的专业工作台结构，以及 AppFlowy / SiYuan 的现代组件一致性，但不复制任何参考产品的界面。
 
-实现源是 `src/styles/main.css` 的调色板、`src/styles/workbench.css` 的 `--ui-*` 语义契约、`src/styles/comfort.css` 的密度微调，以及 `src/themes/index.ts` 的 12 套主题。主题 ID、名称、切换逻辑和用户设置键不在本契约中变更。
+实现源是 `src/styles/main.css` 的调色板、`src/styles/workbench.css` 的 `--ui-*` 语义契约、`src/styles/comfort.css` 的密度微调，以及 `src/themes/index.ts` 的明亮 / 深色两套主题。主题 ID、名称、切换逻辑和用户设置键不在本契约中变更。
 
 ## Colors
 
@@ -185,7 +185,7 @@ Zeditor 应该像一件安静、可靠的写作工具：内容优先、 chrome �
 - ink `#E6EBF2`，ink-secondary `#A0AABA`，ink-muted `#7F8A9E`；
 - hairline `#303947`，success `#3FB982`，warning `#E5AE55`，danger `#F07178`。
 
-`brand-color` 只用于品牌识别，`accent-color` 用于交互。实心按钮使用 `accent-solid` / `accent-solid-hover`；文字链接和状态文字使用 `accent-text` / `success-text` / `warning-text` / `danger-text`。原始 `text-secondary` / `text-muted` 保留指定色值，UI 实际使用派生的 `secondary-text` / `muted-text`，避免浅色侧栏上的弱化文字低于 AA。这些派生 Token 由 `src/themes/colorTokens.ts` 自动保证对比度，其他 10 套主题保留自身色相。
+`brand-color` 只用于品牌识别，`accent-color` 用于交互。实心按钮使用 `accent-solid` / `accent-solid-hover`；文字链接和状态文字使用 `accent-text` / `success-text` / `warning-text` / `danger-text`。原始 `text-secondary` / `text-muted` 保留指定色值，UI 实际使用派生的 `secondary-text` / `muted-text`，避免浅色侧栏上的弱化文字低于 AA。这些派生 Token 由 `src/themes/colorTokens.ts` 自动保证对比度，深色主题使用 Notion 深色中性色板与同一强调蓝。
 
 禁止用颜色单独表达状态；保存、审批、错误、成功必须同时有文字或图标。
 

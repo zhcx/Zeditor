@@ -31,10 +31,10 @@ test('导出图注与图类型一致', () => {
 });
 
 test('只有当前文稿、主题与工作流设置的图表渲染结果才可导出', () => {
-  const request = { source: '# 文稿', theme: 'midnight', workflowViewerEnabled: true };
+  const request = { source: '# 文稿', theme: 'dark', workflowViewerEnabled: true };
   assert.equal(isExportDiagramRequestReady(null, request), false);
   assert.equal(isExportDiagramRequestReady(request, request), true);
   assert.equal(isExportDiagramRequestReady({ ...request, source: '# 新文稿' }, request), false);
-  assert.equal(isExportDiagramRequestReady({ ...request, theme: 'ocean-blue' }, request), false);
+  assert.equal(isExportDiagramRequestReady({ ...request, theme: 'light' }, request), false);
   assert.equal(isExportDiagramRequestReady({ ...request, workflowViewerEnabled: false }, request), false);
 });

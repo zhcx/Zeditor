@@ -189,48 +189,48 @@
 
 /* ===== 暗色主题适配 ===== */
 
-[data-theme$="-dark"] .presentation-overlay {
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay {
   background: #15171b;
 }
 
-[data-theme$="-dark"] .presentation-exit-btn {
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-exit-btn {
   background: rgba(34, 38, 44, 0.85);
   color: #c6cdd6;
   border-color: rgba(198, 206, 214, 0.14);
 }
 
-[data-theme$="-dark"] .presentation-exit-btn:hover {
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-exit-btn:hover {
   background: rgba(255, 255, 255, 0.1);
 }
 
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section h1,
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section h2,
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section h3,
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section h4,
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section h5,
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section h6 {
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section h1,
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section h2,
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section h3,
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section h4,
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section h5,
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section h6 {
   color: #e4e8ed;
 }
 
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section p,
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section li {
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section p,
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section li {
   color: #c6cdd6;
 }
 
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section code {
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section code {
   background: rgba(255, 255, 255, 0.08);
 }
 
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section blockquote {
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section blockquote {
   background: rgba(88, 166, 255, 0.1);
   border-left-color: #58a6ff;
 }
 
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section th {
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section th {
   background: rgba(198, 206, 214, 0.07);
 }
 
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section th,
-[data-theme$="-dark"] .presentation-overlay .reveal .slides section td {
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section th,
+:is([data-theme$="-dark"], [data-theme="dark"]) .presentation-overlay .reveal .slides section td {
   border-color: #2e333b;
 }

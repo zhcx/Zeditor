@@ -586,21 +586,21 @@ body {
   font-weight: 600;
 }
 
-[data-theme$="-dark"] .editor-pane-toolbar .toolbar-group {
+:is([data-theme$="-dark"], [data-theme="dark"]) .editor-pane-toolbar .toolbar-group {
   border-color: color-mix(in srgb, var(--ui-border-default) 82%, transparent);
   background: color-mix(in srgb, var(--ui-bg-input) 42%, transparent);
 }
 
-[data-theme$="-dark"] .editor-pane-toolbar .toolbar-group-title {
+:is([data-theme$="-dark"], [data-theme="dark"]) .editor-pane-toolbar .toolbar-group-title {
   color: color-mix(in srgb, var(--ui-text-primary) 72%, transparent);
 }
 
-[data-theme$="-dark"] .editor-pane-toolbar .toolbar-btn {
+:is([data-theme$="-dark"], [data-theme="dark"]) .editor-pane-toolbar .toolbar-btn {
   color: color-mix(in srgb, var(--ui-text-primary) 90%, transparent);
 }
 
-[data-theme$="-dark"] .editor-pane-toolbar .toolbar-btn:hover,
-[data-theme$="-dark"] .editor-pane-toolbar .toolbar-btn.active {
+:is([data-theme$="-dark"], [data-theme="dark"]) .editor-pane-toolbar .toolbar-btn:hover,
+:is([data-theme$="-dark"], [data-theme="dark"]) .editor-pane-toolbar .toolbar-btn.active {
   background: color-mix(in srgb, var(--ui-text-primary) 12%, transparent);
   color: var(--ui-text-primary);
 }

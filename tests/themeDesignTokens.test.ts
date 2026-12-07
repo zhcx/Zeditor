@@ -9,34 +9,33 @@ const rgb = (value: string) => {
   return color;
 };
 
-test('注册表仅保留阶段 1 新增的 6 套旗舰主题', () => {
+test('注册表仅保留明亮的「明亮 / 深色」两套主题', () => {
   const ids = THEMES.map(theme => theme.id);
-  assert.deepEqual(ids, [
-    'ocean-blue', 'midnight', 'paper', 'paper-dark', 'blue-topaz', 'blue-topaz-dark',
-  ], '应仅保留 6 套旗舰主题且顺序不变');
-  assert.equal(THEMES.filter(theme => theme.mode === 'light').length, 3);
-  assert.equal(THEMES.filter(theme => theme.mode === 'dark').length, 3);
+  assert.deepEqual(ids, ['light', 'dark'], '应只保留明亮与深色两套主题');
+  assert.equal(THEMES.filter(theme => theme.mode === 'light').length, 1);
+  assert.equal(THEMES.filter(theme => theme.mode === 'dark').length, 1);
 });
 
-test('旗舰浅色与深色主题使用指定的 Zeditor 语义配色', () => {
-  const light = THEMES.find(theme => theme.id === 'ocean-blue')!.vars;
-  const dark = THEMES.find(theme => theme.id === 'midnight')!.vars;
-  assert.equal(light['bg-app'], '#f7f8fa');
-  assert.equal(light['bg-panel'], '#eef1f5');
+test('两套主题使用 Notion 风格的中性色板与单一强调蓝', () => {
+  const light = THEMES.find(theme => theme.id === 'light')!.vars;
+  const dark = THEMES.find(theme => theme.id === 'dark')!.vars;
+  assert.equal(light['bg-app'], '#ffffff');
+  assert.equal(light['bg-panel'], '#f7f6f3');
   assert.equal(light['bg-document'], '#ffffff');
-  assert.equal(light['brand-color'], '#173e7a');
-  assert.equal(light['accent-color'], '#356ae6');
-  assert.equal(light['text-primary'], '#202938');
-  assert.equal(light['text-secondary'], '#667085');
-  assert.equal(light['text-muted'], '#98a2b3');
-  assert.equal(light['border'], '#e2e6ed');
-  assert.equal(dark['bg-app'], '#171b22');
-  assert.equal(dark['bg-panel'], '#1d232d');
-  assert.equal(dark['bg-document'], '#202733');
-  assert.equal(dark['accent-color'], '#6ea8fe');
-  assert.equal(dark['text-primary'], '#e6ebf2');
-  assert.equal(dark['text-secondary'], '#a0aaba');
-  assert.equal(dark['border'], '#303947');
+  assert.equal(light['brand-color'], '#0b6bcb');
+  assert.equal(light['accent-color'], '#2383e2');
+  assert.equal(light['text-primary'], '#37352f');
+  assert.equal(light['text-secondary'], '#6b6a67');
+  assert.equal(light['text-muted'], '#8f8d8a');
+  assert.equal(light['border'], '#e9e9e7');
+  assert.equal(dark['bg-app'], '#191919');
+  assert.equal(dark['bg-panel'], '#202020');
+  assert.equal(dark['bg-document'], '#191919');
+  assert.equal(dark['bg-elevated'], '#252525');
+  assert.equal(dark['accent-color'], '#2383e2');
+  assert.equal(dark['text-primary'], '#e6e6e4');
+  assert.equal(dark['text-secondary'], '#a4a4a1');
+  assert.equal(dark['border'], '#333333');
 });
 
 test('所有主题的实心强调按钮前景色达到 AA 对比度', () => {

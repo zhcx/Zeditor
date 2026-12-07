@@ -448,7 +448,7 @@ const defaultSettings: Settings = {
   appearance: {
     ui_font_size: DEFAULT_UI_FONT_SIZE,
     letter_spacing: DEFAULT_LETTER_SPACING,
-    theme: 'midnight',
+    theme: 'dark',
     language: detectSystemLanguage(),
     ui_font_family: 'Microsoft YaHei',
     font_family: 'Microsoft YaHei',

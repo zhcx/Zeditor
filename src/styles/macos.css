@@ -43,7 +43,7 @@ html[data-platform='macos'] {
   --ui-scrollbar-thumb-hover: rgba(0, 0, 0, .45);
 }
 
-html[data-platform='macos'][data-theme$='-dark'] {
+html[data-platform='macos']:is([data-theme$='-dark'], [data-theme='dark']) {
   --macos-accent: #0a84ff;
   --ui-scrollbar-thumb: rgba(255, 255, 255, .26);
   --ui-scrollbar-thumb-hover: rgba(255, 255, 255, .42);

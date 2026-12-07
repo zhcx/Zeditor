@@ -74,13 +74,13 @@ function truncateToWidth(text: string, maxUnits: number): string {
 
 function useResolvedTheme(): 'dark' | 'light' {
   const [theme, setTheme] = useState<'dark' | 'light'>(
-    () => (typeof document !== 'undefined' && document.documentElement.dataset.theme?.endsWith('-dark') ? 'dark' : 'light'),
+    () => (typeof document !== 'undefined' && (document.documentElement.dataset.theme === 'dark' || document.documentElement.dataset.theme?.endsWith('-dark')) ? 'dark' : 'light'),
   );
 
   useEffect(() => {
     const handleThemeChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
-      setTheme(detail?.endsWith('-dark') ? 'dark' : 'light');
+      setTheme(detail === 'dark' || detail?.endsWith('-dark') ? 'dark' : 'light');
     };
     window.addEventListener('zeditor-theme-change', handleThemeChange);
     return () => window.removeEventListener('zeditor-theme-change', handleThemeChange);

@@ -82,10 +82,10 @@ try {
     const { renderMarkdownToHtml } = await import('/src/utils/markdownPipeline.ts');
     const html = renderMarkdownToHtml(markdown);
 
-    const svgResult = await enhanceExportHtml(html, { mode: 'svg', theme: 'midnight', workflowViewerEnabled: true });
+    const svgResult = await enhanceExportHtml(html, { mode: 'svg', theme: 'dark', workflowViewerEnabled: true });
     const imageResult = await enhanceExportHtml(html, { mode: 'image', theme: 'light', background: '#ffffff' });
-    const mermaidPng = await renderDiagramForDocx('mermaid', 'graph TD\n  A --> B', { theme: 'ocean-blue' });
-    const plainYaml = await renderDiagramForDocx('yaml', 'name: data\nvalues:\n  - 1', { theme: 'ocean-blue' });
+    const mermaidPng = await renderDiagramForDocx('mermaid', 'graph TD\n  A --> B', { theme: 'light' });
+    const plainYaml = await renderDiagramForDocx('yaml', 'name: data\nvalues:\n  - 1', { theme: 'light' });
     const broken = await enhanceExportHtml(renderMarkdownToHtml('```mermaid\nnot a diagram\n```'), { mode: 'svg', theme: 'light' });
     const workflowOff = await enhanceExportHtml(html, { mode: 'svg', theme: 'light', workflowViewerEnabled: false });
 

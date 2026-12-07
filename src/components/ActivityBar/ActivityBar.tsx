@@ -38,7 +38,7 @@ export function ActivityBar({ activeView, sidebarVisible, chatbotVisible, settin
   const modePickerRef = useRef<HTMLDivElement>(null);
   const isDark = theme === 'system'
     ? window.matchMedia('(prefers-color-scheme: dark)').matches
-    : theme.endsWith('-dark');
+    : theme === 'dark' || theme.endsWith('-dark');
 
   useEffect(() => {
     if (!modeMenuOpen) return;

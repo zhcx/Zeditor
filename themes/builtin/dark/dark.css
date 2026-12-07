@@ -1,0 +1,26 @@
+/* 深色主题：Notion 风格深色板。此文件为规范产物，themeTokens.test.ts 会校验其与
+   src/themes/index.ts 的注册表色值一致，修改时请同步两处。 */
+:root {
+  --bg-app: #191919;
+  --bg-shell: #202020;
+  --bg-panel: #202020;
+  --bg-document: #191919;
+  --bg-elevated: #252525;
+  --text-color: #e6e6e4;
+  --text-primary: #e6e6e4;
+  --text-secondary: #a4a4a1;
+  --text-muted: #8a8a87;
+  --border: #333333;
+  --border-strong: rgba(255, 255, 255, .16);
+  --brand-color: #529cca;
+  --accent-color: #2383e2;
+  --accent-hover: #4a9eeb;
+  --accent-soft: rgba(35, 131, 226, .18);
+  --success-color: #4dab9a;
+  --warning-color: #ffdc49;
+  --danger-color: #ff7369;
+  --code-bg: #1f1f1f;
+  --code-text: #d4d4d2;
+  --tab-active-bg: #191919;
+  --statusbar-bg: #202020;
+}

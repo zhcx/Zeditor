@@ -6,18 +6,19 @@
   try {
     const saved = JSON.parse(localStorage.getItem('zeditor.browser.settings') || localStorage.getItem('markitdown.browser.settings') || 'null');
     const preference = saved?.appearance?.theme;
-    // 旗舰主题白名单：阶段 1 新增 6 套（4 套基础主题的明暗）/ 6 个 id。
-    const validThemes = ['ocean-blue', 'midnight', 'paper', 'paper-dark', 'blue-topaz', 'blue-topaz-dark'];
-    // 不以 '-dark' 结尾但属暗色的主题（midnight 的 light 伙伴是 ocean-blue）。
-    const darkExtra = new Set(['midnight']);
+    // 主题白名单：自 v0.7.3 起只保留「明亮 / 深色」两套。
+    const validThemes = ['light', 'dark'];
+    // 不以 '-dark' 结尾但属暗色的主题。
+    const darkExtra = new Set(['dark']);
     const isDarkTheme = (id) => String(id).endsWith('-dark') || darkExtra.has(id);
+    const legacyDark = new Set(['midnight', 'paper-dark', 'blue-topaz-dark']);
     const resolved = (preference) => {
       if (validThemes.includes(preference)) return preference;
-      // 已下线主题按明暗迁移
-      return String(preference).endsWith('-light') ? 'ocean-blue' : 'midnight';
+      // 已下线的旧主题按明暗迁移到两套新主题
+      return legacyDark.has(preference) || String(preference).endsWith('-dark') ? 'dark' : 'light';
     };
     const theme = preference === 'system'
-      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight' : 'ocean-blue')
+      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
       : resolved(preference);
     // 平台标识必须在首帧前落盘：macos.css 以 html[data-platform='macos'] 生效，
     // React 挂载后再判定会让标题栏先按 Windows 布局渲染一帧（红绿灯留白跳变）。
@@ -43,19 +44,32 @@
     };
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.style.colorScheme = isDarkTheme(theme) ? 'dark' : 'light';
-    // midnight 首帧暗色垫片：midnight 不以 '-dark' 结尾，main.css 的 [data-theme$="-dark"]
-    // 暗色覆盖块不匹配，React 挂载前会先渲染 :root 浅色默认造成闪白。这里注入暗色关键变量
-    // 兜底（main.css 背景走 var(--bg-app/--bg-document/--bg-shell)，行内变量优先级高于 :root）。
-    // React 挂载后 apply.ts 会注入完整 midnight 主题变量覆盖此垫片。须与
-    // themes/builtin/midnight/dark.css 及 src/themes/index.ts 的 midnight 定义保持同步。
-    if (theme === 'midnight') {
+    // 首帧主题垫片：React 挂载前先注入关键变量，避免 :root 默认色板造成闪白/闪色。
+    // React 挂载后 apply.ts 会注入完整主题变量覆盖此垫片。须与
+    // themes/builtin/light|dark 的 CSS 及 src/themes/index.ts 定义保持同步。
+    {
       const root = document.documentElement;
-      root.style.setProperty('--bg-app', '#171b22');
-      root.style.setProperty('--bg-document', '#202733');
-      root.style.setProperty('--bg-panel', '#1d232d');
-      root.style.setProperty('--bg-shell', '#1d232d');
-      root.style.setProperty('--text-color', '#e6ebf2');
-      root.style.setProperty('--accent-color', '#6ea8fe');
+      if (theme === 'dark') {
+        root.style.setProperty('--bg-app', '#191919');
+        root.style.setProperty('--bg-document', '#191919');
+        root.style.setProperty('--bg-panel', '#202020');
+        root.style.setProperty('--bg-shell', '#202020');
+        root.style.setProperty('--bg-elevated', '#252525');
+        root.style.setProperty('--text-color', '#e6e6e4');
+        root.style.setProperty('--text-primary', '#e6e6e4');
+        root.style.setProperty('--border', '#333333');
+        root.style.setProperty('--accent-color', '#2383e2');
+      } else {
+        root.style.setProperty('--bg-app', '#ffffff');
+        root.style.setProperty('--bg-document', '#ffffff');
+        root.style.setProperty('--bg-panel', '#f7f6f3');
+        root.style.setProperty('--bg-shell', '#f7f6f3');
+        root.style.setProperty('--bg-elevated', '#ffffff');
+        root.style.setProperty('--text-color', '#37352f');
+        root.style.setProperty('--text-primary', '#37352f');
+        root.style.setProperty('--border', '#e9e9e7');
+        root.style.setProperty('--accent-color', '#2383e2');
+      }
     }
     document.documentElement.style.setProperty('--font-sans', toFontStack(saved?.appearance?.ui_font_family));
     document.documentElement.style.setProperty('--font-content', toFontStack(saved?.appearance?.font_family));

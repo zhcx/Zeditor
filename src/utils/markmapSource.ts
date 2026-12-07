@@ -37,7 +37,7 @@ export type MarkmapTheme = 'light' | 'dark';
 /** 当前主题：与 Mermaid 一样跟随 `html[data-theme]` 的明暗后缀。 */
 export function readMarkmapTheme(): MarkmapTheme {
   if (typeof document === 'undefined') return 'light';
-  return document.documentElement.dataset.theme?.endsWith('-dark') ? 'dark' : 'light';
+  return document.documentElement.dataset.theme === 'dark' || document.documentElement.dataset.theme?.endsWith('-dark') ? 'dark' : 'light';
 }
 
 /** 一级分支配色：同一条分支下的所有节点共用一个颜色，明暗主题各一套。 */

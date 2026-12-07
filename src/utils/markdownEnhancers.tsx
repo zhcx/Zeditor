@@ -514,7 +514,7 @@ export function enhanceRenderedMarkdown(root: HTMLElement, options: EnhanceRende
         htmlLabels: false,
         startOnLoad: false,
         securityLevel: 'strict',
-        theme: options.theme.endsWith('-dark') ? 'dark' : 'neutral',
+        theme: options.theme === 'dark' || options.theme.endsWith('-dark') ? 'dark' : 'neutral',
       });
       return mermaid;
     })

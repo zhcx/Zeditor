@@ -36,37 +36,37 @@ test('overrideKeyFor：去掉首个 token 的前导 --，与 theme_overrides 存
 
 test('resolveThemeTokenValue：无覆盖时返回主题内置默认值', () => {
   const setting = settingById('md-h1');
-  const theme = getThemeById('ocean-blue')!;
+  const theme = getThemeById('light')!;
   // ocean-blue vars={}，md-h1 回退到 text-color；resolveThemeTokenValue 直接读 vars['md-h1']。
-  assert.equal(resolveThemeTokenValue('ocean-blue', setting, undefined), theme.vars['md-h1']);
+  assert.equal(resolveThemeTokenValue('light', setting, undefined), theme.vars['md-h1']);
   assert.equal(theme.vars['md-h1'], theme.vars['text-color']);
 });
 
 test('resolveThemeTokenValue：有覆盖时返回用户值，空串视为无覆盖', () => {
   const setting = settingById('md-h1');
-  const theme = getThemeById('ocean-blue')!;
+  const theme = getThemeById('light')!;
   assert.equal(
-    resolveThemeTokenValue('ocean-blue', setting, { 'ocean-blue': { 'md-h1': '#ff0000' } }),
+    resolveThemeTokenValue('light', setting, { 'light': { 'md-h1': '#ff0000' } }),
     '#ff0000'
   );
   // 空串回退到主题默认（设置面板不会写入空串，但防御性处理）。
   assert.equal(
-    resolveThemeTokenValue('ocean-blue', setting, { 'ocean-blue': { 'md-h1': '' } }),
+    resolveThemeTokenValue('light', setting, { 'light': { 'md-h1': '' } }),
     theme.vars['md-h1']
   );
 });
 
 test('hasThemeOverrides：仅当存在非空覆盖条目时为 true', () => {
-  assert.equal(hasThemeOverrides('ocean-blue', undefined), false);
-  assert.equal(hasThemeOverrides('ocean-blue', {}), false);
-  assert.equal(hasThemeOverrides('ocean-blue', { 'ocean-blue': {} }), false);
+  assert.equal(hasThemeOverrides('light', undefined), false);
+  assert.equal(hasThemeOverrides('light', {}), false);
+  assert.equal(hasThemeOverrides('light', { 'light': {} }), false);
   assert.equal(
-    hasThemeOverrides('ocean-blue', { 'ocean-blue': { 'md-h1': '#ff0000' } }),
+    hasThemeOverrides('light', { 'light': { 'md-h1': '#ff0000' } }),
     true
   );
   // 别的主题有覆盖不影响当前主题。
   assert.equal(
-    hasThemeOverrides('midnight', { 'ocean-blue': { 'md-h1': '#ff0000' } }),
+    hasThemeOverrides('dark', { 'light': { 'md-h1': '#ff0000' } }),
     false
   );
 });

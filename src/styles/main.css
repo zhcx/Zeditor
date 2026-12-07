@@ -125,7 +125,7 @@
   --overlay-bg: rgba(55, 50, 44, 0.35);
 }
 
-[data-theme$="-dark"] {
+:is([data-theme$="-dark"], [data-theme="dark"]) {
   /* Dark charcoal palette — deep neutral surfaces, vivid sky-blue accent. */
   --bg-app: #171b22;
   --bg-shell: #1d232d;

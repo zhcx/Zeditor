@@ -108,7 +108,7 @@ export function PresentationView({ onExit }: PresentationViewProps) {
 
     // 判断暗色主题
     const theme = document.documentElement.dataset.theme || '';
-    const isDark = theme.endsWith('-dark');
+    const isDark = theme === 'dark' || theme.endsWith('-dark');
 
     // 拆分并渲染幻灯片（跳过空片段，例如连续或结尾的 `---`）
     const slides = splitMarkdownToSlides(content).filter((slide) => slide.trim());

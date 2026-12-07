@@ -4,7 +4,7 @@
 
 ## 1. 颜色（Colors）
 
-品牌深蓝与交互强调色分离；12 套主题共享语义 Token。
+品牌深蓝与交互强调色分离；明亮 / 深色两套主题共享语义 Token。
 
 | 令牌 | 值 | 用途 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@
 | `focus` | `#356AE6` | 焦点环 |
 | `success` / `warning` / `danger` / `info` | `#249B68` / `#D99A24` / `#D94B55` / `#356AE6` | 状态色 |
 
-旗舰浅色对 = `ocean-blue`；旗舰深色对 = `midnight`（`#171B22`/`#1D232D`/`#202733`/`#6EA8FE`/`#E6EBF2`）。派生文字色（`*-text`）由 `colorTokens.ts` 自动混色保证对比度 ≥ 4.5:1（`accessibleTextColor`/`accessibleSolidColor`）。
+明亮主题 = `light`（`#FFFFFF`/`#F7F6F3`/`#37352F`/`#2383E2`）；深色主题 = `dark`（`#191919`/`#202020`/`#E6E6E4`/`#2383E2`）。派生文字色（`*-text`）由 `colorTokens.ts` 自动混色保证对比度 ≥ 4.5:1（`accessibleTextColor`/`accessibleSolidColor`）。
 
 ## 2. 字体排印（Typography）
 

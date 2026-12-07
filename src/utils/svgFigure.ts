@@ -203,7 +203,7 @@ export async function exportSvgFigureAsPng(svg: SVGSVGElement): Promise<void> {
     canvas.height = Math.round(height * EXPORT_SCALE);
     const context = canvas.getContext('2d');
     if (!context) return;
-    const isDark = (document.documentElement.dataset.theme || '').endsWith('-dark');
+    const isDark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme || '').endsWith('-dark');
     context.fillStyle = isDark ? '#1e1e1e' : '#ffffff';
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(image, 0, 0, canvas.width, canvas.height);

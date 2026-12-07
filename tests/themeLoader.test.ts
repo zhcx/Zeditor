@@ -22,8 +22,8 @@ const readTheme = (dir: string): ThemeSourceFiles => {
   return { manifest, lightCss, darkCss, exportCss };
 };
 
-test('四套内置主题目录可被 loader 解析为合法文件包', () => {
-  for (const dir of ['ocean-blue', 'midnight', 'paper', 'blue-topaz']) {
+test('两套内置主题目录可被 loader 解析为合法文件包', () => {
+  for (const dir of ['light', 'dark']) {
     const bundle = parseThemeFiles(readTheme(dir));
     assert.equal(bundle.manifest.id, dir, `${dir} manifest.id 应等于目录名`);
     assert.ok(bundle.manifest.modes.length >= 1, `${dir} 应至少声明一个模式`);
@@ -35,11 +35,9 @@ test('四套内置主题目录可被 loader 解析为合法文件包', () => {
   }
 });
 
-test('ocean-blue 仅浅色、midnight 仅深色、paper/blue-topaz 明暗双模式', () => {
-  assert.deepEqual(parseThemeFiles(readTheme('ocean-blue')).manifest.modes, ['light']);
-  assert.deepEqual(parseThemeFiles(readTheme('midnight')).manifest.modes, ['dark']);
-  assert.deepEqual(parseThemeFiles(readTheme('paper')).manifest.modes, ['light', 'dark']);
-  assert.deepEqual(parseThemeFiles(readTheme('blue-topaz')).manifest.modes, ['light', 'dark']);
+test('light 仅浅色、dark 仅深色', () => {
+  assert.deepEqual(parseThemeFiles(readTheme('light')).manifest.modes, ['light']);
+  assert.deepEqual(parseThemeFiles(readTheme('dark')).manifest.modes, ['dark']);
 });
 
 test('extractRootVars 只取 :root 块内的 --key 并去掉前缀', () => {
@@ -47,10 +45,12 @@ test('extractRootVars 只取 :root 块内的 --key 并去掉前缀', () => {
   assert.deepEqual(vars, { 'bg-app': '#f7f8fa', 'accent-color': '#356ae6' });
 });
 
-test('resolveUnknownTheme 按 -light 后缀回退旗舰，与 apply.ts 遗留迁移语义一致', () => {
-  assert.deepEqual(resolveUnknownTheme('claude-light', 'ocean-blue', 'midnight'), { id: 'ocean-blue', mode: 'light' });
-  assert.deepEqual(resolveUnknownTheme('some-removed-theme', 'ocean-blue', 'midnight'), { id: 'midnight', mode: 'dark' });
-  assert.deepEqual(resolveUnknownTheme('foo-dark', 'ocean-blue', 'midnight'), { id: 'midnight', mode: 'dark' });
+test('resolveUnknownTheme 将旧主题按明暗迁移到明亮/深色', () => {
+  assert.deepEqual(resolveUnknownTheme('claude-light', 'light', 'dark'), { id: 'light', mode: 'light' });
+  assert.deepEqual(resolveUnknownTheme('some-removed-theme', 'light', 'dark'), { id: 'light', mode: 'light' });
+  assert.deepEqual(resolveUnknownTheme('foo-dark', 'light', 'dark'), { id: 'dark', mode: 'dark' });
+  assert.deepEqual(resolveUnknownTheme('midnight', 'light', 'dark'), { id: 'dark', mode: 'dark' });
+  assert.deepEqual(resolveUnknownTheme('paper-dark', 'light', 'dark'), { id: 'dark', mode: 'dark' });
 });
 
 test('manifest 拒绝可执行键、非法 id/版本/modes 与路径穿越', () => {

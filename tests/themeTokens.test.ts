@@ -34,12 +34,12 @@ const normColor = (v: string): string => {
 const registryIdFor = (manifest: ThemeManifest, mode: ThemeMode): string =>
   manifest.modes.length === 1 ? manifest.id : (mode === 'dark' ? `${manifest.id}-dark` : manifest.id);
 
-const NEW_THEME_DIRS = ['ocean-blue', 'midnight', 'paper', 'blue-topaz'] as const;
+const NEW_THEME_DIRS = ['light', 'dark'] as const;
 
-test('注册表 6 套主题 id 唯一，明暗配对对称且互补', () => {
+test('注册表两套主题 id 唯一、明暗配对对称且互补', () => {
   const ids = THEMES.map((t) => t.id);
   assert.equal(new Set(ids).size, ids.length, '主题 id 应唯一');
-  assert.equal(ids.length, 6, '仅保留阶段 1 的 6 套旗舰主题');
+  assert.equal(ids.length, 2, '仅保留明亮与深色两套主题');
   for (const theme of THEMES) {
     assert.ok(theme.mode === 'light' || theme.mode === 'dark', `${theme.id} 模式应合法`);
     if (theme.partner) {
@@ -51,18 +51,17 @@ test('注册表 6 套主题 id 唯一，明暗配对对称且互补', () => {
   }
 });
 
-test('Ocean Blue↔Midnight 旗舰对复用 lightBase/darkBase 色值（vars={}）', () => {
-  const ocean = getThemeById('ocean-blue')!;
-  const midnight = getThemeById('midnight')!;
-  assert.equal(ocean.mode, 'light');
-  assert.equal(midnight.mode, 'dark');
-  assert.equal(ocean.partner, 'midnight');
-  assert.equal(midnight.partner, 'ocean-blue');
-  // vars={} → 注册表变量应等于基色（bg-app / accent-color 直接取自 lightBase / darkBase）
-  assert.equal(ocean.vars['bg-app'], '#f7f8fa');
-  assert.equal(ocean.vars['accent-color'], '#356ae6');
-  assert.equal(midnight.vars['bg-app'], '#171b22');
-  assert.equal(midnight.vars['accent-color'], '#6ea8fe');
+test('明亮↔深色主题复用 lightBase/darkBase 色值（vars={}）', () => {
+  const light = getThemeById('light')!;
+  const dark = getThemeById('dark')!;
+  assert.equal(light.mode, 'light');
+  assert.equal(dark.mode, 'dark');
+  assert.equal(light.partner, 'dark');
+  assert.equal(dark.partner, 'light');
+  assert.equal(light.vars['bg-app'], '#ffffff');
+  assert.equal(light.vars['accent-color'], '#2383e2');
+  assert.equal(dark.vars['bg-app'], '#191919');
+  assert.equal(dark.vars['accent-color'], '#2383e2');
 });
 
 test('主题文件色板与注册表定义一致（防漂移）', () => {
@@ -86,7 +85,7 @@ test('主题文件色板与注册表定义一致（防漂移）', () => {
   }
 });
 
-test('每套新主题每个模式都声明核心语义 token', () => {
+test('每套主题每个模式都声明核心语义 token', () => {
   const core = ['bg-app', 'bg-document', 'text-color', 'accent-color', 'border', 'brand-color'];
   for (const dir of NEW_THEME_DIRS) {
     const bundle = parseThemeFiles(readTheme(dir));
@@ -99,7 +98,7 @@ test('每套新主题每个模式都声明核心语义 token', () => {
   }
 });
 
-test('四套新主题均提供 export.css 占位（阶段 4 导出联动预留）', () => {
+test('两套主题均提供 export.css 占位（阶段 4 导出联动预留）', () => {
   for (const dir of NEW_THEME_DIRS) {
     const base = `${THEME_ROOT}/${dir}`;
     assert.ok(existsSync(`${base}/export.css`), `${dir} 应提供 export.css`);
