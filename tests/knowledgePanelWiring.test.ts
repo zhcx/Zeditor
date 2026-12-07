@@ -116,6 +116,10 @@ test('属性编辑校验 YAML、flush、文档身份，单次替换或回写对�
   assert.match(properties, /updateTabContent/);
   assert.match(properties, /onBlur=/);
   assert.match(properties, /onKeyDown=/);
+  assert.match(properties, /aria-label="新属性名"/);
+  assert.match(properties, /knowledge-properties-add/);
+  assert.match(properties, /const rename =/);
+  assert.match(properties, /const remove =/);
   assert.equal((properties.match(/replaceRange\(/g) || []).length, 1);
   for (const field of ['title', 'status', 'tags', 'due']) assert.match(properties, new RegExp(`['"]${field}['"]`));
 });

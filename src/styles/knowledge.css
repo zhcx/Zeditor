@@ -222,6 +222,13 @@
 .knowledge-properties-table th { white-space: nowrap; }
 .knowledge-properties-table input { width: 100%; min-width: 100px; }
 .knowledge-properties-table code { color: var(--knowledge-accent); }
+.knowledge-properties-table .knowledge-property-key { min-width: 120px; font-family: var(--font-mono, monospace); }
+.knowledge-properties-table .knowledge-property-actions,
+.knowledge-properties-table .knowledge-property-actions-head { width: 1%; white-space: nowrap; text-align: right; }
+.knowledge-property-remove { min-height: var(--ui-control-height-md, 30px); padding: 0 10px; }
+.knowledge-properties-add { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); padding: 0 var(--space-3, 12px) var(--space-3, 12px); }
+.knowledge-properties-add input { flex: 1 1 140px; min-width: 0; }
+.knowledge-properties-add button { flex: 0 0 auto; min-height: var(--ui-control-height-lg, 36px); padding: 0 14px; }
 .knowledge-boundary { align-items: flex-start; gap: var(--space-2, 8px); margin: var(--space-3, 12px); padding: var(--space-3, 12px); border: 1px solid var(--knowledge-border); border-radius: var(--radius-sm, 6px); color: var(--knowledge-muted); line-height: 1.6; }
 .knowledge-boundary .app-icon { flex: 0 0 auto; margin-top: 2px; }
 

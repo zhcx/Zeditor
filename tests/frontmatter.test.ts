@@ -28,6 +28,14 @@ test('frontmatter 支持创建、删除字段和原样正文', () => {
   assert.equal(parseFrontmatter(removed).data.title, '笔记');
 });
 
+test('frontmatter 支持属性重命名（删除旧键并写入新键）', () => {
+  const source = '---\ntitle: 笔记\nstatus: draft\n---\n正文';
+  const renamed = updateFrontmatter(source, { status: null, stage: 'draft' });
+  assert.doesNotMatch(renamed, /status:/);
+  assert.match(renamed, /stage: draft/);
+  assert.equal(parseFrontmatter(renamed).data.title, '笔记');
+});
+
 test('frontmatter 语法错误不会被结构化编辑静默覆盖', () => {
   const source = '---\ntitle: [未闭合\n---\n正文';
   const parsed = parseFrontmatter(source);
