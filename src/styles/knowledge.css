@@ -360,3 +360,39 @@
 .knowledge-tree [data-depth="11"] > .explorer-row { padding-left: 166px; }
 .knowledge-tree [data-depth="12"] > .explorer-row { padding-left: 180px; }
 .knowledge-tree .explorer-empty-state { padding-left: 40px; }
+
+/* ── 资源管理器内知识库分区：标题行动作按钮与其它分区一致（默认隐形，悬停显现） ── */
+.knowledge-section-head { min-height: 26px; gap: 0; }
+.knowledge-section .knowledge-section-toggle { padding-left: 6px; }
+.knowledge-section .knowledge-icon-button,
+.knowledge-section-manage {
+  width: 20px;
+  min-height: 20px;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-muted) !important;
+  opacity: 0;
+  transition: opacity .12s ease, background .12s ease;
+}
+.knowledge-section-head:hover .knowledge-icon-button,
+.knowledge-section-head:focus-within .knowledge-icon-button { opacity: 1; }
+.knowledge-section .knowledge-icon-button:hover:not(:disabled) { background: var(--bg-hover) !important; color: var(--text-color) !important; opacity: 1; }
+.knowledge-section .explorer-count { margin-left: 4px; }
+
+/* ── 设置 → 知识库：沿用通用 setting-item 布局，避免自成一套样式 ── */
+.knowledge-settings { gap: 12px; }
+.knowledge-settings .setting-item.is-stacked { align-items: flex-start; }
+.knowledge-settings .setting-item.is-stacked > label { padding-top: 6px; }
+.knowledge-settings-value { flex: 2; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.knowledge-settings-value > button { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.knowledge-settings-path { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-secondary); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knowledge-settings-counts { color: var(--text-secondary); font-size: 13px; }
+.knowledge-settings .knowledge-root-form { flex: 1 1 260px; display: flex; gap: 6px; min-width: 0; }
+.knowledge-settings .knowledge-root-form input { flex: 1; min-width: 0; }
+.knowledge-settings .knowledge-settings-roots { flex: 1 1 100%; margin: 0; }
+.knowledge-settings .knowledge-settings-root { border: 0; background: transparent; }
+.knowledge-settings .knowledge-icon-button { border: 0 !important; background: transparent !important; color: var(--text-muted) !important; }
+.knowledge-settings-hint { margin: 0; }
+.knowledge-settings-view { padding: 12px; max-height: 480px; }

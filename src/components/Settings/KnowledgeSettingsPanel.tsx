@@ -11,7 +11,7 @@ import { GraphView } from '../Knowledge/GraphView.tsx';
 import { PropertiesView } from '../Knowledge/PropertiesView.tsx';
 import { MigrationView } from '../Knowledge/MigrationView.tsx';
 
-/** 设置 → 知识库：根目录增删、重扫与状态统计；视图预览沿用知识库各视图。 */
+/** 设置 → 知识库：根目录增删、重扫与状态统计；视图沿用知识库各视图。 */
 export function KnowledgeSettingsPanel() {
   const roots = useKnowledgeStore(state => state.roots);
   const activeRoot = useKnowledgeStore(state => state.activeRoot);
@@ -63,40 +63,61 @@ export function KnowledgeSettingsPanel() {
 
   return (
     <div className="settings-section knowledge-settings">
-      <div className="settings-section-title">知识库概览</div>
-      <div className="knowledge-settings-stats" aria-label="知识库统计">
-        <div><strong>{stats.notes}</strong><span>笔记</span></div>
-        <div><strong>{stats.tasks}</strong><span>待办</span></div>
-        <div><strong>{stats.tags}</strong><span>标签</span></div>
-        <div><strong>{stats.favorites}</strong><span>收藏</span></div>
-      </div>
-      <p className="knowledge-settings-hint">已索引 <code>{activeRoot || '未选择'}</code>，仅读取 Markdown 与 frontmatter，不修改原文件。</p>
-
-      <div className="settings-section-divider" />
       <div className="settings-section-title">知识库文件夹</div>
-      <div className="knowledge-settings-actions">
-        <button type="button" className="knowledge-primary-button" disabled={scanning} onClick={() => void chooseFolder()}><AppIcon name="folderOpen" size={16} />添加文件夹</button>
-        <button type="button" disabled={!activeRoot || scanning} onClick={() => void scan()}><AppIcon name="refresh" size={16} className={scanning ? 'knowledge-spin' : ''} />重新扫描</button>
+
+      <div className="setting-item">
+        <label>当前文件夹</label>
+        <div className="knowledge-settings-value">
+          <span className="knowledge-settings-path" title={activeRoot || ''}>
+            <AppIcon name="folder" size={15} />{activeRoot || '未选择'}
+          </span>
+          <button type="button" onClick={() => void chooseFolder()} disabled={scanning}><AppIcon name="folderOpen" size={15} />更换</button>
+          <button type="button" onClick={() => void scan()} disabled={!activeRoot || scanning}>
+            <AppIcon name="refresh" size={15} className={scanning ? 'knowledge-spin' : ''} />重新扫描
+          </button>
+        </div>
       </div>
-      <form className="knowledge-root-form" onSubmit={submit}>
-        <input aria-label="手动输入知识库路径" placeholder="或手动输入，例如 C:/notes" value={manual} onChange={event => setManual(event.target.value)} />
-        <button type="submit" disabled={!manual.trim() || scanning}>添加</button>
-      </form>
+
+      <div className="setting-item">
+        <label>添加文件夹</label>
+        <div className="knowledge-settings-value">
+          <button type="button" onClick={() => void chooseFolder()} disabled={scanning}><AppIcon name="folderOpen" size={15} />选择文件夹…</button>
+          <form className="knowledge-root-form" onSubmit={submit}>
+            <input aria-label="手动输入知识库路径" placeholder="或手动输入，例如 C:/notes" value={manual} onChange={event => setManual(event.target.value)} />
+            <button type="submit" disabled={!manual.trim() || scanning}>添加</button>
+          </form>
+        </div>
+      </div>
+
+      <div className="setting-item is-stacked">
+        <label>已添加的文件夹</label>
+        <div className="knowledge-settings-value">
+          {roots.length ? (
+            <ul className="knowledge-settings-roots">
+              {roots.map(root => (
+                <li key={root} className={root === activeRoot ? 'is-active' : ''}>
+                  <button type="button" className="knowledge-settings-root" onClick={() => void setRoot(root)} disabled={scanning} title={root}>
+                    <AppIcon name="folder" size={15} /><span>{root}</span>
+                    {root === activeRoot && <em>当前</em>}
+                  </button>
+                  <button type="button" className="knowledge-icon-button" aria-label={`移除知识库 ${root}`} title="移除" disabled={scanning} onClick={() => removeRoot(root)}><AppIcon name="close" size={14} /></button>
+                </li>
+              ))}
+            </ul>
+          ) : <span className="knowledge-settings-empty">还没有知识库文件夹，先添加一个包含 Markdown 的目录。</span>}
+        </div>
+      </div>
+
+      <div className="setting-item">
+        <label>索引状态</label>
+        <div className="knowledge-settings-value">
+          <span className="knowledge-settings-counts">笔记 {stats.notes} · 待办 {stats.tasks} · 标签 {stats.tags} · 收藏 {stats.favorites}</span>
+          {scanning && <span className="knowledge-settings-status">正在扫描索引…</span>}
+        </div>
+      </div>
+
+      <p className="knowledge-settings-hint">仅读取 Markdown 与 frontmatter，不修改原文件。</p>
       {pickerError && <p className="knowledge-setup-error" role="alert">{pickerError}</p>}
-      {roots.length ? (
-        <ul className="knowledge-settings-roots">
-          {roots.map(root => (
-            <li key={root} className={root === activeRoot ? 'is-active' : ''}>
-              <button type="button" className="knowledge-settings-root" onClick={() => void setRoot(root)} disabled={scanning} title={root}>
-                <AppIcon name="folder" size={15} /><span>{root}</span>
-                {root === activeRoot && <em>当前</em>}
-              </button>
-              <button type="button" className="knowledge-icon-button" aria-label={`移除知识库 ${root}`} title="移除" disabled={scanning} onClick={() => removeRoot(root)}><AppIcon name="close" size={14} /></button>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="knowledge-settings-empty">还没有知识库文件夹，先添加一个包含 Markdown 的目录。</p>}
-      {scanning && <p className="knowledge-settings-status">正在扫描索引…</p>}
       {error && <div className="knowledge-error" role="alert"><span>{error}</span><button type="button" onClick={clearError}>关闭</button></div>}
 
       <div className="settings-section-divider" />

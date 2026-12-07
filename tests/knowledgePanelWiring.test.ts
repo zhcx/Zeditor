@@ -18,6 +18,8 @@ test('知识库分区以文件夹树嵌入资源管理器，管理动作跳转�
   assert.match(panel, /knowledge-section-toggle/);
   assert.match(panel, /setSettingsTab\('knowledge'\)/);
   assert.match(settings, /KnowledgeTabs/);
+  assert.match(settings, /setting-item/);
+  assert.match(settings, /knowledge-settings-value/);
   assert.match(panel, /root\?:\s*string/);
   assert.match(panel, /onOpenDocument\?/);
   assert.match(panel, /KnowledgeLoading/);

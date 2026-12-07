@@ -64,7 +64,7 @@ export function KnowledgePanel({ root, style, onOpenDocument }: KnowledgePanelPr
         >
           <AppIcon name="chevronDown" size={14} className={`knowledge-section-chevron ${collapsed ? 'is-collapsed' : ''}`} />
           <span>知识库</span>
-          {activeRoot && <span className="explorer-count">{noteCount}</span>}
+          {activeRoot && noteCount > 0 && <span className="explorer-count">{noteCount}</span>}
         </button>
         <button type="button" className="knowledge-icon-button knowledge-section-manage" onClick={() => setQuickNoteOpen(open => !open)} title="新建笔记" aria-label="新建笔记" aria-pressed={quickNoteOpen}>
           <AppIcon name="filePlus" size={14} />
