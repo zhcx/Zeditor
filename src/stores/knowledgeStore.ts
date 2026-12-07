@@ -3,7 +3,7 @@ import { knowledgeIndexService, type KnowledgeIndexService } from '../services/k
 import type { NoteMetadata, NoteQuery, NoteTask } from '../utils/metadataIndex.ts';
 
 export type KnowledgeTab = 'database' | 'tasks' | 'calendar' | 'graph' | 'properties' | 'migration';
-export const KNOWLEDGE_ROOTS_KEY = 'zeditor.workspace-roots';
+export const KNOWLEDGE_ROOTS_KEY = 'zeditor.knowledge-roots.v1';
 
 type KnowledgeIndex = Pick<KnowledgeIndexService,
   'all' | 'get' | 'query' | 'tasks' | 'calendar' | 'graph' | 'upsert' | 'scan'> & { cancel?: () => void };

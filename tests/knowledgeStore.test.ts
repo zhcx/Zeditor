@@ -34,8 +34,8 @@ function fixture() {
   return { index, calls, notes, setScan: (next: typeof scan) => { scan = next; } };
 }
 
-test('根目录来自 workspace-roots，setRoot 去重、持久化并扫描', async () => {
-  storage.set('zeditor.workspace-roots', JSON.stringify(['C:/vault']));
+test('根目录来自独立的知识库键，setRoot 去重、持久化并扫描', async () => {
+  storage.set('zeditor.knowledge-roots.v1', JSON.stringify(['C:/vault']));
   const { index, calls } = fixture();
   const store = createKnowledgeStore(index);
   assert.deepEqual(store.getState().roots, ['C:/vault']);
@@ -48,7 +48,7 @@ test('根目录来自 workspace-roots，setRoot 去重、持久化并扫描', as
   assert.equal(store.getState().scanning, false);
   assert.equal(store.getState().error, null);
   assert.equal(calls.filter(call => call.method === 'scan').length, 1);
-  assert.deepEqual(JSON.parse(storage.get('zeditor.workspace-roots')!), ['C:/vault']);
+  assert.deepEqual(JSON.parse(storage.get('zeditor.knowledge-roots.v1')!), ['C:/vault']);
 });
 
 test('扫描暴露 loading，部分错误写入 error，失败不递增 revision', async () => {
@@ -110,7 +110,7 @@ test('upsertCurrentContent 增量更新服务并递增 revision', () => {
 });
 
 test('removeRoot 删除根目录并持久化，移除激活根后切换到下一根并扫描', () => {
-  storage.set('zeditor.workspace-roots', JSON.stringify(['C:/a', 'C:/b']));
+  storage.set('zeditor.knowledge-roots.v1', JSON.stringify(['C:/a', 'C:/b']));
   const { index, calls } = fixture();
   const store = createKnowledgeStore(index);
   assert.deepEqual(store.getState().roots, ['C:/a', 'C:/b']);
@@ -120,13 +120,13 @@ test('removeRoot 删除根目录并持久化，移除激活根后切换到下一
   assert.deepEqual(store.getState().roots, ['C:/b']);
   assert.equal(store.getState().activeRoot, 'C:/b');
   assert.ok(store.getState().revision > revision);
-  assert.deepEqual(JSON.parse(storage.get('zeditor.workspace-roots')!), ['C:/b']);
+  assert.deepEqual(JSON.parse(storage.get('zeditor.knowledge-roots.v1')!), ['C:/b']);
   assert.equal(calls.filter(call => call.method === 'scan').length, 1);
   assert.deepEqual(calls.find(call => call.method === 'scan')?.args, ['C:/b']);
   store.getState().removeRoot('C:/b');
   assert.deepEqual(store.getState().roots, []);
   assert.equal(store.getState().activeRoot, '');
-  assert.deepEqual(JSON.parse(storage.get('zeditor.workspace-roots')!), []);
+  assert.deepEqual(JSON.parse(storage.get('zeditor.knowledge-roots.v1')!), []);
 });
 
 test('selectors 按需查询索引，不在 Zustand state 中复制文档', async () => {

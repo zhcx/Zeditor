@@ -73,7 +73,9 @@ export function KnowledgeTree({ root, onOpenDocument }: KnowledgeTreeProps) {
 
   return (
     <div className="knowledge-tree" role="tree" aria-label="知识库文件">
-      {tree.children.map(child => renderNode(child, 0))}
+      {tree.children.length
+        ? tree.children.map(child => renderNode(child, 0))
+        : <div className="knowledge-empty">该文件夹暂无 Markdown 笔记，可在「知识库设置」中重新扫描或更换文件夹。</div>}
     </div>
   );
 }
