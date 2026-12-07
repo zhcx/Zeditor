@@ -4,13 +4,12 @@ import { readFileSync } from 'node:fs';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 
-test('知识库 Tab 在窄侧栏使用完整网格且不横向滚动', () => {
+test('知识库 Tab 使用单行横向导航，窄侧栏可横向滚动', () => {
   const css = read('src/styles/knowledge.css');
   const tabs = read('src/components/Knowledge/KnowledgeTabs.tsx');
-  assert.match(css, /\.knowledge-tabs\s*\{[^}]*display:\s*grid/s);
-  assert.match(css, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-  assert.doesNotMatch(css, /\.knowledge-tabs\s*\{[^}]*overflow-x:\s*auto/s);
-  assert.match(css, /@container\s*\(min-width:\s*460px\)/);
+  assert.match(css, /\.knowledge-tabs\s*\{[^}]*display:\s*flex/s);
+  assert.match(css, /\.knowledge-tabs\s*\{[^}]*overflow-x:\s*auto/s);
+  assert.match(css, /\.knowledge-tabs button\s*\{[^}]*height:\s*var\(--ui-control-height-md/s);
   for (const label of ['数据库', '任务', '日历', '关系图', '属性', '迁移']) assert.ok(tabs.includes(label));
 });
 

@@ -13,12 +13,14 @@ test('知识库搜索独占内容区，不叠加隐藏的 tabpanel', () => {
   assert.match(panel, /aria-pressed=\{quickNoteOpen\}/);
 });
 
-test('窄知识库导航使用完整三列两行且不产生横向滚动', () => {
+test('知识库工具栏分组且窄容器下筛选组独占一行', () => {
   const css = read('src/styles/knowledge.css');
-  assert.match(css, /\.knowledge-tabs\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/s);
-  assert.match(css, /\.knowledge-tabs button\s*\{[^}]*min-width:\s*0/s);
-  assert.match(css, /@container \(min-width: 460px\)/);
-  assert.doesNotMatch(css, /\.knowledge-tabs\s*\{[^}]*overflow-x:\s*auto/s);
+  const database = read('src/components/Knowledge/DatabaseView.tsx');
+  assert.match(css, /\.knowledge-toolbar-filters\s*\{/);
+  assert.match(css, /\.knowledge-toolbar-actions\s*\{[^}]*margin-left:\s*auto/s);
+  assert.match(css, /@container \(max-width: 420px\)/);
+  assert.match(database, /knowledge-toolbar-filters/);
+  assert.match(database, /knowledge-toolbar-actions/);
 });
 
 test('设置分类在图标模式和无障碍树中都有可读名称', () => {

@@ -50,21 +50,25 @@ export function DatabaseView({ onOpenDocument, onCreateNote }: KnowledgeViewProp
   return (
     <div className="knowledge-database">
       <div className="knowledge-toolbar">
-        <select aria-label="按状态筛选" value={status} onChange={event => setStatus(event.target.value)}>
-          <option value="">全部状态</option>
-          {statuses.map(item => <option value={item} key={item}>{item}</option>)}
-        </select>
-        <select aria-label="按标签筛选" value={tag} onChange={event => setTag(event.target.value)}>
-          <option value="">全部标签</option>
-          {tags.map(item => <option value={item} key={item}>#{item}</option>)}
-        </select>
-        <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(value => !value)}><AppIcon name="star" size={14} />收藏</button>
+        <div className="knowledge-toolbar-filters">
+          <select aria-label="按状态筛选" value={status} onChange={event => setStatus(event.target.value)}>
+            <option value="">全部状态</option>
+            {statuses.map(item => <option value={item} key={item}>{item}</option>)}
+          </select>
+          <select aria-label="按标签筛选" value={tag} onChange={event => setTag(event.target.value)}>
+            <option value="">全部标签</option>
+            {tags.map(item => <option value={item} key={item}>#{item}</option>)}
+          </select>
+          <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(value => !value)}><AppIcon name="star" size={14} />收藏</button>
+        </div>
         <div className="knowledge-segmented" aria-label="数据库显示方式">
           <button type="button" aria-pressed={mode === 'table'} onClick={() => setMode('table')}><AppIcon name="table" size={14} />表格</button>
           <button type="button" aria-pressed={mode === 'board'} onClick={() => setMode('board')}><AppIcon name="grid" size={14} />看板</button>
         </div>
-        <button type="button" onClick={exportJson}><AppIcon name="download" size={14} />JSON</button>
-        <button type="button" onClick={onCreateNote}><AppIcon name="filePlus" size={14} />新建</button>
+        <div className="knowledge-toolbar-actions">
+          <button type="button" onClick={exportJson}><AppIcon name="download" size={14} />JSON</button>
+          <button type="button" onClick={onCreateNote}><AppIcon name="filePlus" size={14} />新建</button>
+        </div>
       </div>
       <DatabaseQueryBuilder value={queryText} onChange={setQueryText} tags={tags} statuses={statuses} />
       <div className="knowledge-result-count">
