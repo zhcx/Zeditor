@@ -51,7 +51,7 @@
 >
 > Windows 安装包可能触发 SmartScreen 警告（尚未代码签名），点击「更多信息 → 仍要运行」即可。
 >
-> macOS 安装包采用 ad-hoc 签名（未使用 Developer ID 证书、未公证）：首次打开通常会提示「无法验证开发者」，请右键点击 `Zeditor.app` 选择「打开」，或到「系统设置 → 隐私与安全性」中允许；若提示「已损坏」，请执行 `xattr -dr com.apple.quarantine /Applications/Zeditor.app` 后重新打开。双击 `.md` / `.markdown` 文件可直接用 Zeditor 打开。
+> macOS 安装包采用 ad-hoc 签名（未使用 Developer ID 证书、未公证）：首次打开会被 Gatekeeper 拦截，提示「无法验证开发者」（新版 macOS 弹窗已无内联「打开」按钮）。请到「系统设置 → 隐私与安全性」底部点「仍要打开」并确认；或直接在终端执行 `xattr -dr com.apple.quarantine /Applications/Zeditor.app` 后重新打开。若显示「已损坏」，同样用上述 `xattr` 命令清除隔离属性即可。双击 `.md` / `.markdown` 文件可直接用 Zeditor 打开。
 
 ### 1.2 本地构建（开发者）
 
@@ -676,7 +676,7 @@ WebDAV 与 S3 自动备份，见[第 16 章](#16-云备份webdav--s3)。
 | MCP 助手连不上 | 客户端未重启或配置路径不匹配 | 完全退出并重启该 AI 助手；设置 → 集成中点「安装/修复」 |
 | 沉浸模式 / 演示模式退不出 | — | 按 Esc；演示模式也可点左上角「✕ 退出」 |
 | SmartScreen 拦截安装包 | Windows 包尚未代码签名 | 「更多信息 → 仍要运行」；发布包强制哈希校验 |
-| macOS 提示「无法验证开发者」 | 安装包为 ad-hoc 签名、未使用 Developer ID 证书且未公证 | 右键点击应用选「打开」，或到「系统设置 → 隐私与安全性」放行 |
+| macOS 提示「无法验证开发者」 | 安装包为 ad-hoc 签名、未使用 Developer ID 证书且未公证 | 系统设置 → 隐私与安全性 →「仍要打开」；或执行 `xattr -dr com.apple.quarantine /Applications/Zeditor.app`（新版 macOS 已取消右键「打开」绕过） |
 | macOS 提示「已损坏」无法打开 | 下载隔离属性（`com.apple.quarantine`）触发 Gatekeeper 拦截 | 执行 `xattr -dr com.apple.quarantine /Applications/Zeditor.app` 后重新打开 |
 | macOS 关闭窗口后应用仍在 Dock | 关闭窗口只隐藏应用（macOS 惯例） | 点 Dock 图标恢复；要退出请按 `⌘Q` |
 
