@@ -32,10 +32,18 @@ test('知识库分区以文件夹树嵌入资源管理器，管理动作跳转�
   const css = readFileSync('src/styles/knowledge.css', 'utf8');
   assert.match(css, /overflow-x:\s*auto/);
   assert.match(css, /@media\s*\(max-width/);
+  assert.match(panel, /knowledge-tools/);
+  assert.match(panel, /KnowledgeContextMenu/);
+  assert.match(panel, /onContextMenu/);
+  assert.match(panel, /filterKnowledgeNotes|filter=/);
+  const actions = readFileSync(`${base}/useKnowledgeActions.ts`, 'utf8');
+  assert.match(actions, /rename_fs_item/);
+  assert.match(actions, /delete_fs_item/);
+  assert.match(actions, /update_wiki_references/);
 });
 
 test('所有知识组件复用 AppIcon 与主题 token，样式仅在 knowledge.css', () => {
-  const files = ['KnowledgePanel', 'KnowledgeTree', 'KnowledgeTabs', 'KnowledgeStates', 'KnowledgeSetup', 'KnowledgeSummary', 'KnowledgeQuickNote', 'DatabaseView', 'TasksView', 'CalendarView', 'GraphView', 'PropertiesView', 'MigrationView'];
+  const files = ['KnowledgePanel', 'KnowledgeTree', 'KnowledgeContextMenu', 'KnowledgeTabs', 'KnowledgeStates', 'KnowledgeSetup', 'KnowledgeSummary', 'KnowledgeQuickNote', 'DatabaseView', 'TasksView', 'CalendarView', 'GraphView', 'PropertiesView', 'MigrationView'];
   const combined = files.map(source).join('\n');
   assert.match(combined, /AppIcon/);
   const css = readFileSync('src/styles/knowledge.css', 'utf8');
@@ -46,7 +54,7 @@ test('所有知识组件复用 AppIcon 与主题 token，样式仅在 knowledge.
 });
 
 test('每个知识 UI 组件不超过 200 行', () => {
-  for (const name of ['KnowledgePanel', 'KnowledgeTree', 'KnowledgeTabs', 'KnowledgeStates', 'DatabaseView', 'TasksView', 'CalendarView', 'GraphView', 'PropertiesView', 'MigrationView']) {
+  for (const name of ['KnowledgePanel', 'KnowledgeTree', 'KnowledgeContextMenu', 'KnowledgeTabs', 'KnowledgeStates', 'DatabaseView', 'TasksView', 'CalendarView', 'GraphView', 'PropertiesView', 'MigrationView']) {
     assert.ok(source(name).trimEnd().split(/\r?\n/).length <= 200, `${name} exceeds 200 lines`);
   }
 });

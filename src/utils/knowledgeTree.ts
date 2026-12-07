@@ -1,4 +1,5 @@
 import type { NoteMetadata } from './metadataIndex.ts';
+import { noteBasename } from './metadataIndex.ts';
 
 export interface KnowledgeTreeNode {
   name: string;
@@ -66,4 +67,19 @@ function sortNode(node: KnowledgeTreeNode): void {
 /** 文件夹（含子树）下的笔记数量，用于树头与目录行计数。 */
 export function countTreeNotes(node: KnowledgeTreeNode): number {
   return node.isDirectory ? node.children.reduce((total, child) => total + countTreeNotes(child), 0) : 1;
+}
+
+/** 按标题、路径、别名或标签筛选笔记；query 为空且 tag 为空时原样返回。 */
+export function filterKnowledgeNotes(
+  notes: readonly NoteMetadata[],
+  query: string,
+  tag: string,
+): NoteMetadata[] {
+  const needle = query.trim().toLocaleLowerCase();
+  return notes.filter(note => {
+    if (tag && !note.tags.includes(tag)) return false;
+    if (!needle) return true;
+    return [note.title, noteBasename(note.path), note.path, ...note.tags]
+      .some(value => value.toLocaleLowerCase().includes(needle));
+  });
 }

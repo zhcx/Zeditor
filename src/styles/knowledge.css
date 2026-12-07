@@ -373,6 +373,13 @@
 .knowledge-tree [data-depth="12"] > .explorer-row { padding-left: 180px; }
 .knowledge-tree .explorer-empty-state { padding-left: 40px; }
 
+/* ── 知识库树：筛选工具条、右键菜单、行内重命名 ── */
+.knowledge-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px 6px; }
+.knowledge-tools input { flex: 1 1 140px; min-width: 0; height: 28px; }
+.knowledge-tools select { flex: 0 1 122px; min-width: 96px; height: 28px; }
+.knowledge-rename-input { flex: 1 1 auto; min-width: 0; height: 22px; font-size: 13px; }
+.knowledge-context-menu { position: fixed; z-index: 1000; min-width: 168px; }
+
 /* ── 资源管理器内知识库分区：标题行完全对齐其它分区（无边框、左对齐、22px 行高） ── */
 .knowledge-section .explorer-section-heading,
 .knowledge-section .explorer-section-heading.knowledge-section-toggle {

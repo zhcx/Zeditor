@@ -8,7 +8,7 @@ test('知识库作为资源管理器内的文件夹树分区，管理动作收�
   const panel = read('src/components/Knowledge/KnowledgePanel.tsx');
   assert.match(panel, /knowledge-section-toggle/);
   assert.match(panel, /aria-expanded=\{!collapsed\}/);
-  assert.match(panel, /<KnowledgeTree /);
+  assert.match(panel, /<KnowledgeTree\b/);
   assert.match(panel, /setSettingsTab\('knowledge'\)/);
   assert.ok(!panel.includes('KnowledgeSummary'));
   assert.ok(!panel.includes('KnowledgeTabs'));
