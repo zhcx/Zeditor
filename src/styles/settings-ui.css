@@ -277,3 +277,74 @@ body > .font-picker-dropdown .font-picker-item.selected {
   background: var(--hover);
 }
 .settings-panel .settings-main .theme-settings-reset:disabled { opacity: 0.5; cursor: default; }
+
+/* ── 通用动作按钮：设置页内未使用专用 class 的按钮（知识库、插件贡献等）── */
+.settings-panel .settings-main button:not([class]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--ui-control-height-md);
+  padding: 0 12px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-input);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+.settings-panel .settings-main button:not([class]):hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+.settings-panel .settings-main button:not([class]):active:not(:disabled) { transform: translateY(1px); }
+.settings-panel .settings-main button:not([class]):focus-visible {
+  outline: none;
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.settings-panel .settings-main button:not([class]):disabled {
+  opacity: 0.55;
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+.settings-panel .settings-main button[aria-pressed="true"]:not([class]) {
+  border-color: var(--accent-color);
+  background: var(--accent-soft);
+  color: var(--accent-color);
+}
+
+/* 原生下拉在设置区内与自绘触发器一致 */
+.settings-panel .settings-main select {
+  height: var(--ui-control-height-lg);
+  min-height: var(--ui-control-height-lg);
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-input);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+}
+.settings-panel .settings-main select:focus-visible {
+  outline: none;
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* 覆盖全局 .app :disabled 的灰字/低透明，保证设置页禁用态仍清晰可读 */
+.app .settings-panel .settings-main button:disabled,
+.app .settings-panel .settings-main .button:disabled {
+  color: var(--text-muted);
+  opacity: 0.55;
+}
+.app .settings-panel .settings-main .safe-plugins-primary:disabled {
+  border-color: var(--border-color);
+  background: var(--accent-soft);
+  color: var(--ui-text-primary);
+  opacity: 1;
+}

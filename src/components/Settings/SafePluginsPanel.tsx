@@ -53,8 +53,8 @@ export function SafePluginsPanel() {
     }
   };
 
-  return <section className="safe-plugins-panel" aria-labelledby="safe-plugins-title">
-    <header className="safe-plugins-header"><div><h3 id="safe-plugins-title">安全插件</h3><p>声明式安全 MVP，不执行任意 JS/无文件系统网络权限</p></div><AppIcon name="shield" size={24} /></header>
+  return <section className="safe-plugins-panel" aria-label="安全插件">
+    <header className="safe-plugins-header"><p className="safe-plugins-intro">声明式安全 MVP，不执行任意 JS/无文件系统网络权限</p><AppIcon name="shield" size={22} /></header>
     <div className="safe-plugins-import">
       <label htmlFor="safe-plugin-manifest">插件 manifest JSON</label>
       <textarea id="safe-plugin-manifest" className="input" value={manifestText} onChange={event => setManifestText(event.target.value)} placeholder="粘贴声明式 manifest JSON" spellCheck={false} />

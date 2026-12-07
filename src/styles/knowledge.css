@@ -1,10 +1,14 @@
-.knowledge-panel {
+.knowledge-panel,
+.knowledge-settings {
   --knowledge-text: var(--text-primary, var(--text-color));
   --knowledge-muted: var(--text-secondary, var(--text-muted));
   --knowledge-border: var(--border-color, var(--border));
   --knowledge-surface: var(--bg-panel, var(--bg-secondary));
   --knowledge-raised: var(--bg-elevated, var(--bg-document));
   --knowledge-accent: var(--accent-color, var(--accent));
+}
+
+.knowledge-panel {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -43,26 +47,26 @@
 .knowledge-actions { gap: var(--space-1, 4px); }
 .knowledge-root-bar { gap: var(--space-2, 8px); padding: var(--space-2, 8px) var(--space-3, 12px); border-bottom: 1px solid var(--knowledge-border); color: var(--knowledge-muted); }
 .knowledge-root-bar select { flex: 1; min-width: 0; max-width: none; }
-.knowledge-panel select,
-.knowledge-panel input,
-.knowledge-panel textarea,
-.knowledge-panel button {
+:is(.knowledge-panel, .knowledge-settings) select,
+:is(.knowledge-panel, .knowledge-settings) input,
+:is(.knowledge-panel, .knowledge-settings) textarea,
+:is(.knowledge-panel, .knowledge-settings) button {
   font: inherit;
   color: inherit;
   border: 1px solid var(--knowledge-border);
   border-radius: var(--radius-sm, 6px);
   background: var(--knowledge-raised);
 }
-.knowledge-panel select,
-.knowledge-panel input { min-height: var(--ui-control-height-md, 30px); padding: var(--space-1, 4px) var(--space-2, 8px); }
-.knowledge-panel button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1, 4px); min-height: var(--ui-control-height-md, 30px); padding: var(--space-1, 4px) var(--space-2, 8px); cursor: pointer; }
-.knowledge-panel button:hover:not(:disabled) { background: var(--bg-hover, var(--hover)); }
-.knowledge-panel button:focus-visible,
-.knowledge-panel input:focus-visible,
-.knowledge-panel select:focus-visible,
-.knowledge-panel textarea:focus-visible { outline: 2px solid var(--knowledge-accent); outline-offset: 1px; }
-.knowledge-panel button:disabled,
-.knowledge-panel input:disabled { opacity: .5; cursor: default; }
+:is(.knowledge-panel, .knowledge-settings) select,
+:is(.knowledge-panel, .knowledge-settings) input { min-height: var(--ui-control-height-md, 30px); padding: var(--space-1, 4px) var(--space-2, 8px); }
+:is(.knowledge-panel, .knowledge-settings) button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1, 4px); min-height: var(--ui-control-height-md, 30px); padding: var(--space-1, 4px) var(--space-2, 8px); cursor: pointer; }
+:is(.knowledge-panel, .knowledge-settings) button:hover:not(:disabled) { background: var(--bg-hover, var(--hover)); }
+:is(.knowledge-panel, .knowledge-settings) button:focus-visible,
+:is(.knowledge-panel, .knowledge-settings) input:focus-visible,
+:is(.knowledge-panel, .knowledge-settings) select:focus-visible,
+:is(.knowledge-panel, .knowledge-settings) textarea:focus-visible { outline: 2px solid var(--knowledge-accent); outline-offset: 1px; }
+:is(.knowledge-panel, .knowledge-settings) button:disabled,
+:is(.knowledge-panel, .knowledge-settings) input:disabled { opacity: .55; cursor: default; }
 .knowledge-panel textarea { width: 100%; min-height: 110px; padding: var(--space-2, 8px); resize: vertical; line-height: 1.55; }
 .knowledge-icon-button { width: var(--ui-control-height-md, 30px); padding: 0 !important; flex: 0 0 auto; color: var(--knowledge-muted) !important; }
 .knowledge-title .app-icon { color: var(--knowledge-accent); }
@@ -409,8 +413,9 @@
 .knowledge-settings-value > button { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .knowledge-settings-path { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-secondary); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .knowledge-settings-counts { color: var(--text-secondary); font-size: 13px; }
-.knowledge-settings .knowledge-root-form { flex: 1 1 260px; display: flex; gap: 6px; min-width: 0; }
-.knowledge-settings .knowledge-root-form input { flex: 1; min-width: 0; }
+.knowledge-settings .knowledge-root-form { flex: 1 1 240px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.knowledge-settings .knowledge-root-form input { flex: 1 1 140px; min-width: 0; }
+.knowledge-settings .knowledge-root-form button { flex: 0 0 auto; height: var(--ui-control-height-lg, 36px); min-height: var(--ui-control-height-lg, 36px); padding: 0 14px; }
 .knowledge-settings .knowledge-settings-roots { flex: 1 1 100%; margin: 0; }
 .knowledge-settings .knowledge-settings-root { border: 0; background: transparent; }
 .knowledge-settings .knowledge-icon-button { border: 0 !important; background: transparent !important; color: var(--text-muted) !important; }
