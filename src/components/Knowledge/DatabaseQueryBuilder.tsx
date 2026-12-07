@@ -16,70 +16,72 @@ interface DatabaseQueryBuilderProps {
   statuses: string[];
 }
 
-const FILTER_FIELDS = [
-  { value: '', label: '不筛选' },
-  { value: 'status', label: '状态' },
-  { value: 'tags', label: '标签' },
-  { value: 'title', label: '标题' },
-  { value: 'due', label: '截止日期' },
-];
-
 const SORT_FIELDS = [
   { value: '', label: '不排序' },
-  { value: 'due', label: '截止日期' },
   { value: 'title', label: '标题' },
-  { value: 'status', label: '状态' },
+  { value: 'due', label: '截止日期' },
 ];
 
-/** 可视化查询构建器：用下拉选择代替手写查询语法，并保留「高级语法」输入。 */
-export function DatabaseQueryBuilder({ value, onChange, tags, statuses }: DatabaseQueryBuilderProps) {
+const LIMITS = [
+  { value: '', label: '不限' },
+  { value: '10', label: '10' },
+  { value: '20', label: '20' },
+  { value: '50', label: '50' },
+];
+
+/**
+ * 极简查询栏：一个搜索框 + 一个「筛选」菜单。
+ * 普通用户直接输入关键词即可搜索（按标题匹配）；排序、数量与高级语法收进菜单，保持界面清爽。
+ */
+export function DatabaseQueryBuilder({ value, onChange }: DatabaseQueryBuilderProps) {
   const [state, setState] = useState<QueryBuilderState>(EMPTY_QUERY_BUILDER);
   const [advanced, setAdvanced] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const emit = (next: QueryBuilderState) => {
     setState(next);
     onChange(isQueryBuilderActive(next) ? buildQueryText(next) : '');
   };
   const patch = (part: Partial<QueryBuilderState>) => emit({ ...state, ...part });
+  const setSearch = (keyword: string) =>
+    emit({ ...state, filterField: keyword.trim() ? 'title' : '', filterOperator: 'contains', filterValue: keyword });
   const clear = () => {
     setState(EMPTY_QUERY_BUILDER);
     setAdvanced(false);
     onChange('');
   };
-  const toggleAdvanced = () => {
-    const next = !advanced;
-    setAdvanced(next);
-    if (!next) onChange(isQueryBuilderActive(state) ? buildQueryText(state) : '');
-  };
-  const filterValueOptions = state.filterField === 'status' ? statuses : state.filterField === 'tags' ? tags : null;
+  const active = isQueryBuilderActive(state);
+  const optionCount = [state.view !== 'table', !!state.sortField, !!state.limit.trim()].filter(Boolean).length;
 
   return (
-    <div className="knowledge-query-builder">
-      <div className="knowledge-query-builder-head">
-        <span className="knowledge-query-builder-title">
-          <AppIcon name="database" size={14} />查询笔记
-        </span>
-        <span className="knowledge-query-builder-links">
-          <button type="button" className="knowledge-query-toggle" aria-pressed={advanced} onClick={toggleAdvanced}>
-            {advanced ? '简单模式' : '高级语法'}
-          </button>
-          <button type="button" className="knowledge-query-clear" onClick={clear}>
-            <AppIcon name="close" size={12} />清除
-          </button>
-        </span>
-      </div>
-      {advanced ? (
+    <div className="knowledge-query-builder knowledge-query-builder--compact">
+      <div className="knowledge-query-search">
+        <AppIcon name="search" size={14} />
         <input
-          type="text"
-          className="knowledge-query-advanced"
-          aria-label="高级数据库查询语法"
-          placeholder='TABLE title, status FROM #标签 WHERE status = "进行中" SORT due DESC LIMIT 20'
-          value={value}
-          onChange={event => onChange(event.target.value)}
+          type="search"
+          aria-label="搜索笔记标题"
+          placeholder="搜索笔记标题…"
+          value={state.filterValue}
+          onChange={event => setSearch(event.target.value)}
         />
-      ) : (
-        <div className="knowledge-query-rows">
-          <label className="knowledge-query-field">
+      </div>
+      <button
+        type="button"
+        className="knowledge-query-menu-toggle"
+        aria-expanded={menuOpen}
+        aria-label="筛选、排序与数量"
+        onClick={() => setMenuOpen(open => !open)}
+      >
+        筛选{optionCount > 0 ? ` · ${optionCount}` : ''}
+      </button>
+      {active && (
+        <button type="button" className="knowledge-query-clear" onClick={clear}>
+          <AppIcon name="close" size={12} />清除
+        </button>
+      )}
+      {menuOpen && (
+        <div className="knowledge-query-menu" role="menu">
+          <label className="knowledge-query-menu-row">
             <span>视图</span>
             <select value={state.view} onChange={event => patch({ view: event.target.value as QueryBuilderState['view'] })}>
               <option value="table">表格</option>
@@ -87,66 +89,14 @@ export function DatabaseQueryBuilder({ value, onChange, tags, statuses }: Databa
               <option value="task">任务</option>
             </select>
           </label>
-          <label className="knowledge-query-field">
-            <span>范围</span>
-            <select value={state.scope} onChange={event => patch({ scope: event.target.value as QueryBuilderState['scope'], scopeValue: '' })}>
-              <option value="all">全部笔记</option>
-              <option value="tag">按标签</option>
-              <option value="folder">按文件夹</option>
-            </select>
-          </label>
-          {state.scope === 'tag' && (
-            <label className="knowledge-query-field">
-              <span>标签</span>
-              <select value={state.scopeValue} onChange={event => patch({ scopeValue: event.target.value })}>
-                <option value="">选择标签</option>
-                {tags.map(item => <option value={item} key={item}>#{item}</option>)}
-              </select>
-            </label>
-          )}
-          {state.scope === 'folder' && (
-            <label className="knowledge-query-field">
-              <span>文件夹</span>
-              <input type="text" placeholder="路径关键字，如 日记/2026" value={state.scopeValue} onChange={event => patch({ scopeValue: event.target.value })} />
-            </label>
-          )}
-          <label className="knowledge-query-field">
-            <span>筛选</span>
-            <select value={state.filterField} onChange={event => patch({ filterField: event.target.value, filterValue: '' })}>
-              {FILTER_FIELDS.map(item => <option value={item.value} key={item.value}>{item.label}</option>)}
-            </select>
-          </label>
-          {state.filterField && (
-            <label className="knowledge-query-field">
-              <span>条件</span>
-              <select value={state.filterOperator} onChange={event => patch({ filterOperator: event.target.value as QueryBuilderState['filterOperator'] })}>
-                <option value="contains">包含</option>
-                <option value="=">等于</option>
-                <option value="!=">不等于</option>
-              </select>
-            </label>
-          )}
-          {state.filterField && (
-            <label className="knowledge-query-field">
-              <span>值</span>
-              {filterValueOptions ? (
-                <select value={state.filterValue} onChange={event => patch({ filterValue: event.target.value })}>
-                  <option value="">选择值</option>
-                  {filterValueOptions.map(item => <option value={item} key={item}>{item}</option>)}
-                </select>
-              ) : (
-                <input type="text" placeholder="输入关键字" value={state.filterValue} onChange={event => patch({ filterValue: event.target.value })} />
-              )}
-            </label>
-          )}
-          <label className="knowledge-query-field">
+          <label className="knowledge-query-menu-row">
             <span>排序</span>
             <select value={state.sortField} onChange={event => patch({ sortField: event.target.value })}>
               {SORT_FIELDS.map(item => <option value={item.value} key={item.value}>{item.label}</option>)}
             </select>
           </label>
           {state.sortField && (
-            <label className="knowledge-query-field">
+            <label className="knowledge-query-menu-row">
               <span>方向</span>
               <select value={state.sortDirection} onChange={event => patch({ sortDirection: event.target.value as 'asc' | 'desc' })}>
                 <option value="asc">升序</option>
@@ -154,13 +104,34 @@ export function DatabaseQueryBuilder({ value, onChange, tags, statuses }: Databa
               </select>
             </label>
           )}
-          <label className="knowledge-query-field knowledge-query-field-narrow">
+          <label className="knowledge-query-menu-row">
             <span>数量</span>
-            <input type="number" min={1} placeholder="不限" value={state.limit} onChange={event => patch({ limit: event.target.value })} />
+            <select value={state.limit} onChange={event => patch({ limit: event.target.value })}>
+              {LIMITS.map(item => <option value={item.value} key={item.value}>{item.label}</option>)}
+            </select>
           </label>
+          <button
+            type="button"
+            className="knowledge-query-advanced-toggle"
+            onClick={() => { setAdvanced(true); setMenuOpen(false); }}
+          >
+            高级语法
+          </button>
         </div>
       )}
-      <p className="knowledge-query-hint">选择条件后自动筛选笔记，留空显示全部；点「高级语法」可直接输入查询语句。</p>
+      {advanced && (
+        <div className="knowledge-query-advanced-wrap">
+          <input
+            type="text"
+            className="knowledge-query-advanced"
+            aria-label="高级数据库查询语法"
+            placeholder='TABLE title, status FROM #标签 WHERE status = "进行中" SORT due DESC LIMIT 20'
+            value={value}
+            onChange={event => onChange(event.target.value)}
+          />
+          <button type="button" className="knowledge-query-advanced-toggle" onClick={() => setAdvanced(false)}>收起</button>
+        </div>
+      )}
     </div>
   );
 }
