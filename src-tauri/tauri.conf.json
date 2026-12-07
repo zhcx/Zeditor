@@ -44,6 +44,9 @@
     "targets": "all",
     "externalBin": ["binaries/zeditor_mcp_server"],
     "resources": [],
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "fileAssociations": [
       {
         "ext": ["md", "markdown", "mdx"],

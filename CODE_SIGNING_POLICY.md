@@ -24,6 +24,21 @@ The optional Windows document-converter module is distributed separately and is 
 
 The Git commit and release tag remain the source of truth for every build. Release tags must be immutable; corrections are published under a new version instead of moving an existing tag.
 
+## macOS signing
+
+macOS bundles are built by the checked-in GitHub Actions workflow (`build-macos`). By default they use an **ad-hoc signature** (`bundle.macOS.signingIdentity = "-"` in `src-tauri/tauri.conf.json`): Tauri runs `codesign` with the pseudo-identity `-`, producing a `Contents/_CodeSignature` whose resources are sealed, so `codesign --verify` succeeds on the app bundle and its sidecar binaries. An ad-hoc signature is not notarized and is not tied to an Apple Developer identity, so on first launch Gatekeeper still asks the user to allow the app (right-click → Open, or System Settings → Privacy & Security). It does not attest the publisher and does not protect against a tampered download; if a build is reported as "damaged", clearing the download quarantine attribute (`xattr -dr com.apple.quarantine /Applications/Zeditor.app`) is expected to let it open.
+
+For fully signed and notarized macOS releases, enroll in the Apple Developer Program, obtain a **Developer ID Application** certificate, and configure these repository secrets so `tauri-action` signs and notarizes automatically:
+
+- `APPLE_CERTIFICATE` — base64 of the exported `.p12` certificate
+- `APPLE_CERTIFICATE_PASSWORD` — password of the `.p12`
+- `APPLE_SIGNING_IDENTITY` — e.g. `Developer ID Application: Name (TEAMID)`; overrides the ad-hoc `-`
+- `APPLE_ID` — Apple ID used for notarization
+- `APPLE_PASSWORD` — app-specific password for that Apple ID
+- `APPLE_TEAM_ID` — Apple Developer team ID
+
+When these secrets are present, `APPLE_SIGNING_IDENTITY` overrides the configured ad-hoc identity and the workflow signs and notarizes the bundle; when they are absent, the workflow keeps the ad-hoc signature from `tauri.conf.json`.
+
 ## Roles and approval
 
 - **Committers and reviewers:** [zhcx](https://github.com/zhcx)
