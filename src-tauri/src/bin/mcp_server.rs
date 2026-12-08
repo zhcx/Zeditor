@@ -297,19 +297,34 @@ async fn main() {
 
     let health_check = args.iter().any(|arg| arg == "--health-check");
 
-    let (port, token) = match load_bridge_info(port_override, token_override, bridge_file_override)
-    {
-        Ok(found) => found,
-        Err(error) => {
-            eprintln!("zeditor_mcp_server: {error}");
-            std::process::exit(2);
+    // 连接重试：MCP 客户端可能在 Zeditor 写好桥接文件之前就拉起 sidecar，
+    // 或应用刚重启换了端口。最多等待约 6 秒，每轮重新读取桥接文件（可拿到最新端口/token），
+    // 以避免「启动竞态 / 陈旧文件」导致的 channel closed / ECONNREFUSED。
+    let mut last_error = String::from("未知错误");
+    let mut connected: Option<BridgeClient> = None;
+    for attempt in 0..20u32 {
+        match load_bridge_info(
+            port_override,
+            token_override.clone(),
+            bridge_file_override.clone(),
+        ) {
+            Ok((port, token)) => match BridgeClient::connect(port, &token).await {
+                Ok(client) => {
+                    connected = Some(client);
+                    break;
+                }
+                Err(error) => last_error = error,
+            },
+            Err(error) => last_error = error,
         }
-    };
-
-    let client = match BridgeClient::connect(port, &token).await {
-        Ok(client) => client,
-        Err(error) => {
-            eprintln!("zeditor_mcp_server: {error}");
+        if attempt < 19 {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    }
+    let client = match connected {
+        Some(client) => client,
+        None => {
+            eprintln!("zeditor_mcp_server: {last_error}");
             std::process::exit(2);
         }
     };

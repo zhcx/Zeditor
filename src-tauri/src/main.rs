@@ -440,6 +440,9 @@ fn main() {
             let mcp_bridge = mcp::McpBridge::new(_app.handle().clone());
             let mcp_settings = commands::load_settings_for_startup(_app.handle()).mcp;
             _app.manage(mcp_bridge);
+            // 启动清场：先删除上次异常退出可能残留的桥接文件，避免 sidecar 读到指向
+            // 已关闭端口的陈旧文件（表现为 ECONNREFUSED 10061）。
+            mcp::McpBridge::cleanup_bridge_files();
             if mcp_settings.enabled && mcp_settings.auto_start {
                 let handle = _app.handle().clone();
                 tauri::async_runtime::spawn(async move {
@@ -468,7 +471,11 @@ fn main() {
     app.run(|app_handle, event| match event {
         // Static pools are not dropped automatically at process exit. Release
         // the owned PDF browser before leaving, including on Windows.
-        tauri::RunEvent::Exit => pdf::browser_pool::shutdown_browser(),
+        // 正常退出时清理桥接文件，避免陈旧文件残留导致下一次连接被拒。
+        tauri::RunEvent::Exit => {
+            mcp::McpBridge::cleanup_bridge_files();
+            pdf::browser_pool::shutdown_browser();
+        }
         // macOS 从 Finder 双击 .md 走 Apple Event，启动参数里没有路径。
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Opened { urls } => {

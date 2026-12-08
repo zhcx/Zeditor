@@ -74,6 +74,14 @@ impl McpBridge {
         })
     }
 
+    /// 清理所有候选目录下的桥接文件；用于进程退出 / 启动清场，
+    /// 避免残留的陈旧文件指向一个已关闭的端口（表现为 ECONNREFUSED 10061）。
+    pub fn cleanup_bridge_files() {
+        for path in paths::bridge_candidate_paths() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     pub async fn start(&self) -> Result<(), String> {
         if self.running.swap(true, Ordering::SeqCst) {
             return Ok(());
@@ -143,9 +151,7 @@ impl McpBridge {
             let _ = tx.send(());
         }
         // 清理所有候选目录下的桥接文件（规范固定目录 + 旧版 identifier 目录），避免残留陈旧文件。
-        for path in paths::bridge_candidate_paths() {
-            let _ = std::fs::remove_file(path);
-        }
+        Self::cleanup_bridge_files();
         self.port.store(-1, Ordering::SeqCst);
         let _ = self.app.emit(
             "mcp-event",

@@ -19,6 +19,7 @@
 
 - 主程序与 MCP sidecar（`zeditor_mcp_server`）共用同一份桥接路径解析（新增 `src-tauri/src/mcp/paths.rs`），桥接文件固定写入规范配置目录（Windows `%APPDATA%\zeditor\`，macOS `~/Library/Application Support/zeditor/`，Linux `~/.config/zeditor/`），并兼容旧版 Tauri identifier 目录，杜绝两端路径漂移。
 - sidecar 支持 `--bridge-file <路径>` 与 `ZEDITOR_MCP_BRIDGE` 显式指定桥接文件；`--port` 与 `--token` 齐备时直接连接、绕过桥接文件；未找到桥接文件时输出分步排查建议（含跨用户运行提示）。
+- 退出 / 启动时清理桥接文件，避免陈旧文件指向已关闭端口（`ECONNREFUSED 10061`）；sidecar 连接改为最多约 6 秒重试，并每轮重读桥接文件，应用启动稍晚时也能自动连上。
 
 ### 编辑区暗色一致性
 
