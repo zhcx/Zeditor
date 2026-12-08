@@ -1,6 +1,6 @@
 # Zeditor 使用教程
 
-> 本教程已同步到 **Zeditor v0.7.3**，覆盖主题引擎与主题自定义、表格公式、知识库资源管理器整合、属性编辑、图片资源管理、写作增强、导出修复、设置页统一以及安全与性能改进。
+> 本教程已同步到 **Zeditor v0.7.4**，覆盖主题引擎与主题自定义（Clean Paper / Midnight Slate 统一色板、五组配色控制与工作台预览）、工具栏图标化与表格三档响应式工具栏、表格公式、知识库资源管理器整合、属性编辑、图片资源管理、写作增强、导出修复以及安全与性能改进。
 > Zeditor 是一款基于 Tauri 2.0 + React + Monaco Editor 构建的现代化 Markdown 编辑器，支持实时预览、AI 辅助写作、文档转换、多种导出与云备份。
 
 ---
@@ -39,15 +39,15 @@
 
 | 操作系统 | 架构 | 最低系统版本 | 推荐安装包 | 适用场景 |
 | --- | --- | --- | --- | --- |
-| Windows | x86_64 | Windows 10 1809+ | [NSIS `.exe`](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_x64-setup.exe) | 大多数用户，按向导安装 |
-| Windows | x86_64 | Windows 10 1809+ | [MSI](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_x64_en-US.msi) | 企业部署、静默安装 |
-| macOS Apple Silicon | arm64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_aarch64.dmg)（另附 `.app.tar.gz` 更新包） | M1 / M2 / M3 / M4 芯片 |
-| macOS Intel | x86_64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_x64.dmg)（另附 `.app.tar.gz` 更新包） | Intel 芯片 Mac |
-| Ubuntu / Debian | x86_64 | Ubuntu 20.04+ / Debian 11+ | [DEB](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_amd64.deb) | Ubuntu、Debian、Mint 等 Debian 系 |
-| Fedora / RHEL / openSUSE | x86_64 | Fedora 38+ / RHEL 9+ | [RPM](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor-0.7.3-1.x86_64.rpm) | RPM 系发行版 |
-| 通用 Linux | x86_64 | 需 WebKitGTK 4.1 | [AppImage](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_amd64.AppImage) | 免安装，`chmod +x` 后直接运行 |
+| Windows | x86_64 | Windows 10 1809+ | [NSIS `.exe`](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_x64-setup.exe) | 大多数用户，按向导安装 |
+| Windows | x86_64 | Windows 10 1809+ | [MSI](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_x64_en-US.msi) | 企业部署、静默安装 |
+| macOS Apple Silicon | arm64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_aarch64.dmg)（另附 `.app.tar.gz` 更新包） | M1 / M2 / M3 / M4 芯片 |
+| macOS Intel | x86_64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_x64.dmg)（另附 `.app.tar.gz` 更新包） | Intel 芯片 Mac |
+| Ubuntu / Debian | x86_64 | Ubuntu 20.04+ / Debian 11+ | [DEB](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_amd64.deb) | Ubuntu、Debian、Mint 等 Debian 系 |
+| Fedora / RHEL / openSUSE | x86_64 | Fedora 38+ / RHEL 9+ | [RPM](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor-0.7.4-1.x86_64.rpm) | RPM 系发行版 |
+| 通用 Linux | x86_64 | 需 WebKitGTK 4.1 | [AppImage](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_amd64.AppImage) | 免安装，`chmod +x` 后直接运行 |
 
-> v0.7.3 的安装包由 GitHub Actions 依据 `v0.7.3` 标签源码构建，可从 [v0.7.3 Release](https://github.com/zhcx/zeditor/releases/tag/v0.7.3) 下载。
+> v0.7.4 的安装包由 GitHub Actions 依据 `v0.7.4` 标签源码构建，可从 [v0.7.4 Release](https://github.com/zhcx/zeditor/releases/tag/v0.7.4) 下载。
 >
 > Windows 安装包可能触发 SmartScreen 警告（尚未代码签名），点击「更多信息 → 仍要运行」即可。
 >
@@ -682,4 +682,4 @@ WebDAV 与 S3 自动备份，见[第 16 章](#16-云备份webdav--s3)。
 
 ---
 
-*本教程对应 Zeditor v0.7.3。若软件更新后界面有变化，请以应用内「快捷键说明」「Markdown 语法」弹窗与 [官方 README](https://github.com/zhcx/zeditor) 为准。*
+*本教程对应 Zeditor v0.7.4。若软件更新后界面有变化，请以应用内「快捷键说明」「Markdown 语法」弹窗与 [官方 README](https://github.com/zhcx/zeditor) 为准。*

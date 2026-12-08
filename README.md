@@ -192,7 +192,7 @@ Agent 默认关闭，需要先在“设置 → AI 助手”中启用。Zeditor �
 
 ## 🚀 快速开始
 
-## v0.7.3 更新
+## v0.7.4 更新
 
 ### 更新日志
 
@@ -202,23 +202,23 @@ Agent 默认关闭，需要先在“设置 → AI 助手”中启用。Zeditor �
 - **导出与图片**：PDF 补全页码页脚并关闭页眉 URL 泄露，长图自适应高度避免裁切，DOCX 支持独立图片居中与图注；新增图片资源面板与 WebP 优化。
 - **安全与性能**：设置与 MCP 桥接凭证以 0600 权限落盘，覆盖写命令补充授权校验；AI 流式事件由 O(n²) 优化为 O(n)；审阅侧栏贴齐顶部菜单栏。
 
-### v0.7.3 平台安装包对照
+### v0.7.4 平台安装包对照
 
-> 以下链接指向 v0.7.3 Release 资产，由 GitHub Actions 依据 `v0.7.3` 标签源码构建。Windows 安装包未签名，首次运行可能出现 SmartScreen 提示；macOS 安装包采用 ad-hoc 签名，首次打开需右键「打开」或在「系统设置 → 隐私与安全性」放行；Linux AppImage 需要 WebKitGTK 4.1。
+> 以下链接指向 v0.7.4 Release 资产，由 GitHub Actions 依据 `v0.7.4` 标签源码构建。Windows 安装包未签名，首次运行可能出现 SmartScreen 提示；macOS 安装包采用 ad-hoc 签名，首次打开需右键「打开」或在「系统设置 → 隐私与安全性」放行；Linux AppImage 需要 WebKitGTK 4.1。
 
 | 操作系统 | 架构 | 最低系统版本 | 推荐安装包 | 适用场景 |
 | --- | --- | --- | --- | --- |
-| Windows | x86_64 | Windows 10 1809+ | [NSIS `.exe`](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_x64-setup.exe) | 推荐大多数用户使用，按向导安装 |
-| Windows | x86_64 | Windows 10 1809+ | [MSI](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_x64_en-US.msi) | 企业部署、系统管理或静默安装 |
-| macOS Apple Silicon | arm64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_aarch64.dmg) | M1、M2、M3、M4 等 Apple 芯片 |
-| macOS Apple Silicon | arm64 | macOS 12+ | [APP 压缩包](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_aarch64.app.tar.gz) | 手动解压或更新 |
-| macOS Intel | x86_64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_x64.dmg) | Intel 芯片 Mac |
-| macOS Intel | x86_64 | macOS 12+ | [APP 压缩包](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_x64.app.tar.gz) | 手动解压或更新 |
-| Ubuntu / Debian | x86_64 | Ubuntu 20.04+ / Debian 11+ | [DEB](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_amd64.deb) | Ubuntu、Debian、Linux Mint 等 |
-| Fedora / RHEL / openSUSE | x86_64 | Fedora 38+ / RHEL 9+ | [RPM](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor-0.7.3-1.x86_64.rpm) | RPM 系发行版 |
-| 通用 Linux | x86_64 | 需 webkit2gtk-4.1 | [AppImage](https://github.com/zhcx/zeditor/releases/download/v0.7.3/Zeditor_0.7.3_amd64.AppImage) | 无需安装，赋予执行权限后运行 |
+| Windows | x86_64 | Windows 10 1809+ | [NSIS `.exe`](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_x64-setup.exe) | 推荐大多数用户使用，按向导安装 |
+| Windows | x86_64 | Windows 10 1809+ | [MSI](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_x64_en-US.msi) | 企业部署、系统管理或静默安装 |
+| macOS Apple Silicon | arm64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_aarch64.dmg) | M1、M2、M3、M4 等 Apple 芯片 |
+| macOS Apple Silicon | arm64 | macOS 12+ | [APP 压缩包](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_aarch64.app.tar.gz) | 手动解压或更新 |
+| macOS Intel | x86_64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_x64.dmg) | Intel 芯片 Mac |
+| macOS Intel | x86_64 | macOS 12+ | [APP 压缩包](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_x64.app.tar.gz) | 手动解压或更新 |
+| Ubuntu / Debian | x86_64 | Ubuntu 20.04+ / Debian 11+ | [DEB](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_amd64.deb) | Ubuntu、Debian、Linux Mint 等 |
+| Fedora / RHEL / openSUSE | x86_64 | Fedora 38+ / RHEL 9+ | [RPM](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor-0.7.4-1.x86_64.rpm) | RPM 系发行版 |
+| 通用 Linux | x86_64 | 需 webkit2gtk-4.1 | [AppImage](https://github.com/zhcx/zeditor/releases/download/v0.7.4/Zeditor_0.7.4_amd64.AppImage) | 无需安装，赋予执行权限后运行 |
 
-完整更新说明见 [`docs/releases/v0.7.3.md`](docs/releases/v0.7.3.md)；转换模块的在线安装与离线导入见[文档转换指南](docs/guide/converter.md)。
+完整更新说明见 [`docs/releases/v0.7.4.md`](docs/releases/v0.7.4.md)；转换模块的在线安装与离线导入见[文档转换指南](docs/guide/converter.md)。
 
 ## Contributors
 
