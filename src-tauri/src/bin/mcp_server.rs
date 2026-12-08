@@ -3,11 +3,14 @@
 //! 架构（参考 VMark）：AI 助手 ←stdio(JSON-RPC)→ 本二进制
 //! ←WebSocket(127.0.0.1 + 令牌)→ 运行中的 Zeditor 编辑器桥接。
 //!
-//! - 端口与令牌从 Zeditor 应用配置目录的 mcp_bridge.json 自动发现
-//!   （--port / --token 可覆盖，用于诊断）。
+//! - 端口与令牌从规范配置目录的 mcp_bridge.json 自动发现（与主程序共享 paths.rs 解析）；
+//!   可用 --bridge-file <路径> 或环境变量 ZEDITOR_MCP_BRIDGE 显式指定，
+//!   或 --port / --token 直接覆盖（用于诊断，二者齐备时绕过桥接文件）。
 //! - `--version` 打印版本；`--health-check` 连接桥接自测后退出。
 //! - MCP 协议修订版 2025-03-26：initialize / ping / tools/list / tools/call。
 
+#[path = "../mcp/paths.rs"]
+mod paths;
 #[path = "../mcp/protocol.rs"]
 mod protocol;
 
@@ -218,52 +221,47 @@ async fn handle_message(client: &BridgeClient, request: &JsonRpcMessage) -> Opti
 fn load_bridge_info(
     port_override: Option<u16>,
     token_override: Option<String>,
+    bridge_file_override: Option<PathBuf>,
 ) -> Result<(u16, String), String> {
-    let config_dir = mcp_server_config_dir()?;
-    let info_path = protocol_discover_path(&config_dir);
-    let info: protocol::BridgeInfo = std::fs::read_to_string(&info_path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .ok_or_else(|| {
-            format!(
-                "未找到桥接信息文件 {}：请确认 Zeditor 正在运行且已在「设置 → 集成」中启用 MCP 服务器",
-                info_path.display()
-            )
-        })?;
-    Ok((
-        port_override.unwrap_or(info.port),
-        token_override.unwrap_or(info.token),
-    ))
-}
-
-fn protocol_discover_path(config_dir: &std::path::Path) -> PathBuf {
-    config_dir.join("mcp_bridge.json")
-}
-
-fn mcp_server_config_dir() -> Result<PathBuf, String> {
-    // 与主程序的 app_config_dir 保持一致的跨平台解析（二进制侧不链接 tauri）。
-    if cfg!(windows) {
-        std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .map(|dir| dir.join("zeditor"))
-            .ok_or_else(|| "无法定位 %APPDATA%".to_string())
-    } else if cfg!(target_os = "macos") {
-        home_dir()
-            .map(|home| home.join("Library/Application Support/zeditor"))
-            .ok_or_else(|| "无法定位用户主目录".to_string())
-    } else {
-        Ok(std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or(home_dir().map(|home| home.join(".config")))
-            .ok_or("无法定位配置目录")?
-            .join("zeditor"))
+    // 显式 --port + --token：跳过桥接文件发现（诊断 / 独立连接用）。
+    if let (Some(port), Some(token)) = (port_override, token_override.clone()) {
+        return Ok((port, token));
     }
-}
 
-fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+    // 候选路径：显式 --bridge-file / 环境变量 ZEDITOR_MCP_BRIDGE 优先，否则按规范目录顺序搜索。
+    let candidates: Vec<PathBuf> = bridge_file_override
+        .or_else(|| std::env::var_os("ZEDITOR_MCP_BRIDGE").map(PathBuf::from))
+        .map(|path| vec![path])
+        .unwrap_or_else(paths::bridge_candidate_paths);
+    if candidates.is_empty() {
+        return Err(
+            "无法定位配置基础目录（缺少 %APPDATA%/HOME），请用 --bridge-file 或 ZEDITOR_MCP_BRIDGE 显式指定桥接文件"
+                .to_string(),
+        );
+    }
+
+    let searched: Vec<String> = candidates
+        .iter()
+        .map(|path| format!("  · {}", path.display()))
+        .collect();
+    for path in &candidates {
+        if !path.exists() {
+            continue;
+        }
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| format!("桥接信息文件 {} 读取失败：{error}", path.display()))?;
+        let info: protocol::BridgeInfo = serde_json::from_str(&text)
+            .map_err(|error| format!("桥接信息文件 {} 解析失败：{error}", path.display()))?;
+        return Ok((
+            port_override.unwrap_or(info.port),
+            token_override.clone().unwrap_or(info.token),
+        ));
+    }
+
+    Err(format!(
+        "未找到桥接信息文件，已按顺序搜索：\n{}\n\n排查建议：\n  1. 确认 Zeditor 正在运行，且已在「设置 → 集成」启用 MCP 服务器；\n  2. 确认本进程与 Zeditor 以同一 Windows 用户运行（MCP 客户端以其他用户如 Administrator 运行时无法发现桥接文件）；\n  3. 可用 --bridge-file <路径> 或环境变量 ZEDITOR_MCP_BRIDGE 显式指定；\n  4. 诊断时可用 --port <端口> --token <令牌> 直接连接，绕过桥接文件。",
+        searched.join("\n")
+    ))
 }
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
@@ -276,6 +274,7 @@ async fn main() {
 
     let mut port_override: Option<u16> = None;
     let mut token_override: Option<String> = None;
+    let mut bridge_file_override: Option<PathBuf> = None;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -287,6 +286,10 @@ async fn main() {
                 token_override = args.get(index + 1).cloned();
                 index += 1;
             }
+            "--bridge-file" => {
+                bridge_file_override = args.get(index + 1).map(PathBuf::from);
+                index += 1;
+            }
             _ => {}
         }
         index += 1;
@@ -294,7 +297,8 @@ async fn main() {
 
     let health_check = args.iter().any(|arg| arg == "--health-check");
 
-    let (port, token) = match load_bridge_info(port_override, token_override) {
+    let (port, token) = match load_bridge_info(port_override, token_override, bridge_file_override)
+    {
         Ok(found) => found,
         Err(error) => {
             eprintln!("zeditor_mcp_server: {error}");

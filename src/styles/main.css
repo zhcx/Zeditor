@@ -5435,6 +5435,16 @@ textarea {
   box-shadow: var(--shadow-card);
 }
 
+/* 深色主题下画布（--bg-app）与文档卡片（--bg-document）同为 #111827，
+   卡片自身的投影会在编辑区左右两侧压出一圈渐暗色带，与周围背景割裂。
+   这里显式清除编辑器卡片 / 内容及预览卡片的投影，让暗色文档区整片纯色一致。 */
+[data-theme="dark"] .editor-document-card,
+[data-theme="dark"] .monaco-document-card,
+[data-theme="dark"] .editor-content,
+[data-theme="dark"] .preview-card {
+  box-shadow: none !important;
+}
+
 @media (max-width: 1120px) {
   .app-toolbar-row .toolbar-left { gap: 10px; }
   .app-toolbar-row .toolbar-group + .toolbar-group { padding-left: 10px; }

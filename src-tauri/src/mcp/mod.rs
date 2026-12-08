@@ -6,25 +6,25 @@
 //! 中的随机令牌；所有工具调用最终由前端在用户可见的编辑器状态下执行。
 
 pub mod clients;
+pub mod paths;
 mod protocol;
 
 pub use protocol::{BridgeFrame, BridgeInfo, TOOL_COUNT};
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, mpsc, oneshot, Mutex};
 use tokio_tungstenite::tungstenite::Message;
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
-const BRIDGE_INFO_FILE: &str = "mcp_bridge.json";
 
 type PendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<CallOutcome>>>>;
 
@@ -58,12 +58,10 @@ impl McpBridge {
     }
 
     fn info_path(&self) -> Result<PathBuf, String> {
-        Ok(self
-            .app
-            .path()
-            .app_config_dir()
-            .map_err(|e| e.to_string())?
-            .join(BRIDGE_INFO_FILE))
+        // 用规范固定目录（与 sidecar 共享 paths.rs 解析），而非 Tauri app_config_dir，
+        // 保证两端对 mcp_bridge.json 位置的理解永远一致。
+        paths::bridge_info_path()
+            .ok_or_else(|| "无法定位桥接配置目录（缺少 %APPDATA%/HOME）".to_string())
     }
 
     pub fn status(&self) -> Value {
@@ -144,7 +142,8 @@ impl McpBridge {
         if let Some(tx) = self.shutdown.lock().await.take() {
             let _ = tx.send(());
         }
-        if let Ok(path) = self.info_path() {
+        // 清理所有候选目录下的桥接文件（规范固定目录 + 旧版 identifier 目录），避免残留陈旧文件。
+        for path in paths::bridge_candidate_paths() {
             let _ = std::fs::remove_file(path);
         }
         self.port.store(-1, Ordering::SeqCst);
@@ -354,10 +353,4 @@ pub fn resolve_mcp_server_path() -> Result<PathBuf, String> {
     Err(format!(
         "未找到 {binary}：请先运行 cargo build --release --bin zeditor_mcp_server"
     ))
-}
-
-/// 桥接信息文件位置（MCP server 二进制用同一逻辑发现端口与令牌）。
-#[allow(dead_code)]
-pub fn bridge_info_path(config_dir: &Path) -> PathBuf {
-    config_dir.join(BRIDGE_INFO_FILE)
 }

@@ -15,6 +15,15 @@
 - 表格工具栏改为**宽 / 中 / 窄三档响应式**，低频操作收纳进「更多」菜单；新增 15 个语义图标，一眼区分插入、删除、移动、排序与填充。
 - 对齐态增加 aria-pressed 选中语义；危险操作（删行 / 删列 / 删表）以危险色区分。
 
+### MCP 桥接健壮性
+
+- 主程序与 MCP sidecar（`zeditor_mcp_server`）共用同一份桥接路径解析（新增 `src-tauri/src/mcp/paths.rs`），桥接文件固定写入规范配置目录（Windows `%APPDATA%\zeditor\`，macOS `~/Library/Application Support/zeditor/`，Linux `~/.config/zeditor/`），并兼容旧版 Tauri identifier 目录，杜绝两端路径漂移。
+- sidecar 支持 `--bridge-file <路径>` 与 `ZEDITOR_MCP_BRIDGE` 显式指定桥接文件；`--port` 与 `--token` 齐备时直接连接、绕过桥接文件；未找到桥接文件时输出分步排查建议（含跨用户运行提示）。
+
+### 编辑区暗色一致性
+
+- 修复深色主题下编辑区两侧出现渐暗色带的问题：深色画布与文档卡片同为一种底色，卡片投影被视觉上当作背景割裂；现于深色下清除编辑卡片 / 内容与预览卡片的投影，编辑区回归整片纯色一致。
+
 ### 质量与发布
 
 - 应用版本升级至 `0.7.4`，同步 npm、Cargo、Tauri 与锁文件版本；文档转换模块保持独立版本 `1.3.0`。

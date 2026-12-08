@@ -17,6 +17,8 @@ AI 助手 / Harness
 
 Zeditor 负责编辑器内的实际动作；MCP sidecar 负责标准协议。客户端配置只保存 `zeditor_mcp_server` 的本地路径，不需要在助手中填写端口或令牌。
 
+MCP 服务器启动后，Zeditor 把本次运行的端口与令牌写入**规范配置目录**下的桥接文件 `mcp_bridge.json`（Windows：`%APPDATA%\zeditor\`；macOS：`~/Library/Application Support/zeditor/`；Linux：`~/.config/zeditor/`）。sidecar 按以下顺序自动发现：规范目录 → 旧版 Tauri identifier 目录（`com.zeditor.desktop`，兼容旧版主程序）。也可用 `--bridge-file <路径>` 参数或环境变量 `ZEDITOR_MCP_BRIDGE` 显式指定桥接文件；诊断时可用 `--port <端口> --token <令牌>` 直接连接、绕过桥接文件。主程序与 sidecar 共用同一份路径解析（`src-tauri/src/mcp/paths.rs`），两端位置永远一致。
+
 ## 2. 快速开始
 
 1. 打开 **设置 → 集成**，开启「启用 MCP 服务器」。总开关会立即启动或断开桥接。
@@ -256,6 +258,8 @@ args = []
 | 现象 | 可能原因 | 处理 |
 | --- | --- | --- |
 | 测试连接超时 | 桥接未启动或 sidecar 缺失 | 先启动桥接；检查安装目录是否存在 `zeditor_mcp_server` |
+| 提示「未找到桥接信息文件」/ MCP 服务立即退出 | Zeditor 未运行、未启用 MCP 服务器，或客户端与 Zeditor 以不同 Windows 用户运行 | 启动 Zeditor 并在「设置 → 集成」启用 MCP 服务器；确认两者以同一用户运行（客户端以 Administrator 等其他用户运行时无法发现桥接文件，可用 `--bridge-file` 或 `ZEDITOR_MCP_BRIDGE` 显式指定） |
+| 提示「无法连接 Zeditor 桥接」 | 桥接已停止，或 Zeditor 重启后端口/令牌已变化 | 在 Zeditor 重新启用 MCP 服务器（重新生成端口与令牌）；用 `--health-check` 自测 sidecar |
 | 助手看不到工具 | 配置后未重载 / 重启 | 按客户端要求执行 `/reload`、`/mcp reload` 或完全重启 |
 | 路径不匹配 | Zeditor 更新后安装路径变化 | 设置 → 集成 → 重新点击「修复」 |
 | 配置解析失败 | 原文件 JSON / TOML / YAML 损坏 | 先修复原文件；Zeditor 不会覆盖损坏配置，可从 `*.zeditor-backup` 恢复 |
