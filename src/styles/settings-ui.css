@@ -278,6 +278,200 @@ body > .font-picker-dropdown .font-picker-item.selected {
 }
 .settings-panel .settings-main .theme-settings-reset:disabled { opacity: 0.5; cursor: default; }
 
+/* ── 主题深度改造：系统模式生效提示 + 工作台缩略预览 + 五组 token 控制 ──
+   预览与 token 行的颜色全部消费实时主题 token（var(--token)），由
+   applyThemeToDocument 注入 :root，随主题切换与未保存覆盖即时联动。 */
+.settings-panel .settings-main .theme-effective-note {
+  font-size: var(--ui-font-size-sm, 12px);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.settings-panel .settings-main .theme-workbench-item .theme-workbench-preview { margin-top: 4px; }
+
+.theme-workbench-preview {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  user-select: none;
+}
+.twp-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 10px;
+  background: var(--bg-shell);
+  border-bottom: 1px solid var(--border);
+}
+.twp-traffic { display: inline-flex; gap: 5px; }
+.twp-traffic i { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
+.twp-titlebar-text { color: var(--text-secondary); font-size: 11px; }
+.twp-body { display: flex; min-height: 190px; }
+.twp-explorer {
+  flex: 0 0 96px;
+  padding: 8px;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.twp-explorer-title { color: var(--text-muted); font-size: 10px; margin-bottom: 2px; }
+.twp-tree-item {
+  padding: 3px 6px;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.twp-tree-item.twp-active { background: var(--accent-soft); color: var(--accent-color); }
+.twp-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.twp-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 8px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+.twp-tool { width: 16px; height: 16px; border-radius: 4px; background: var(--text-muted); opacity: 0.5; flex: 0 0 auto; }
+.twp-tool.twp-active { background: var(--accent-color); opacity: 1; }
+.twp-sep { width: 1px; height: 14px; background: var(--border); margin: 0 2px; flex: 0 0 auto; }
+.twp-tabs {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+  align-items: flex-end;
+  padding: 0 8px;
+  background: var(--bg-shell);
+  border-bottom: 1px solid var(--border);
+}
+.twp-tab {
+  padding: 4px 10px;
+  border-radius: 6px 6px 0 0;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.twp-tab.twp-active { background: var(--bg-document); color: var(--text-primary); }
+.twp-content { display: flex; flex: 1; min-height: 0; }
+.twp-pane { flex: 1; padding: 10px; min-width: 0; overflow: hidden; }
+.twp-editor-pane { background: var(--bg-document); border-right: 1px solid var(--border); }
+.twp-preview-pane { background: var(--bg-document); }
+.twp-md-h1 { font-size: 14px; font-weight: 700; color: var(--md-h1, var(--text-primary)); margin-bottom: 6px; }
+.twp-line { height: 6px; border-radius: 3px; background: var(--text-muted); opacity: 0.35; margin: 5px 0; }
+.twp-w80 { width: 80%; } .twp-w70 { width: 70%; } .twp-w60 { width: 60%; }
+.twp-code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  background: var(--code-bg);
+  color: var(--code-text);
+  border-radius: 4px;
+  padding: 6px 8px;
+  margin: 6px 0;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.twp-kw { color: var(--code-keyword); }
+.twp-fn { color: var(--code-function); }
+.twp-op { color: var(--code-operator); }
+.twp-str { color: var(--code-string); }
+.twp-preview-text { color: var(--text-primary); font-size: 11px; line-height: 1.6; margin-bottom: 6px; }
+.twp-link { color: var(--md-link); text-decoration: underline; }
+.twp-quote {
+  border-left: 3px solid var(--md-blockquote);
+  padding: 2px 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.twp-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.twp-button {
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+.twp-button.twp-primary { background: var(--accent-color); border-color: var(--accent-color); color: var(--on-accent); }
+.twp-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-document);
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.twp-statusbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--bg-tertiary);
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+.twp-status-accent { color: var(--accent-color); }
+
+/* 五组 token 控制区 */
+.settings-panel .settings-main .theme-token-group {
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  padding: 10px 12px 12px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-panel);
+  min-width: 0;
+}
+.settings-panel .settings-main .theme-token-group legend {
+  padding: 0 6px;
+  font-size: var(--ui-font-size-md);
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+.settings-panel .settings-main .theme-token-group legend small {
+  font-weight: 400;
+  color: var(--text-muted);
+  margin-left: 8px;
+}
+.settings-panel .settings-main .theme-token-hex {
+  flex: 0 0 88px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-input);
+  color: var(--ui-text-primary);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: var(--ui-font-size-sm, 12px);
+}
+.settings-panel .settings-main .theme-token-hex:focus {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
+
 /* ── 通用动作按钮：设置页内未使用专用 class 的按钮（知识库、插件贡献等）── */
 .settings-panel .settings-main button:not([class]) {
   display: inline-flex;

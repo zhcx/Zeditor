@@ -25,8 +25,10 @@ import {
 import { LANGUAGE_OPTIONS, normalizeLanguage } from '../../i18n';
 import { formatShortcut } from '../../utils/platformShortcuts';
 import { resolveEditorDisplay } from '../../utils/editorDisplay';
-import { THEMES, applyThemeToDocument } from '../../themes/apply';
-import { THEME_TOKEN_SETTINGS, resolveThemeTokenValue, hasThemeOverrides } from '../../themes/themeSettings';
+import { THEMES, applyThemeToDocument, resolveThemePreference } from '../../themes/apply';
+import { resolveEffectiveVars } from '../../themes/index';
+import { THEME_TOKEN_GROUPS, resolveThemeTokenValue, hasThemeOverrides } from '../../themes/themeSettings';
+import { ThemeWorkbenchPreview, ThemeTokenRow } from './ThemeSettingsControls';
 import type { AgentBackendId, AgentBackendStatus } from '../../types/agent';
 import { parseAIProviderProfiles } from '../../utils/aiProviderProfiles';
 import { WebDavSettings } from '../WebDav/WebDavSettings';
@@ -450,21 +452,23 @@ export function SettingsPanel() {
   // 写入 theme_overrides。只暴露叶子 token（标题/链接/引用/代码块色），不触碰派生色。
   const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
   const updateThemeToken = (settingId: string, value: string) => {
-    const themeId = localSettings.appearance.theme;
+    // 覆盖按「生效主题 id」存储：系统模式解析为当前实际的明/暗，
+    // 明亮与深色的 overrides 互不干扰。
+    const themeId = resolveThemePreference(localSettings.appearance.theme);
     const currentOverrides = localSettings.appearance.theme_overrides ?? {};
     const nextOverrides = {
       ...currentOverrides,
       [themeId]: { ...(currentOverrides[themeId] ?? {}), [settingId]: value },
     };
     setLocalSettings({ ...localSettings, appearance: { ...localSettings.appearance, theme_overrides: nextOverrides } });
-    applyThemeToDocument(themeId, nextOverrides);
+    applyThemeToDocument(localSettings.appearance.theme, nextOverrides);
   };
   const resetThemeTokens = () => {
-    const themeId = localSettings.appearance.theme;
+    const themeId = resolveThemePreference(localSettings.appearance.theme);
     const currentOverrides = { ...(localSettings.appearance.theme_overrides ?? {}) };
     delete currentOverrides[themeId];
     setLocalSettings({ ...localSettings, appearance: { ...localSettings.appearance, theme_overrides: currentOverrides } });
-    applyThemeToDocument(themeId, currentOverrides);
+    applyThemeToDocument(localSettings.appearance.theme, currentOverrides);
   };
 
   const editorDisplay = resolveEditorDisplay(localSettings.editor);
@@ -493,6 +497,8 @@ export function SettingsPanel() {
   const handleCancel = () => {
     previewContentFontSize(settings.appearance.font_size, settings.appearance.font_family);
     previewTypography(settings.appearance);
+    // 主题配色覆盖也需完整回滚：把文档恢复到已保存的主题与覆盖，丢弃未保存的预览。
+    applyThemeToDocument(settings.appearance.theme, settings.appearance.theme_overrides);
     setSettingsOpen(false);
   };
   // 设置面板只在打开时挂载；统一处理焦点圈定、Esc 与关闭后焦点恢复。
@@ -683,24 +689,41 @@ export function SettingsPanel() {
                   ariaLabel="主题"
                   value={localSettings.appearance.theme}
                   options={THEME_OPTIONS}
-                  onChange={(theme) =>
+                  onChange={(theme) => {
                     setLocalSettings({
                       ...localSettings,
                       appearance: { ...localSettings.appearance, theme },
-                    })
-                  }
+                    });
+                    // 主题切换即时预览（不必等「保存」），与活动栏切换行为一致。
+                    applyThemeToDocument(theme, localSettings.appearance.theme_overrides);
+                  }}
                 />
               </div>
               {(() => {
-                const themeId = localSettings.appearance.theme;
+                const preference = localSettings.appearance.theme;
+                // 系统模式解析为当前实际生效的明/暗主题；overrides 按生效 id 独立存储。
+                const themeId = resolveThemePreference(preference);
                 const currentTheme = THEMES.find((t) => t.id === themeId);
                 const overrides = localSettings.appearance.theme_overrides;
-                const swatchBg = currentTheme?.vars['bg-document'] ?? currentTheme?.vars['bg-app'];
-                const swatchText = currentTheme?.vars['text-color'];
-                const swatchAccent = currentTheme?.vars['accent-color'];
+                // 有效变量（含未保存覆盖）驱动预览与 token 行，保证控件与文档渲染一致。
+                const effectiveVars = currentTheme
+                  ? resolveEffectiveVars(currentTheme, overrides?.[themeId])
+                  : undefined;
+                if (!currentTheme || !effectiveVars) return null;
+                const swatchBg = effectiveVars['bg-document'] ?? effectiveVars['bg-app'];
+                const swatchText = effectiveVars['text-color'];
+                const swatchAccent = effectiveVars['accent-color'];
                 return (
                   <>
-                    {currentTheme && swatchBg && swatchText && swatchAccent && (
+                    {preference === 'system' && (
+                      <div className="setting-item theme-effective-item">
+                        <label>跟随系统<small>当前生效主题</small></label>
+                        <div className="theme-effective-note">
+                          当前生效：{currentTheme.label}（{currentTheme.labelEn}）。下方编辑的是此主题的配色；切换到另一模式时将显示并编辑其独立的覆盖。
+                        </div>
+                      </div>
+                    )}
+                    {swatchBg && swatchText && swatchAccent && (
                       <div className="setting-item theme-preview-item">
                         <label>主题预览<small>编辑区背景 / 正文 / 强调色</small></label>
                         <div className="theme-preview-swatches" aria-label="当前主题配色预览">
@@ -710,38 +733,38 @@ export function SettingsPanel() {
                         </div>
                       </div>
                     )}
-                    {currentTheme && (
-                      <div className="setting-item theme-settings-item">
-                        <label>主题设置<small>自定义当前主题的标题、链接与代码块配色，改动即时预览</small></label>
-                        <button type="button" className="theme-settings-toggle" onClick={() => setThemeSettingsOpen((v) => !v)}>
-                          {themeSettingsOpen ? '收起配色设置' : '自定义配色…'}
-                        </button>
-                        {themeSettingsOpen && (
-                          <div className="theme-settings-panel">
-                            {THEME_TOKEN_SETTINGS.map((setting) => {
-                              const value = resolveThemeTokenValue(themeId, setting, overrides) ?? '#808080';
-                              return (
-                                <div className="theme-token-row" key={setting.id}>
-                                  <label htmlFor={`theme-token-${setting.id}`}>{setting.label}</label>
-                                  <input
-                                    id={`theme-token-${setting.id}`}
-                                    type="color"
-                                    value={value}
-                                    onChange={(event) => updateThemeToken(setting.id, event.target.value)}
-                                  />
-                                  <code className="theme-token-value">{value}</code>
-                                </div>
-                              );
-                            })}
-                            <div className="theme-settings-actions">
-                              <button type="button" className="theme-settings-reset" disabled={!hasThemeOverrides(themeId, overrides)} onClick={resetThemeTokens}>
-                                恢复默认
-                              </button>
-                            </div>
+                    <div className="setting-item theme-workbench-item">
+                      <label>工作台预览<small>工具栏、资源管理器、标签、编辑与预览区的实时配色示意</small></label>
+                      <ThemeWorkbenchPreview />
+                    </div>
+                    <div className="setting-item theme-settings-item">
+                      <label>主题设置<small>当前主题的五组配色控制，改动即时预览，保存后持久化</small></label>
+                      <button type="button" className="theme-settings-toggle" onClick={() => setThemeSettingsOpen((v) => !v)}>
+                        {themeSettingsOpen ? '收起配色设置' : '自定义配色…'}
+                      </button>
+                      {themeSettingsOpen && (
+                        <div className="theme-settings-panel">
+                          {THEME_TOKEN_GROUPS.map((group) => (
+                            <fieldset className="theme-token-group" key={group.id}>
+                              <legend>{group.label}<small>{group.description}</small></legend>
+                              {group.settings.map((setting) => (
+                                <ThemeTokenRow
+                                  key={setting.id}
+                                  setting={setting}
+                                  value={resolveThemeTokenValue(themeId, setting, overrides, effectiveVars) ?? '#808080'}
+                                  onChange={(value) => updateThemeToken(setting.id, value)}
+                                />
+                              ))}
+                            </fieldset>
+                          ))}
+                          <div className="theme-settings-actions">
+                            <button type="button" className="theme-settings-reset" disabled={!hasThemeOverrides(themeId, overrides)} onClick={resetThemeTokens}>
+                              恢复默认
+                            </button>
                           </div>
-                        )}
-                      </div>
-                    )}
+                        </div>
+                      )}
+                    </div>
                   </>
                 );
               })()}

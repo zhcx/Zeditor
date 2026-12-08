@@ -2,7 +2,7 @@
 // 颜色全部派生自主题的「有效 token」（vars，含用户覆盖后的派生重算结果），
 // 保证编辑器内外的视觉一致；语法色读取 code-* token 而非直接读 syntax，
 // 因此用户在设置里覆盖语法色时 Monaco 与 Markdown 预览同步变化。
-import { getThemeById, resolveEffectiveVars, themeModeOf, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID, type ThemeDefinition, type ThemeSyntax } from './index';
+import { getThemeById, resolveEffectiveVars, themeModeOf, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID, type ThemeDefinition, type ThemeSyntax } from './index.ts';
 
 export interface MonacoTokenThemeRule {
   token: string;

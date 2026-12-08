@@ -81,6 +81,22 @@
       }
     }
 
+    // 用户配色覆盖（theme_overrides）同样在首帧落盘：叠加在色板之上，使被覆盖
+    // token 与挂载后 apply.ts（resolveEffectiveVars）的结果一致；派生 token 的联动
+    // 重算由 React 挂载后完成。overrides 按主题 id 存储，明亮 / 深色各自独立。
+    {
+      const root = document.documentElement;
+      const themeOverrides = saved?.appearance?.theme_overrides?.[theme];
+      if (themeOverrides && typeof themeOverrides === 'object') {
+        for (const key of Object.keys(themeOverrides)) {
+          const value = themeOverrides[key];
+          if (typeof value === 'string' && value) {
+            root.style.setProperty(key.startsWith('--') ? key : `--${key}`, value);
+          }
+        }
+      }
+    }
+
     document.documentElement.style.setProperty('--font-sans', toFontStack(saved?.appearance?.ui_font_family));
     document.documentElement.style.setProperty('--font-content', toFontStack(saved?.appearance?.font_family));
     const clamp = (value, fallback, min, max) => typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;

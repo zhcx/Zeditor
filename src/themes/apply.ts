@@ -11,7 +11,7 @@ import {
   DEFAULT_LIGHT_THEME_ID,
   SYSTEM_THEME,
   type ThemeDefinition,
-} from './index';
+} from './index.ts';
 import { resolveUnknownTheme } from './loader.ts';
 
 export { THEMES, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID, SYSTEM_THEME };
