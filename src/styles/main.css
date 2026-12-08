@@ -5435,13 +5435,31 @@ textarea {
   box-shadow: var(--shadow-card);
 }
 
-/* 深色主题下画布（--bg-app）与文档卡片（--bg-document）同为 #111827，
-   卡片自身的投影会在编辑区左右两侧压出一圈渐暗色带，与周围背景割裂。
-   这里显式清除编辑器卡片 / 内容及预览卡片的投影，让暗色文档区整片纯色一致。 */
-[data-theme="dark"] .editor-document-card,
-[data-theme="dark"] .monaco-document-card,
-[data-theme="dark"] .editor-content,
-[data-theme="dark"] .preview-card {
+/* 深色主题下画布（--bg-app）、面板（--bg-panel）、文档卡片（--bg-document）
+   都是极接近的暗灰，任何一层卡片的投影（--shadow-card/--shadow-soft，
+   如 0 12px 36px rgba(0,0,0,.24)）都会在相邻表面压出一圈 30px 左右的渐暗带，
+   表现为编辑区/侧栏边缘的「颜色不一致」。这里一次性压平工作区各层表面的投影，
+   从源头去掉色带；明亮主题不受影响。 */
+:is([data-theme="dark"], [data-theme$="-dark"]) :is(
+  .workspace-shell,
+  .main-content,
+  .sidebar-surface,
+  .editor-container,
+  .monaco-editor-container,
+  .document-pane,
+  .editor-workspace-pane,
+  .editor-document-card,
+  .monaco-document-card,
+  .editor-content,
+  .preview-card,
+  .preview-with-panel,
+  .preview-pane,
+  .preview-container,
+  .preview-document,
+  .wysiwyg-document,
+  .proofread-side-panel,
+  .chatbot-side-panel
+) {
   box-shadow: none !important;
 }
 
