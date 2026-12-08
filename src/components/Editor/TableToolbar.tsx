@@ -2,16 +2,21 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ColumnAlignment, TableAction } from '../../utils/markdownTable';
 import { AppIcon } from '../Icons/AppIcon';
 import type { IconName } from '../Icons/iconGeometry';
+import { ToolbarMenu, type ToolbarMenuItem } from '../Toolbar/ToolbarMenu';
 
+/**
+ * 表格操作图标：插入 / 删除 / 移动 / 排序 / 填充五类使用一眼可辨的独立组合图形
+ * （行/列条 + 加号·叉号·方向箭头·阶梯·填充柄），不再复用普通箭头以免语义冲突。
+ */
 const actionIcons: Record<TableAction, IconName> = {
-  'row-above': 'arrowUp', 'row-below': 'arrowDown', 'row-delete': 'trash',
-  'column-left': 'arrowLeft', 'column-right': 'arrowRight', 'column-delete': 'trash',
-  'align-left': 'alignLeft', 'align-center': 'alignCenter', 'align-right': 'alignRight', 'align-none': 'table',
+  'row-above': 'rowInsertAbove', 'row-below': 'rowInsertBelow', 'row-delete': 'rowDelete',
+  'column-left': 'columnInsertLeft', 'column-right': 'columnInsertRight', 'column-delete': 'columnDelete',
+  'align-left': 'alignLeft', 'align-center': 'alignCenter', 'align-right': 'alignRight', 'align-none': 'alignNone',
   format: 'sliders', 'table-delete': 'trash',
-  'sort-asc': 'chevronUp', 'sort-desc': 'chevronDown',
-  'row-move-up': 'arrowUp', 'row-move-down': 'arrowDown',
-  'column-move-left': 'arrowLeft', 'column-move-right': 'arrowRight',
-  'fill-down': 'arrowDown', 'fill-right': 'arrowRight',
+  'sort-asc': 'sortAscending', 'sort-desc': 'sortDescending',
+  'row-move-up': 'rowMoveUp', 'row-move-down': 'rowMoveDown',
+  'column-move-left': 'columnMoveLeft', 'column-move-right': 'columnMoveRight',
+  'fill-down': 'fillDown', 'fill-right': 'fillRight',
 };
 
 interface TableToolbarProps {
@@ -56,54 +61,92 @@ function placeToolbar(anchor: { left: number; top: number; bottom: number }, siz
 
 interface ToolbarEntry {
   action: TableAction;
+  /** 「更多」菜单中显示的中文名称（图标按钮本体不显示文字，仅用于无障碍与菜单）。 */
   label: string;
+  /** Tooltip / aria-label。 */
   title: string;
+  /** 破坏性操作：以危险色区分。 */
+  danger?: boolean;
 }
 
+interface AlignEntry {
+  action: TableAction;
+  label: string;
+  title: string;
+  alignment: ColumnAlignment;
+}
+
+/** 行操作：上插 / 下插 / 删行。 */
 const ROW_ACTIONS: ToolbarEntry[] = [
-  { action: 'row-above', label: '↑行', title: '在上方插入一行' },
-  { action: 'row-below', label: '↓行', title: '在下方插入一行' },
-  { action: 'row-delete', label: '删行', title: '删除当前行' },
+  { action: 'row-above', label: '上方插入行', title: '在上方插入一行' },
+  { action: 'row-below', label: '下方插入行', title: '在下方插入一行' },
+  { action: 'row-delete', label: '删除行', title: '删除当前行', danger: true },
 ];
 
+/** 列操作：左插 / 右插 / 删列。 */
 const COLUMN_ACTIONS: ToolbarEntry[] = [
-  { action: 'column-left', label: '←列', title: '在左侧插入一列' },
-  { action: 'column-right', label: '→列', title: '在右侧插入一列' },
-  { action: 'column-delete', label: '删列', title: '删除当前列' },
+  { action: 'column-left', label: '左侧插入列', title: '在左侧插入一列' },
+  { action: 'column-right', label: '右侧插入列', title: '在右侧插入一列' },
+  { action: 'column-delete', label: '删除列', title: '删除当前列', danger: true },
 ];
 
-const ALIGN_ACTIONS: { action: TableAction; label: string; title: string; alignment: ColumnAlignment }[] = [
-  { action: 'align-left', label: '左', title: '当前列左对齐', alignment: 'left' },
-  { action: 'align-center', label: '中', title: '当前列居中', alignment: 'center' },
-  { action: 'align-right', label: '右', title: '当前列右对齐', alignment: 'right' },
+/** 常用结构插入（中等宽度下保留的行/列插入，删除转入「更多」）。 */
+const INSERT_ACTIONS: ToolbarEntry[] = [ROW_ACTIONS[0], ROW_ACTIONS[1], COLUMN_ACTIONS[0], COLUMN_ACTIONS[1]];
+
+/** 对齐：左 / 中 / 右 / 取消自定义（带持久激活态，任何宽度下都可见）。 */
+const ALIGN_ACTIONS: AlignEntry[] = [
+  { action: 'align-left', label: '左对齐', title: '当前列左对齐', alignment: 'left' },
+  { action: 'align-center', label: '居中对齐', title: '当前列居中', alignment: 'center' },
+  { action: 'align-right', label: '右对齐', title: '当前列右对齐', alignment: 'right' },
+  { action: 'align-none', label: '默认对齐', title: '取消自定义对齐', alignment: 'none' },
 ];
 
-/** 按当前列排序正文行（表头不动，数值感知）。 */
-const SORT_ACTIONS: ToolbarEntry[] = [
-  { action: 'sort-asc', label: '升序', title: '按当前列升序排序' },
-  { action: 'sort-desc', label: '降序', title: '按当前列降序排序' },
-];
-
-/** 移动当前行/列（表头不参与交换）。 */
-const MOVE_ACTIONS: ToolbarEntry[] = [
+/** 高级 / 低频操作：排序、移动、填充、整理、删表（始终收入「更多」菜单，删表置底）。 */
+const ADVANCED_ACTIONS: ToolbarEntry[] = [
+  { action: 'sort-asc', label: '升序排序', title: '按当前列升序排序' },
+  { action: 'sort-desc', label: '降序排序', title: '按当前列降序排序' },
   { action: 'row-move-up', label: '上移行', title: '将当前行上移' },
   { action: 'row-move-down', label: '下移行', title: '将当前行下移' },
   { action: 'column-move-left', label: '左移列', title: '将当前列左移' },
   { action: 'column-move-right', label: '右移列', title: '将当前列右移' },
+  { action: 'fill-down', label: '向下填充', title: '沿当前列向下自动填充' },
+  { action: 'fill-right', label: '向右填充', title: '沿当前行向右自动填充' },
+  { action: 'format', label: '整理表格', title: '整理表格格式：按列宽补齐空格' },
+  { action: 'table-delete', label: '删除整张表格', title: '删除整张表格', danger: true },
 ];
 
-/** 填充柄：沿当前列向下 / 沿当前行向右自动填充（数字递增、文本重复）。 */
-const FILL_ACTIONS: ToolbarEntry[] = [
-  { action: 'fill-down', label: '下填充', title: '沿当前列向下自动填充' },
-  { action: 'fill-right', label: '右填充', title: '沿当前行向右自动填充' },
-];
+type LayoutMode = 'wide' | 'medium' | 'narrow';
 
 /**
- * 光标进入表格后出现的浮动工具栏：增删行列、切换对齐、整理格式。
+ * 以视口宽度选择布局档位（初始断点 900 / 600，按视觉验收实测调整）：
+ * 宽=行+列+对齐+更多；中=常用插入+对齐+更多；窄=对齐+更多。
+ * 低频动作优先收进「更多」菜单，而不是让工具栏无限换行。
+ */
+function computeMode(viewportWidth: number): LayoutMode {
+  if (viewportWidth >= 900) return 'wide';
+  if (viewportWidth >= 600) return 'medium';
+  return 'narrow';
+}
+
+function useLayoutMode(): LayoutMode {
+  const [mode, setMode] = useState<LayoutMode>(() => computeMode(window.innerWidth));
+  useEffect(() => {
+    const update = () => setMode(computeMode(window.innerWidth));
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  return mode;
+}
+
+/**
+ * 光标进入表格后出现的浮动工具栏：增删行列、切换对齐、排序、移动、填充、整理。
+ * 图标优先 + 响应式收纳：窄空间先把低频动作收进「更多」菜单。
  * 使用 onMouseDown 阻止默认行为，避免点击按钮时编辑器丢失焦点。
  */
 export function TableToolbar({ anchorLeft, anchorTop, anchorBottom, alignment, columns, onAction, onClose }: TableToolbarProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const mode = useLayoutMode();
   // 首帧用估计尺寸定位，随后在绘制前按实测尺寸修正（内容换行会改变高度）。
   const [position, setPosition] = useState<ToolbarPlacement>(() => placeToolbar({ left: anchorLeft, top: anchorTop, bottom: anchorBottom }, { width: 620, height: 40 }));
   useLayoutEffect(() => {
@@ -133,14 +176,47 @@ export function TableToolbar({ anchorLeft, anchorTop, anchorBottom, alignment, c
     <button
       key={entry.action}
       type="button"
-      className="table-toolbar-button"
+      className={`table-toolbar-button${entry.danger ? ' is-danger' : ''}`}
       title={entry.title}
       aria-label={entry.title}
       onClick={() => onAction(entry.action)}
     >
-      <AppIcon name={actionIcons[entry.action]} size={16} />{entry.label.replace(/[↑↓←→]/g, '')}
+      <AppIcon name={actionIcons[entry.action]} size={16} />
     </button>
   );
+
+  const renderAlign = (entry: AlignEntry) => {
+    const active = alignment === entry.alignment;
+    return (
+      <button
+        key={entry.action}
+        type="button"
+        className={`table-toolbar-button align-${entry.alignment}`}
+        data-active={active}
+        aria-pressed={active}
+        title={entry.title}
+        aria-label={entry.title}
+        onClick={() => onAction(entry.action)}
+      >
+        <AppIcon name={actionIcons[entry.action]} size={16} />
+      </button>
+    );
+  };
+
+  const toMenuItem = (entry: ToolbarEntry): ToolbarMenuItem => ({
+    label: entry.label,
+    icon: actionIcons[entry.action],
+    action: () => onAction(entry.action),
+    danger: entry.danger,
+  });
+
+  // 「更多」菜单内容随档位变化：窄档把行/列结构与删除也收进来，删表始终置底。
+  const moreEntries: ToolbarEntry[] = mode === 'wide'
+    ? ADVANCED_ACTIONS
+    : mode === 'medium'
+      ? [ROW_ACTIONS[2], COLUMN_ACTIONS[2], ...ADVANCED_ACTIONS]
+      : [...ROW_ACTIONS, ...COLUMN_ACTIONS, ...ADVANCED_ACTIONS];
+  const moreItems: ToolbarMenuItem[] = moreEntries.map(toMenuItem);
 
   return (
     <div
@@ -148,52 +224,28 @@ export function TableToolbar({ anchorLeft, anchorTop, anchorBottom, alignment, c
       className="table-toolbar"
       role="toolbar"
       aria-label="表格操作"
+      data-mode={mode}
       data-placement={position.placement}
       style={{ left: position.left, top: position.top }}
       onMouseDown={(event) => event.preventDefault()}
     >
       <span className="table-toolbar-size">{columns} 列</span>
-      <div className="table-toolbar-group">{ROW_ACTIONS.map(renderEntry)}</div>
-      <div className="table-toolbar-group">{COLUMN_ACTIONS.map(renderEntry)}</div>
+      {mode === 'wide' && (
+        <>
+          <div className="table-toolbar-group">{ROW_ACTIONS.map(renderEntry)}</div>
+          <div className="table-toolbar-group">{COLUMN_ACTIONS.map(renderEntry)}</div>
+        </>
+      )}
+      {mode === 'medium' && (
+        <div className="table-toolbar-group">{INSERT_ACTIONS.map(renderEntry)}</div>
+      )}
       <div className="table-toolbar-group">
-        {ALIGN_ACTIONS.map((entry) => (
-          <button
-            key={entry.action}
-            type="button"
-            className={`table-toolbar-button align-${entry.alignment}`}
-            data-active={alignment === entry.alignment}
-            title={entry.title}
-            aria-label={entry.title}
-            onClick={() => onAction(entry.action)}
-          >
-            <AppIcon name={actionIcons[entry.action]} size={16} />{entry.label}
-          </button>
-        ))}
+        {ALIGN_ACTIONS.map(renderAlign)}
       </div>
-      <div className="table-toolbar-group">{SORT_ACTIONS.map(renderEntry)}</div>
-      <div className="table-toolbar-group">{MOVE_ACTIONS.map(renderEntry)}</div>
-      <div className="table-toolbar-group">{FILL_ACTIONS.map(renderEntry)}</div>
-      <div className="table-toolbar-group">
-        <button
-          type="button"
-          className="table-toolbar-button"
-          title="整理表格格式：按列宽补齐空格"
-          aria-label="整理表格格式"
-          onClick={() => onAction('format')}
-        >
-          <AppIcon name="sliders" size={16} />整理
-        </button>
-        <button
-          type="button"
-          className="table-toolbar-button is-danger"
-          title="删除整张表格"
-          aria-label="删除整张表格"
-          onClick={() => onAction('table-delete')}
-        >
-          <AppIcon name="trash" size={16} />删表
-        </button>
-      </div>
-      <span className="table-toolbar-hint">Tab 切换单元格 · Enter 新增一行</span>
+      <ToolbarMenu icon="more" title="更多表格操作" items={moreItems} />
+      {mode === 'wide' && (
+        <span className="table-toolbar-hint">Tab 切换单元格 · Enter 新增一行</span>
+      )}
     </div>
   );
 }

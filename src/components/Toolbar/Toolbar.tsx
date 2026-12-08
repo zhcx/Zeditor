@@ -29,7 +29,7 @@ import { fitToolbarButtons } from '../../utils/workbenchNavigation';
 import { useLibraryStore } from '../../stores/libraryStore';
 import { copyActiveAsRichText } from '../../services/libraryActions';
 
-type ToolbarIconName = 'link' | 'image' | 'video' | 'table' | 'folder' | 'chat' | 'proofread' | 'sparkle' | 'palette' | 'rewrite' | 'translate' | 'summary' | 'outline';
+type ToolbarIconName = 'bold' | 'italic' | 'strike' | 'undo' | 'redo' | 'heading' | 'list' | 'plus' | 'fileText' | 'filePlus' | 'copyAs' | 'link' | 'image' | 'video' | 'table' | 'folder' | 'chat' | 'proofread' | 'sparkle' | 'palette' | 'rewrite' | 'translate' | 'summary' | 'outline';
 
 interface ToolbarButton {
   label?: string;
@@ -52,10 +52,10 @@ interface ToolbarGroup {
   buttons: ToolbarButton[];
 }
 
-const ToolbarGlyphNames = {"link":"link","image":"image","video":"video","table":"table","folder":"folder","chat":"assistant","proofread":"fileCheck","sparkle":"sparkles","palette":"palette","rewrite":"penLine","translate":"languages","summary":"summary","outline":"outline"} as const satisfies Record<string, IconName>;
+const ToolbarGlyphNames = {"bold":"bold","italic":"italic","strike":"strike","undo":"undo","redo":"redo","heading":"heading","list":"list","plus":"plus","fileText":"fileText","filePlus":"filePlus","copyAs":"copyAs","link":"link","image":"image","video":"video","table":"table","folder":"folder","chat":"assistant","proofread":"fileCheck","sparkle":"sparkles","palette":"palette","rewrite":"penLine","translate":"languages","summary":"summary","outline":"outline"} as const satisfies Record<string, IconName>;
 
-function ToolbarGlyph({ name }: { name: ToolbarIconName }) {
-  return <AppIcon name={ToolbarGlyphNames[name]} />;
+function ToolbarGlyph({ name, size = 16 }: { name: ToolbarIconName; size?: number }) {
+  return <AppIcon name={ToolbarGlyphNames[name]} size={size} />;
 }
 
 export function ImageOptionsModal({ onClose, onInsert, onInsertLocal }: { onClose: () => void; onInsert: (url: string, alt?: string) => void; onInsertLocal?: (path: string, alt?: string) => Promise<void> }) {
@@ -459,10 +459,10 @@ export function Toolbar({ variant = 'pinned' }: ToolbarProps) {
     {
       title: '格式',
       buttons: [
-        // 统一使用文字标签：图标、字母、符号混排会让工具栏显得杂乱。
-        { label: '加粗', title: `加粗 (${formatShortcut('Ctrl+B')})`, action: () => wrapSelection('**', '**') },
-        { label: '斜体', title: `斜体 (${formatShortcut('Ctrl+I')})`, action: () => wrapSelection('*', '*') },
-        { label: '删除线', title: '删除线', action: () => wrapSelection('~~', '~~') },
+        // 图标优先：高频直接动作用纯图标，触发器用图标 + 箭头，低频菜单项保留中文标签。
+        { label: '加粗', icon: 'bold', title: `加粗 (${formatShortcut('Ctrl+B')})`, action: () => wrapSelection('**', '**') },
+        { label: '斜体', icon: 'italic', title: `斜体 (${formatShortcut('Ctrl+I')})`, action: () => wrapSelection('*', '*') },
+        { label: '删除线', icon: 'strike', title: '删除线', action: () => wrapSelection('~~', '~~') },
         {
           label: '样式',
           title: '更多行内样式',
@@ -475,6 +475,7 @@ export function Toolbar({ variant = 'pinned' }: ToolbarProps) {
         },
         {
           label: '标题',
+          icon: 'heading',
           title: '设置标题（H1 - H6）',
           menu: [
             { label: '一级标题', action: () => applyHeading(1) },
@@ -487,6 +488,7 @@ export function Toolbar({ variant = 'pinned' }: ToolbarProps) {
         },
         {
           label: '列表',
+          icon: 'list',
           title: '列表与缩进',
           menu: [
             { label: '无序列表', action: () => insertBlock('- ') },
@@ -500,8 +502,8 @@ export function Toolbar({ variant = 'pinned' }: ToolbarProps) {
     {
       title: '编辑',
       buttons: [
-        { label: '撤销', title: `撤销 (${formatShortcut('Ctrl+Z')})`, action: () => runEditorCommand('undo') },
-        { label: '重做', title: `重做 (${formatShortcut('Ctrl+Y')})`, action: () => runEditorCommand('redo') },
+        { label: '撤销', icon: 'undo', title: `撤销 (${formatShortcut('Ctrl+Z')})`, action: () => runEditorCommand('undo') },
+        { label: '重做', icon: 'redo', title: `重做 (${formatShortcut('Ctrl+Y')})`, action: () => runEditorCommand('redo') },
         {
           label: '整理',
           title: '缩进与文本整理',
@@ -518,9 +520,10 @@ export function Toolbar({ variant = 'pinned' }: ToolbarProps) {
       title: '插入',
       buttons: [
         // 表格只有一个入口：点击打开尺寸选择器，拖动选行列或直接用默认 3 × 3。
-        { label: '表格', picker: true, title: `插入表格（拖动选择行列，${formatShortcut('Ctrl+Shift+T')} 为 3 × 3）` },
+        { label: '表格', icon: 'table', picker: true, title: `插入表格（拖动选择行列，${formatShortcut('Ctrl+Shift+T')} 为 3 × 3）` },
         {
           label: '插入',
+          icon: 'plus',
           title: '插入内容块',
           menu: [
             { label: '链接', action: () => wrapSelection('[', '](url)') },
@@ -561,9 +564,9 @@ export function Toolbar({ variant = 'pinned' }: ToolbarProps) {
     {
       title: '资料',
       buttons: [
-        { label: '片段', title: '插入片段', action: () => useLibraryStore.getState().setDialog('snippets') },
-        { label: '模板', title: '用模板新建文档', action: () => useLibraryStore.getState().setDialog('templates') },
-        { label: '复制富文本', title: '复制为富文本（可粘贴到 Word / 笔记应用）', action: () => { void copyActiveAsRichText(); } },
+        { label: '片段', icon: 'fileText', title: '插入片段', action: () => useLibraryStore.getState().setDialog('snippets') },
+        { label: '模板', icon: 'filePlus', title: '用模板新建文档', action: () => useLibraryStore.getState().setDialog('templates') },
+        { label: '复制富文本', icon: 'copyAs', title: '复制为富文本（可粘贴到 Word / 笔记应用）', action: () => { void copyActiveAsRichText(); } },
       ],
     },
   ];
@@ -670,7 +673,7 @@ export function Toolbar({ variant = 'pinned' }: ToolbarProps) {
 
   const renderButton = (btn: ToolbarButton) => (
     btn.menu ? (
-      <ToolbarMenu key={btn.title} label={btn.label ?? btn.title} title={btn.title} items={btn.menu} />
+      <ToolbarMenu key={btn.title} label={btn.label ?? btn.title} title={btn.title} icon={btn.icon ? ToolbarGlyphNames[btn.icon] : undefined} items={btn.menu} />
     ) : (
       <button
         key={btn.title}

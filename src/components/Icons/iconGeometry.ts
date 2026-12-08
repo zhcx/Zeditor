@@ -142,6 +142,22 @@ export const ICON_GEOMETRY = {
   archive: [r(4, 3, 16, 18, 1), p('M12 3v3h2v3h-2v3h2v3h-2M10 16h4v3h-4z')],
   git: [p('m12 2 10 10-10 10L2 12zM8 6v9M8 8l7 7'), c(8, 6, 1.5), c(8, 16, 1.5), c(16, 16, 1.5)],
   boxes: [r(3, 6, 5, 5, .5), r(9, 6, 5, 5, .5), r(9, 12, 5, 5, .5), r(15, 12, 5, 5, .5)],
+  // 表格操作图标（任务书 m06322）：插入=行或列条加加号，删除=行或列条加叉，移动=方向箭头，排序=阶梯线加箭头，填充=箭头加实心填充柄。五类语义一眼可辨，禁止复用普通箭头造成冲突。
+  rowInsertAbove: [p('M12 3v6M9 6h6'), r(5, 15, 14, 5, 1.5)],
+  rowInsertBelow: [p('M12 15v6M9 18h6'), r(5, 4, 14, 5, 1.5)],
+  rowDelete: [p('M9 4l6 6M15 4l-6 6'), r(5, 15, 14, 5, 1.5)],
+  columnInsertLeft: [p('M7 9v6M4 12h6'), r(14, 5, 5, 14, 1.5)],
+  columnInsertRight: [p('M17 9v6M14 12h6'), r(5, 5, 5, 14, 1.5)],
+  columnDelete: [p('M4 9l6 6M10 9l-6 6'), r(14, 5, 5, 14, 1.5)],
+  rowMoveUp: [p('M12 20V6m-5 5 5-5 5 5')],
+  rowMoveDown: [p('M12 4v14m-5-5 5 5 5-5')],
+  columnMoveLeft: [p('M20 12H6m5-5-5 5 5 5')],
+  columnMoveRight: [p('M4 12h14m-5-5 5 5-5 5')],
+  sortAscending: [p('M4 7h5M4 12h9M4 17h13M19 17V7m-3 3 3-3 3 3')],
+  sortDescending: [p('M4 7h13M4 12h9M4 17h5M19 7v10m-3-3 3 3 3-3')],
+  fillDown: [p('M12 4v9m-3.5-3.5L12 13l3.5-3.5'), dot(12, 18, 2.6)],
+  fillRight: [p('M4 12h9m-3.5-3.5L13 12l-3.5 3.5'), dot(18, 12, 2.6)],
+  alignNone: [p('M4 6h16M4 12h16M4 18h16')],
 } satisfies Record<string, IconShape[]>;
 
 export type IconName = keyof typeof ICON_GEOMETRY;

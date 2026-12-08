@@ -996,6 +996,12 @@ html.panel-resizing .preview-pane {
   transform: translateY(1px);
 }
 
+.toolbar-btn:disabled,
+.table-toolbar-button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
 .mode-btn {
   min-width: 88px;
   border-color: var(--ui-accent-solid-hover);
@@ -11243,7 +11249,7 @@ html[data-theme] .preview-container,
 
 .table-toolbar-button {
   min-width: 30px;
-  height: 24px;
+  height: 30px;
   padding: 0 6px;
   border: 0;
   border-radius: 5px;
@@ -11255,8 +11261,8 @@ html[data-theme] .preview-container,
 }
 
 .table-toolbar-button:hover { background: var(--surface-muted); }
-.table-toolbar-button[data-active="true"] { background: var(--accent-color); color: #fff; }
-.table-toolbar-button.is-danger:hover { background: #c0392b; color: #fff; }
+.table-toolbar-button[data-active="true"] { background: var(--accent-soft); color: var(--accent-color); }
+.table-toolbar-button.is-danger:hover { background: var(--danger-color); color: var(--on-danger); }
 .table-toolbar-size,
 .table-toolbar-hint { color: var(--text-muted); font-size: 10px; white-space: nowrap; }
 
@@ -11345,6 +11351,10 @@ html[data-theme] .preview-container,
 .toolbar-menu-item:hover,
 .toolbar-menu-item[data-active="true"] { background: var(--bg-hover); }
 .toolbar-menu-item kbd { color: var(--text-muted); font: 10px/1 var(--font-sans); }
+.toolbar-menu-item-label { display: inline-flex; align-items: center; gap: 8px; }
+.toolbar-menu-item-icon { flex: 0 0 auto; color: var(--text-secondary); }
+.toolbar-menu-item[data-danger="true"],
+.toolbar-menu-item[data-danger="true"] .toolbar-menu-item-icon { color: var(--danger); }
 .toolbar-overflow-menu-row { margin: 2px 0; }
 .toolbar-overflow-menu-row .toolbar-btn { width: 100%; min-width: 0; justify-content: flex-start; }
 

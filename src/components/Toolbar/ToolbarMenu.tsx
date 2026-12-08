@@ -1,18 +1,26 @@
 import { AppIcon } from '../Icons/AppIcon';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { IconName } from '../Icons/iconGeometry';
 
 export interface ToolbarMenuItem {
   label: string;
   action: () => void | Promise<void>;
   /** 显示在右侧的快捷键提示。 */
   shortcut?: string;
+  /** 可选左侧图标（图标优先设计）；省略时仅文字，向后兼容。 */
+  icon?: IconName;
+  /** 危险操作（如删除整表）：以危险色区分，置于菜单底部。 */
+  danger?: boolean;
 }
 
 interface ToolbarMenuProps {
-  label: string;
+  /** 触发器文字标签；给出 icon 时可省略（图标触发器不显示文字）。 */
+  label?: string;
   title: string;
   items: ToolbarMenuItem[];
+  /** 可选触发器图标：给出时触发按钮显示图标+caret（不显示文字标签），向后兼容。 */
+  icon?: IconName;
 }
 
 /**
@@ -20,7 +28,7 @@ interface ToolbarMenuProps {
  * 弹层挂在 body 上（工具栏本身会裁剪溢出内容），位置按触发按钮实时测量，
  * 越界时夹取到视口内，下方空间不足时翻到按钮上方。
  */
-export function ToolbarMenu({ label, title, items }: ToolbarMenuProps) {
+export function ToolbarMenu({ label, title, items, icon }: ToolbarMenuProps) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -112,7 +120,7 @@ export function ToolbarMenu({ label, title, items }: ToolbarMenuProps) {
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => (open ? close() : setOpen(true))}
       >
-        {label}
+        {icon ? <AppIcon name={icon} size={16} /> : label}
         <span className="toolbar-menu-caret" aria-hidden="true"><AppIcon name="chevronDown" size={14} /></span>
       </button>
       {open && createPortal(
@@ -136,13 +144,17 @@ export function ToolbarMenu({ label, title, items }: ToolbarMenuProps) {
               role="menuitem"
               className="toolbar-menu-item"
               data-active={index === activeIndex}
+              data-danger={item.danger || undefined}
               onMouseEnter={() => setActiveIndex(index)}
               onClick={() => {
                 close();
                 void item.action();
               }}
             >
-              <span className="toolbar-menu-item-label">{item.label}</span>
+              <span className="toolbar-menu-item-label">
+                {item.icon && <AppIcon name={item.icon} size={16} className="toolbar-menu-item-icon" />}
+                {item.label}
+              </span>
               {item.shortcut && <kbd>{item.shortcut}</kbd>}
             </button>
           ))}
