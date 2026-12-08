@@ -1,6 +1,8 @@
 // 由主题定义构建 Monaco 编辑器主题（编辑器画布 + 语法高亮 + 差异对比 + 内建组件）。
-// 颜色全部派生自主题的 vars/syntax token，保证各主题在编辑器内外的视觉一致。
-import { getThemeById, themeModeOf, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID, type ThemeDefinition } from './index';
+// 颜色全部派生自主题的「有效 token」（vars，含用户覆盖后的派生重算结果），
+// 保证编辑器内外的视觉一致；语法色读取 code-* token 而非直接读 syntax，
+// 因此用户在设置里覆盖语法色时 Monaco 与 Markdown 预览同步变化。
+import { getThemeById, resolveEffectiveVars, themeModeOf, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID, type ThemeDefinition, type ThemeSyntax } from './index';
 
 export interface MonacoTokenThemeRule {
   token: string;
@@ -86,9 +88,23 @@ function alpha(color: string, a: number): string {
   return toMonacoColor(`rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${a})`, '#00000000');
 }
 
-export function buildMonacoTheme(theme: ThemeDefinition): MonacoThemeData {
-  const v = theme.vars;
-  const s = theme.syntax;
+export function buildMonacoTheme(theme: ThemeDefinition, effectiveVars?: Record<string, string>): MonacoThemeData {
+  const v = effectiveVars ?? theme.vars;
+  // 语法色优先读有效 token（code-*，含用户覆盖），缺失时回退主题 syntax 定义。
+  const syn = (token: keyof ThemeSyntax, varKey: string): string => v[varKey] ?? theme.syntax[token];
+  const s: ThemeSyntax = {
+    keyword: syn('keyword', 'code-keyword'),
+    string: syn('string', 'code-string'),
+    comment: syn('comment', 'code-comment'),
+    number: syn('number', 'code-number'),
+    operator: syn('operator', 'code-operator'),
+    function: syn('function', 'code-function'),
+    variable: syn('variable', 'code-variable'),
+    type: syn('type', 'code-type'),
+    tag: syn('tag', 'code-tag'),
+    attribute: syn('attribute', 'code-attribute'),
+    regexp: syn('regexp', 'code-regexp'),
+  };
   const dark = theme.mode === 'dark';
   const accent = v['accent-color'];
   const accentSoft = v['accent-soft'];
@@ -235,15 +251,34 @@ export function buildMonacoTheme(theme: ThemeDefinition): MonacoThemeData {
   };
 }
 
+// 缓存键 = 主题 id + 该主题 overrides 的稳定哈希。用户覆盖配色变化后
+// 缓存键随之改变，重新 defineTheme（Monaco 同名定义会被替换），
+// 修复「overrides 变化后编辑器语法色不跟随」的缺口（审计 P7）。
 const definedThemes = new Set<string>();
 
-/** 首次使用时 defineTheme，返回可传给 setTheme 的主题名。 */
-export function ensureMonacoTheme(monaco: MonacoLike, id: string): string {
+function overridesCacheSuffix(overrides?: Record<string, string>): string {
+  if (!overrides) return '';
+  const keys = Object.keys(overrides).sort();
+  if (keys.length === 0) return '';
+  return `:${keys.map((key) => `${key}=${overrides[key]}`).join('|')}`;
+}
+
+/**
+ * 首次使用（或 overrides 变化）时 defineTheme，返回可传给 setTheme 的主题名。
+ * overrides 为该主题的用户覆盖（settings.appearance.theme_overrides[themeId]），
+ * 传入后编辑器主题按「有效 token」构建，与 CSS 注入管道同源。
+ */
+export function ensureMonacoTheme(
+  monaco: MonacoLike,
+  id: string,
+  overrides?: Record<string, Record<string, string>>,
+): string {
   const themeId = getThemeById(id) ? id : themeModeOf(id) === 'dark' ? DEFAULT_DARK_THEME_ID : DEFAULT_LIGHT_THEME_ID;
-  if (!definedThemes.has(themeId)) {
+  const cacheKey = `${themeId}${overridesCacheSuffix(overrides?.[themeId])}`;
+  if (!definedThemes.has(cacheKey)) {
     const theme = getThemeById(themeId);
-    if (theme) monaco.editor.defineTheme(themeId, buildMonacoTheme(theme));
-    definedThemes.add(themeId);
+    if (theme) monaco.editor.defineTheme(themeId, buildMonacoTheme(theme, resolveEffectiveVars(theme, overrides?.[themeId])));
+    definedThemes.add(cacheKey);
   }
   return themeId;
 }

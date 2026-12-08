@@ -10,7 +10,7 @@ test('buildThemeExportCss 将明亮主题 token 映射到导出 CSS', () => {
   const css = buildThemeExportCss('light');
   assert.ok(css, '应返回 CSS 字符串');
   assert.ok(css.includes('.export-document'), '应作用于 .export-document');
-  assert.ok(css.includes('#2383e2'), 'light 强调色 #2383e2 应出现');
+  assert.ok(css.includes('#2563EB'), 'light 强调色 #2563EB 应出现');
   assert.ok(css.includes('pre{background:'), '应包含代码块背景');
   assert.ok(css.includes('blockquote{border-left:3px solid'), '应包含引用强调色');
   assert.ok(css.includes('th{background:'), '应包含表头背景');
@@ -19,7 +19,7 @@ test('buildThemeExportCss 将明亮主题 token 映射到导出 CSS', () => {
 test('buildThemeExportCss 将深色主题 token 映射到导出 CSS', () => {
   const css = buildThemeExportCss('dark');
   assert.ok(css);
-  assert.ok(css.includes('#2383e2'), 'dark 强调色应出现');
+  assert.ok(css.includes('#60A5FA'), 'dark 强调色应出现');
 });
 
 test('buildThemeExportCss 输出不含外部资源或脚本', () => {

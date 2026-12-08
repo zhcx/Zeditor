@@ -1,12 +1,12 @@
-// 主题运行时：偏好解析 → CSS 变量注入 → Monaco 主题定义/切换。
-// 约定：<html data-theme="<主题 id>">（全部 id 以 -light/-dark 结尾，
-//       既有 [data-theme$="-dark"] 后缀选择器与旗舰主题的精确块照常匹配）。
+// 主题运行时：偏好解析 → 有效 token 解析（overrides 合并 + 派生重算）→ CSS 变量注入。
+// 约定：<html data-theme="<主题 id>">（light/dark；[data-theme$="-dark"] 后缀选择器兼容历史 id）。
 // 主题的全部 token 以行内 CSS 变量注入 <html>，优先级高于样式表中的
-// :root / [data-theme=...] 变量定义，因此各主题无需改动任何既有组件样式。
+// :root / [data-theme=...] 变量定义，因此各组件无需改动任何既有样式。
 import {
   THEMES,
   THEME_MAP,
   getThemeById,
+  resolveEffectiveVars,
   DEFAULT_DARK_THEME_ID,
   DEFAULT_LIGHT_THEME_ID,
   SYSTEM_THEME,
@@ -49,10 +49,10 @@ let injectedVarKeys: string[] = [];
 function injectThemeVars(theme: ThemeDefinition, overrides?: Record<string, string>): void {
   const root = document.documentElement;
   for (const key of injectedVarKeys) root.style.removeProperty(`--${key}`);
-  // 主题级覆盖叠加在基础色板之上：覆盖值直接生效。设置面板只暴露叶子 token
-  // （标题梯度、链接/引用色等）；accent-solid 等派生 token 由 defineTheme 从基础
-  // 色板算出，覆盖 accent-color 本身不会联动重算——避免覆盖后派生色失配。
-  const merged: Record<string, string> = { ...theme.vars, ...(overrides ?? {}) };
+  // 有效 token = 基础色板 + 用户覆盖 → 派生管道重算 → 派生键覆盖回写
+  //（resolveEffectiveVars，见 index.ts）。覆盖 accent-color 会联动重算
+  // accent-solid/on-accent/accent-text；覆盖 md-*/code-* 等叶子 token 则原样生效。
+  const merged = resolveEffectiveVars(theme, overrides);
   injectedVarKeys = Object.keys(merged);
   for (const [key, value] of Object.entries(merged)) {
     root.style.setProperty(`--${key}`, value);

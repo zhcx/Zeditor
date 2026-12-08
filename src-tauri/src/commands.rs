@@ -464,7 +464,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             appearance: AppearanceSettings {
-                theme: "vscode-dark".into(),
+                theme: "dark".into(),
                 language: None,
                 ui_font_family: default_ui_font_family(),
                 ui_font_size: default_ui_font_size(),

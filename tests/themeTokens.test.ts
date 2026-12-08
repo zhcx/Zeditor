@@ -58,10 +58,10 @@ test('明亮↔深色主题复用 lightBase/darkBase 色值（vars={}）', () =>
   assert.equal(dark.mode, 'dark');
   assert.equal(light.partner, 'dark');
   assert.equal(dark.partner, 'light');
-  assert.equal(light.vars['bg-app'], '#ffffff');
-  assert.equal(light.vars['accent-color'], '#2383e2');
-  assert.equal(dark.vars['bg-app'], '#191919');
-  assert.equal(dark.vars['accent-color'], '#2383e2');
+  assert.equal(light.vars['bg-app'], '#F5F7FA');
+  assert.equal(light.vars['accent-color'], '#2563EB');
+  assert.equal(dark.vars['bg-app'], '#111827');
+  assert.equal(dark.vars['accent-color'], '#60A5FA');
 });
 
 test('主题文件色板与注册表定义一致（防漂移）', () => {

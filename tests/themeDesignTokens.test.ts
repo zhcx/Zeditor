@@ -16,26 +16,26 @@ test('注册表仅保留明亮的「明亮 / 深色」两套主题', () => {
   assert.equal(THEMES.filter(theme => theme.mode === 'dark').length, 1);
 });
 
-test('两套主题使用 Notion 风格的中性色板与单一强调蓝', () => {
+test('两套主题使用 Clean Paper / Midnight Slate 色板与单一强调蓝', () => {
   const light = THEMES.find(theme => theme.id === 'light')!.vars;
   const dark = THEMES.find(theme => theme.id === 'dark')!.vars;
-  assert.equal(light['bg-app'], '#ffffff');
-  assert.equal(light['bg-panel'], '#f7f6f3');
-  assert.equal(light['bg-document'], '#ffffff');
-  assert.equal(light['brand-color'], '#0b6bcb');
-  assert.equal(light['accent-color'], '#2383e2');
-  assert.equal(light['text-primary'], '#37352f');
-  assert.equal(light['text-secondary'], '#6b6a67');
-  assert.equal(light['text-muted'], '#8f8d8a');
-  assert.equal(light['border'], '#e9e9e7');
-  assert.equal(dark['bg-app'], '#191919');
-  assert.equal(dark['bg-panel'], '#202020');
-  assert.equal(dark['bg-document'], '#191919');
-  assert.equal(dark['bg-elevated'], '#252525');
-  assert.equal(dark['accent-color'], '#2383e2');
-  assert.equal(dark['text-primary'], '#e6e6e4');
-  assert.equal(dark['text-secondary'], '#a4a4a1');
-  assert.equal(dark['border'], '#333333');
+  assert.equal(light['bg-app'], '#F5F7FA');
+  assert.equal(light['bg-panel'], '#F8FAFC');
+  assert.equal(light['bg-document'], '#FFFFFF');
+  assert.equal(light['brand-color'], '#1D4ED8');
+  assert.equal(light['accent-color'], '#2563EB');
+  assert.equal(light['text-primary'], '#1E293B');
+  assert.equal(light['text-secondary'], '#475569');
+  assert.equal(light['text-muted'], '#64748B');
+  assert.equal(light['border'], '#DCE3EC');
+  assert.equal(dark['bg-app'], '#111827');
+  assert.equal(dark['bg-panel'], '#182233');
+  assert.equal(dark['bg-document'], '#111827');
+  assert.equal(dark['bg-elevated'], '#202D40');
+  assert.equal(dark['accent-color'], '#60A5FA');
+  assert.equal(dark['text-primary'], '#E5EDF7');
+  assert.equal(dark['text-secondary'], '#B5C2D3');
+  assert.equal(dark['border'], '#2C3A4F');
 });
 
 test('所有主题的实心强调按钮前景色达到 AA 对比度', () => {

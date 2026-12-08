@@ -1,13 +1,24 @@
-// Zeditor 主题系统：自 v0.7.3 起收敛为「明亮 / 深色」两套主题。
-// 色板参考 Notion 等成熟产品：低饱和中性色、单一强调蓝、克制的分隔线，
-// 以长时间阅读与写作的舒适度优先，而非高对比度的霓虹配色。
+// Zeditor 主题系统：「明亮 / 深色」两套主题的唯一来源（single source of truth）。
 //
-// 每套主题包含三部分，覆盖全部界面元素：
-//   vars    — UI 变量（键不带 `--`）：编辑器/侧边栏/标签栏/状态栏/按钮/输入框/弹窗/滚动条等
-//   syntax  — 语法高亮（关键字/字符串/注释/函数/变量/类型/数字/运算符/标签/属性/正则）
-//   terminal— 终端 ANSI 16 色 + 前后景（供终端与类终端输出使用）
-// 编辑器画布细节（背景/前景/行号/当前行/选区/光标/括号匹配/缩进线/查找高亮等）
-// 由 vars 派生注入 Monaco 主题（见 ./monaco.ts），预览代码块经 --code-* 变量自动跟随。
+// 配色定位：Professional Minimalism + Warm Neutral + Blue Accent。
+//   明亮 Clean Paper     —— 冷调纸白画布、石板灰中性色、蓝色强调 #2563EB。
+//   深色 Midnight Slate  —— 深夜蓝灰外壳、高可读浅文本、亮蓝强调 #60A5FA。
+//
+// 数据架构（任务书阶段 2）：
+//   ThemeDefinition(baseVars + syntax + markdown + terminal)
+//     → deriveThemeVars(base, syntax, markdown, mode)   纯函数派生管道
+//     → Effective Tokens（vars = 基础 + 派生）
+//     → Runtime（apply.ts 注入 CSS / monaco.ts 编辑器 / Markdown 预览共用 code-*、md-*）
+//
+// 派生管道必须可重放：apply.ts 在合并用户 overrides 后重新调用 deriveThemeVars，
+// 因此「改 accent-color 会联动重算 accent-solid/on-accent/accent-text」，
+// 而用户对派生键（md-*、code-语法色）的直接覆盖在重算后回写、不被冲掉。
+//
+// 构建期：scripts/generate-theme-data.mjs 从本文件生成
+//   public/theme-boot.js（首帧垫片，内嵌全量 vars）、
+//   themes/builtin/{light,dark}/*.css（镜像）、
+//   src/styles/main.css 的标记色块（:root / dark）。
+// 任何色板改动只改这里，其余产物重新生成，杜绝多套色板漂移。
 
 import { accessibleSolidColor, accessibleTextColor, readableForeground } from './colorTokens.ts';
 
@@ -31,7 +42,7 @@ export interface ThemeSyntax {
  * Markdown 渲染层 token（--md-*）：标题梯度与正文强调色。
  * 缺省值与既有 .preview-document 渲染完全一致（h1-h4=text-color、h5-h6=text-secondary、
  * link=accent-color、blockquote=text-secondary），因此未传 markdown 的主题渲染零变化。
- * 这些 token 由 defineTheme 派生进 vars，经现有注入管道生效。
+ * 这些 token 由 deriveThemeVars 派生进 vars，经现有注入管道生效。
  */
 export interface ThemeMarkdown {
   h1?: string;
@@ -76,95 +87,81 @@ export interface ThemeDefinition {
   mode: ThemeMode;
   /** 同族对偶主题 id：活动栏明暗切换优先在对偶间进行。 */
   partner?: string;
-  /** CSS 变量覆盖（键不带 `--`），包含全部界面 token。 */
+  /** 派生前的基础色板（键不带 `--`）。overrides 重算派生时的输入。 */
+  baseVars: Record<string, string>;
+  /** CSS 变量（键不带 `--`）= 基础 + 派生，含全部界面 token。 */
   vars: Record<string, string>;
   syntax: ThemeSyntax;
   terminal: ThemeTerminal;
+  /** Markdown 渲染层缺省覆盖（可选）。 */
+  markdown?: ThemeMarkdown;
 }
 
 export const DEFAULT_LIGHT_THEME_ID = 'light';
 export const DEFAULT_DARK_THEME_ID = 'dark';
 export const SYSTEM_THEME = 'system';
 
-// Notion 风格浅色：纯白画布 + 暖灰外壳（#f7f6f3），文字用暖黑 #37352f 而非纯黑，
-// 边框为极浅的 #e9e9e7，强调色只用一个低饱和蓝 #2383e2。
+// ── 明亮 Clean Paper ─────────────────────────────────────────────
+// 冷调纸白：画布纯白，外壳/面板用带蓝调的浅灰（石板系），文字 #1E293B 石板黑，
+// 强调蓝 #2563EB（与状态色同属一个冷色谱系，整体克制）。
 const lightBase: Record<string, string> = {
-  'bg-app': '#ffffff',
-  'bg-shell': '#f7f6f3',
-  'bg-panel': '#f7f6f3',
-  'bg-document': '#ffffff',
-  'bg-elevated': '#ffffff',
-  'bg-tertiary': '#f1f1ef',
-  'surface-raised': '#ffffff',
-  'surface-subtle': '#f7f6f3',
-  'surface-muted': '#efefed',
-  'text-color': '#37352f',
-  'text-primary': '#37352f',
-  'text-secondary': '#6b6a67',
-  'text-muted': '#8f8d8a',
-  'border': '#e9e9e7',
-  'border-soft': 'rgba(55, 53, 47, .06)',
-  'border-strong': 'rgba(55, 53, 47, .16)',
-  'hover': 'rgba(55, 53, 47, .045)',
-  'active': 'rgba(55, 53, 47, .08)',
-  'selected': 'rgba(35, 131, 226, .12)',
-  'brand-color': '#0b6bcb',
-  'accent-color': '#2383e2',
-  'accent-hover': '#1a72c8',
-  'accent-soft': 'rgba(35, 131, 226, .12)',
-  'success-color': '#0f7b6c',
-  'warning-color': '#cb912f',
-  'danger-color': '#d44c47',
-  'toolbar-bg': '#f7f6f3',
-  'menubar-bg': '#f7f6f3',
-  'tab-bg': '#f7f6f3',
-  'tab-active-bg': '#ffffff',
-  'statusbar-bg': '#f7f6f3',
-  'code-bg': '#f7f6f3',
-  'code-text': '#37352f',
-  'code-title': '#0b6bcb',
-  'overlay-bg': 'rgba(15, 15, 15, .20)',
+  'bg-app': '#F5F7FA',
+  'bg-shell': '#F3F5F8',
+  'bg-panel': '#F8FAFC',
+  'bg-document': '#FFFFFF',
+  'bg-elevated': '#FFFFFF',
+  'bg-tertiary': '#EEF2F7',
+  'surface-raised': '#FFFFFF',
+  'surface-subtle': '#F8FAFC',
+  'surface-muted': '#EDF1F6',
+  'text-primary': '#1E293B',
+  'text-secondary': '#475569',
+  'text-muted': '#64748B',
+  'border': '#DCE3EC',
+  'border-strong': '#B8C4D3',
+  'brand-color': '#1D4ED8',
+  'accent-color': '#2563EB',
+  'accent-hover': '#1D4ED8',
+  'success-color': '#16803C',
+  'warning-color': '#B66A16',
+  'danger-color': '#C24150',
+  'info-color': '#2563EB',
+  'code-bg': '#EEF2F7',
+  'code-text': '#1E293B',
+  'code-title': '#1D4ED8',
+  'overlay-bg': 'rgba(15, 23, 42, .28)',
   'font-reading': '"Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif',
 };
 
-// Notion 风格深色：近黑画布 #191919、面板 #202020、浮层 #252525；
-// 文本 #e6e6e4（略暖的白），边框 #333333，强调蓝同浅色 #2383e2。
+// ── 深色 Midnight Slate ──────────────────────────────────────────
+// 深夜蓝灰：画布 #111827，外壳/面板逐层抬升（#151E2D → #182233 → #202D40），
+// 文本 #E5EDF7 高可读，强调亮蓝 #60A5FA（暗底上保证对比度）。
 const darkBase: Record<string, string> = {
-  'bg-app': '#191919',
-  'bg-shell': '#202020',
-  'bg-panel': '#202020',
-  'bg-document': '#191919',
-  'bg-elevated': '#252525',
-  'bg-tertiary': '#252525',
-  'surface-raised': '#252525',
-  'surface-subtle': '#1f1f1f',
-  'surface-muted': '#2c2c2c',
-  'text-color': '#e6e6e4',
-  'text-primary': '#e6e6e4',
-  'text-secondary': '#a4a4a1',
-  'text-muted': '#8a8a87',
-  'border': '#333333',
-  'border-soft': 'rgba(255, 255, 255, .06)',
-  'border-strong': 'rgba(255, 255, 255, .16)',
-  'hover': 'rgba(255, 255, 255, .055)',
-  'active': 'rgba(255, 255, 255, .09)',
-  'selected': 'rgba(35, 131, 226, .20)',
-  'brand-color': '#529cca',
-  'accent-color': '#2383e2',
-  'accent-hover': '#4a9eeb',
-  'accent-soft': 'rgba(35, 131, 226, .18)',
-  'success-color': '#4dab9a',
-  'warning-color': '#ffdc49',
-  'danger-color': '#ff7369',
-  'toolbar-bg': '#202020',
-  'menubar-bg': '#202020',
-  'tab-bg': '#202020',
-  'tab-active-bg': '#191919',
-  'statusbar-bg': '#202020',
-  'code-bg': '#1f1f1f',
-  'code-text': '#d4d4d2',
-  'code-title': '#4a9eeb',
-  'overlay-bg': 'rgba(0, 0, 0, .55)',
+  'bg-app': '#111827',
+  'bg-shell': '#151E2D',
+  'bg-panel': '#182233',
+  'bg-document': '#111827',
+  'bg-elevated': '#202D40',
+  'bg-tertiary': '#263449',
+  'surface-raised': '#202D40',
+  'surface-subtle': '#182233',
+  'surface-muted': '#263449',
+  'text-primary': '#E5EDF7',
+  'text-secondary': '#B5C2D3',
+  'text-muted': '#91A0B5',
+  'border': '#2C3A4F',
+  'border-strong': '#45566E',
+  'brand-color': '#93C5FD',
+  'accent-color': '#60A5FA',
+  'accent-hover': '#93C5FD',
+  'success-color': '#4ADE80',
+  'warning-color': '#FBBF24',
+  'danger-color': '#F87171',
+  'info-color': '#60A5FA',
+  'code-bg': '#1E293B',
+  'code-text': '#E5EDF7',
+  'code-title': '#93C5FD',
+  'overlay-bg': 'rgba(2, 6, 23, .60)',
   'font-reading': '"Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif',
 };
 
@@ -183,17 +180,115 @@ const SYNTAX_TO_CODE_VAR: Record<keyof ThemeSyntax, string> = {
   regexp: 'code-regexp',
 };
 
-// 语法色板：浅色沿用柔和的 One Light 系，深色沿用 GitHub Dark 系，二者都以可读性为先。
+// 语法色板：与主题色板同谱系设计（明亮=700 级深色相，深色=300 级亮色相），
+// 全部对画布背景（明亮 #FFFFFF / 深色 #111827 与 #1E293B）保持 ≥4.5:1 可读性，
+// 注释色刻意压暗/压灰但仍可辨（任务书：注释可读）。
+// Monaco 与 Markdown 预览共用这些值（经 code-* 派生），两处不再各自维护。
 const LIGHT_SYNTAX: ThemeSyntax = {
-  keyword: '#a626a4', string: '#3d7b3c', comment: '#686e77', number: '#a05e01',
-  operator: '#626f84', function: '#3868d2', variable: '#bc473c', type: '#936501',
-  tag: '#207e36', attribute: '#6f42c1', regexp: '#3d7b3c',
+  keyword: '#1D4ED8', string: '#15803D', comment: '#64748B', number: '#B45309',
+  operator: '#475569', function: '#7C3AED', variable: '#BE123C', type: '#0F766E',
+  tag: '#0E7490', attribute: '#A16207', regexp: '#9F1239',
 };
 const DARK_SYNTAX: ThemeSyntax = {
-  keyword: '#ff7b72', string: '#a5d6ff', comment: '#8b949e', number: '#ffa657',
-  operator: '#79c0ff', function: '#d2a8ff', variable: '#79c0ff', type: '#56d4dd',
-  tag: '#7ee787', attribute: '#79c0ff', regexp: '#a5d6ff',
+  keyword: '#93C5FD', string: '#86EFAC', comment: '#94A3B8', number: '#FCD34D',
+  operator: '#CBD5E1', function: '#C4B5FD', variable: '#FCA5A5', type: '#5EEAD4',
+  tag: '#67E8F9', attribute: '#F0ABFC', regexp: '#FDBA74',
 };
+
+/** rgba() 字符串：把 #rrggbb 转成指定透明度的 rgba（派生 alpha token 用）。 */
+function withAlpha(hex: string, alpha: number): string {
+  const value = hex.trim();
+  const match = /^#([0-9a-f]{6})$/i.exec(value);
+  if (!match) return value;
+  const int = parseInt(match[1], 16);
+  const r = (int >> 16) & 255;
+  const g = (int >> 8) & 255;
+  const b = int & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/**
+ * 派生管道（纯函数，可重放）：从基础色板 + 语法色 + Markdown 缺省，
+ * 算出全部派生 token。apply.ts 合并 overrides 后重新调用它，实现
+ * 「覆盖基础色 → 派生色联动重算」。
+ *
+ * 派生内容：
+ *   text-color（=text-primary 别名）、chrome 背景（toolbar/menubar/tab/statusbar/tab-active）、
+ *   alpha token（border-soft/hover/active/selected/accent-soft，随文字色与强调色联动）、
+ *   code-*（自 syntax）、md-*（自 markdown 缺省或正文色）、
+ *   accent-solid、on-*、*-text（自 colorTokens 无障碍函数）。
+ */
+export function deriveThemeVars(
+  base: Record<string, string>,
+  syntax: ThemeSyntax,
+  mode: ThemeMode,
+  markdown?: ThemeMarkdown,
+): Record<string, string> {
+  const dark = mode === 'dark';
+  const derived: Record<string, string> = { ...base };
+
+  // ── 别名与 chrome 背景：跟随画布/外壳，不单独维护 ──
+  derived['text-color'] = base['text-primary'] ?? base['text-color'];
+  derived['toolbar-bg'] = base['bg-shell'] ?? derived['toolbar-bg'];
+  derived['menubar-bg'] = base['bg-shell'] ?? derived['menubar-bg'];
+  derived['tab-bg'] = base['bg-shell'] ?? derived['tab-bg'];
+  derived['statusbar-bg'] = base['bg-shell'] ?? derived['statusbar-bg'];
+  derived['tab-active-bg'] = base['bg-document'] ?? derived['tab-active-bg'];
+
+  // ── alpha token：随文字色/强调色联动（覆盖 text-primary/accent-color 会重算） ──
+  const text = base['text-primary'] ?? '#000000';
+  const accent = base['accent-color'] ?? '#2563EB';
+  derived['border-soft'] = withAlpha(text, dark ? 0.08 : 0.06);
+  derived['hover'] = withAlpha(text, dark ? 0.06 : 0.045);
+  derived['active'] = withAlpha(text, dark ? 0.1 : 0.08);
+  derived['selected'] = withAlpha(accent, dark ? 0.18 : 0.12);
+  derived['accent-soft'] = withAlpha(accent, dark ? 0.16 : 0.1);
+
+  // ── 预览代码块语法色：统一由 syntax 派生，Monaco 与 Markdown 共用 ──
+  for (const [token, varKey] of Object.entries(SYNTAX_TO_CODE_VAR)) {
+    derived[varKey] = syntax[token as keyof ThemeSyntax];
+  }
+
+  // ── Markdown 渲染层（--md-*）：缺省与既有 .preview-document 渲染一致 ──
+  derived['md-h1'] = markdown?.h1 ?? derived['text-color'];
+  derived['md-h2'] = markdown?.h2 ?? derived['text-color'];
+  derived['md-h3'] = markdown?.h3 ?? derived['text-color'];
+  derived['md-h4'] = markdown?.h4 ?? derived['text-color'];
+  derived['md-h5'] = markdown?.h5 ?? derived['text-secondary'];
+  derived['md-h6'] = markdown?.h6 ?? derived['text-color'];
+  derived['md-link'] = markdown?.link ?? derived['accent-color'];
+  derived['md-blockquote'] = markdown?.blockquote ?? derived['text-secondary'];
+
+  // ── 无障碍派生：实心按钮前景、强调/状态文字对画布的可读色 ──
+  const surface = base['bg-document'] ?? '#ffffff';
+  derived['accent-solid'] = accessibleSolidColor(accent);
+  derived['accent-solid-hover'] = accessibleSolidColor(base['accent-hover'] ?? accent);
+  derived['on-accent'] = readableForeground(derived['accent-solid']);
+  derived['on-success'] = readableForeground(base['success-color'] ?? '#16803C');
+  derived['on-warning'] = readableForeground(base['warning-color'] ?? '#B66A16');
+  derived['on-danger'] = readableForeground(base['danger-color'] ?? '#C24150');
+  derived['accent-text'] = accessibleTextColor(accent, surface, mode);
+  derived['secondary-text'] = accessibleTextColor(base['text-secondary'] ?? text, base['bg-panel'] ?? surface, mode);
+  derived['muted-text'] = accessibleTextColor(base['text-muted'] ?? text, base['bg-panel'] ?? surface, mode);
+  derived['success-text'] = accessibleTextColor(base['success-color'] ?? '#16803C', surface, mode);
+  derived['warning-text'] = accessibleTextColor(base['warning-color'] ?? '#B66A16', surface, mode);
+  derived['danger-text'] = accessibleTextColor(base['danger-color'] ?? '#C24150', surface, mode);
+
+  return derived;
+}
+
+/** 派生 token 的键集合（apply.ts 重算时用于区分「基础键覆盖」与「派生键覆盖」）。 */
+export function derivedTokenKeys(): Set<string> {
+  const keys = new Set<string>([
+    'text-color', 'toolbar-bg', 'menubar-bg', 'tab-bg', 'statusbar-bg', 'tab-active-bg',
+    'border-soft', 'hover', 'active', 'selected', 'accent-soft',
+    ...Object.values(SYNTAX_TO_CODE_VAR),
+    'md-h1', 'md-h2', 'md-h3', 'md-h4', 'md-h5', 'md-h6', 'md-link', 'md-blockquote',
+    'accent-solid', 'accent-solid-hover', 'on-accent', 'on-success', 'on-warning', 'on-danger',
+    'accent-text', 'secondary-text', 'muted-text', 'success-text', 'warning-text', 'danger-text',
+  ]);
+  return keys;
+}
 
 function defineTheme(
   id: string,
@@ -206,89 +301,65 @@ function defineTheme(
   partner?: string,
   markdown?: ThemeMarkdown,
 ): ThemeDefinition {
-  const merged: Record<string, string> = { ...(mode === 'dark' ? darkBase : lightBase), ...vars };
-  // 预览代码块（--code-*）统一由 syntax 派生：编辑器（Monaco）与预览的语法
-  // 配色因此永远一致，不会因两处手工维护而漂移。
-  for (const [token, varKey] of Object.entries(SYNTAX_TO_CODE_VAR)) {
-    merged[varKey] = syntax[token as keyof ThemeSyntax];
-  }
-  // Markdown 渲染层（--md-*）：标题梯度与正文强调。缺省值与既有 .preview-document
-  // 渲染完全一致，因此未传 markdown 的主题渲染零变化。
-  merged['md-h1'] = markdown?.h1 ?? merged['text-color'];
-  merged['md-h2'] = markdown?.h2 ?? merged['text-color'];
-  merged['md-h3'] = markdown?.h3 ?? merged['text-color'];
-  merged['md-h4'] = markdown?.h4 ?? merged['text-color'];
-  merged['md-h5'] = markdown?.h5 ?? merged['text-secondary'];
-  merged['md-h6'] = markdown?.h6 ?? merged['text-color'];
-  merged['md-link'] = markdown?.link ?? merged['accent-color'];
-  merged['md-blockquote'] = markdown?.blockquote ?? merged['text-secondary'];
-  const accent = merged['accent-color'];
-  const surface = merged['bg-document'];
-  merged['accent-solid'] = accessibleSolidColor(accent);
-  merged['accent-solid-hover'] = accessibleSolidColor(merged['accent-hover']);
-  merged['on-accent'] = readableForeground(merged['accent-solid']);
-  merged['on-success'] = readableForeground(merged['success-color']);
-  merged['on-warning'] = readableForeground(merged['warning-color']);
-  merged['on-danger'] = readableForeground(merged['danger-color']);
-  merged['accent-text'] = accessibleTextColor(accent, surface, mode);
-  merged['secondary-text'] = accessibleTextColor(merged['text-secondary'], merged['bg-panel'], mode);
-  merged['muted-text'] = accessibleTextColor(merged['text-muted'], merged['bg-panel'], mode);
-  merged['success-text'] = accessibleTextColor(merged['success-color'], surface, mode);
-  merged['warning-text'] = accessibleTextColor(merged['warning-color'], surface, mode);
-  merged['danger-text'] = accessibleTextColor(merged['danger-color'], surface, mode);
+  const base: Record<string, string> = { ...(mode === 'dark' ? darkBase : lightBase), ...vars };
+  const merged = deriveThemeVars(base, syntax, mode, markdown);
   return {
     id,
     label,
     labelEn,
     mode,
     partner,
+    baseVars: base,
     vars: merged,
     syntax,
     terminal,
+    markdown,
   };
 }
 
+// 终端 ANSI 16 色 + 前后景：与新色板同谱系（明亮=700 级深色系，深色=300 级亮色系），
+// 与语法色板协调。当前无终端组件消费（预留 token），改动须保持与状态色一致。
 const lightTerminal = (over: Partial<ThemeTerminal>): ThemeTerminal => ({
-  background: '#f7f6f3',
-  foreground: '#37352f',
-  black: '#37352f',
-  red: '#d44c47',
-  green: '#0f7b6c',
-  yellow: '#cb912f',
-  blue: '#2383e2',
-  magenta: '#9a6dd7',
-  cyan: '#0b6bcb',
-  white: '#9b9a97',
-  brightBlack: '#787774',
-  brightRed: '#bf3b36',
-  brightGreen: '#0c6b5d',
-  brightYellow: '#b07d22',
-  brightBlue: '#1a72c8',
-  brightMagenta: '#8557c4',
-  brightCyan: '#0a5db1',
-  brightWhite: '#37352f',
+  background: '#F8FAFC',
+  foreground: '#1E293B',
+  black: '#1E293B',
+  red: '#C24150',
+  green: '#16803C',
+  yellow: '#B45309',
+  blue: '#2563EB',
+  magenta: '#7C3AED',
+  cyan: '#0E7490',
+  white: '#64748B',
+  brightBlack: '#64748B',
+  brightRed: '#B91C1C',
+  brightGreen: '#15803D',
+  brightYellow: '#92400E',
+  brightBlue: '#1D4ED8',
+  brightMagenta: '#6D28D9',
+  brightCyan: '#155E75',
+  brightWhite: '#1E293B',
   ...over,
 });
 
 const darkTerminal = (over: Partial<ThemeTerminal>): ThemeTerminal => ({
-  background: '#202020',
-  foreground: '#e6e6e4',
-  black: '#4a4a48',
-  red: '#ff7369',
-  green: '#4dab9a',
-  yellow: '#ffdc49',
-  blue: '#529cca',
-  magenta: '#c58af9',
-  cyan: '#5ad4c8',
-  white: '#c4c4c2',
-  brightBlack: '#8a8a87',
-  brightRed: '#ff8a80',
-  brightGreen: '#6fc7b6',
-  brightYellow: '#ffe36e',
-  brightBlue: '#6fb3e0',
-  brightMagenta: '#d7a8ff',
-  brightCyan: '#7fe8dd',
-  brightWhite: '#f2f2f0',
+  background: '#111827',
+  foreground: '#E5EDF7',
+  black: '#4B5B73',
+  red: '#F87171',
+  green: '#4ADE80',
+  yellow: '#FBBF24',
+  blue: '#60A5FA',
+  magenta: '#C4B5FD',
+  cyan: '#67E8F9',
+  white: '#B5C2D3',
+  brightBlack: '#64748B',
+  brightRed: '#FCA5A5',
+  brightGreen: '#86EFAC',
+  brightYellow: '#FDE68A',
+  brightBlue: '#93C5FD',
+  brightMagenta: '#DDD6FE',
+  brightCyan: '#A5F3FC',
+  brightWhite: '#F8FAFC',
   ...over,
 });
 
@@ -318,4 +389,27 @@ export function getThemeById(id: string): ThemeDefinition | undefined {
 /** 主题 id 对应的明暗模式（未知 id 按后缀或精确 dark 推断）。 */
 export function themeModeOf(id: string): ThemeMode {
   return THEME_MAP.get(id)?.mode ?? (id === 'dark' || id.endsWith('-dark') ? 'dark' : 'light');
+}
+
+/**
+ * 合并用户 overrides 并重算派生 token（任务书阶段 2 的核心语义）：
+ *   1. 覆盖落在基础键上的 → 进入派生管道重算（accent-solid 等联动）；
+ *   2. 覆盖落在派生键上的（md-*、code-语法色等叶子 token）→ 重算后回写，不被冲掉；
+ *   3. 未知键原样透传（向前兼容历史配置里的任意 token）。
+ */
+export function resolveEffectiveVars(
+  theme: ThemeDefinition,
+  overrides?: Record<string, string>,
+): Record<string, string> {
+  if (!overrides || Object.keys(overrides).length === 0) return theme.vars;
+  const derivedKeys = derivedTokenKeys();
+  const baseOverrides: Record<string, string> = {};
+  const derivedOverrides: Record<string, string> = {};
+  for (const [key, value] of Object.entries(overrides)) {
+    if (derivedKeys.has(key)) derivedOverrides[key] = value;
+    else baseOverrides[key] = value;
+  }
+  const base = { ...theme.baseVars, ...baseOverrides };
+  const derived = deriveThemeVars(base, theme.syntax, theme.mode, theme.markdown);
+  return { ...base, ...derived, ...derivedOverrides };
 }

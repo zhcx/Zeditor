@@ -1385,11 +1385,13 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
 
     const handleTheme = (event: Event) => {
       const themeId = (event as CustomEvent<string>).detail;
-      monaco.editor.setTheme(ensureMonacoTheme(monaco, themeId));
+      // 传入用户覆盖：编辑器主题按「有效 token」构建，覆盖语法色/画布色即时跟随。
+      const overrides = useAppStore.getState().settings.appearance.theme_overrides;
+      monaco.editor.setTheme(ensureMonacoTheme(monaco, themeId, overrides));
     };
     window.addEventListener('zeditor-theme-change', handleTheme);
     // 编辑器挂载早于 App 的主题广播时，直接按当前主题初始化 Monaco 配色。
-    monaco.editor.setTheme(ensureMonacoTheme(monaco, document.documentElement.dataset.theme ?? ''));
+    monaco.editor.setTheme(ensureMonacoTheme(monaco, document.documentElement.dataset.theme ?? '', useAppStore.getState().settings.appearance.theme_overrides));
 
     // 菜单栏的表格与图片入口通过事件驱动，避免菜单组件直接依赖编辑器实例。
     const handleTableActionRequest = (event: Event) => {

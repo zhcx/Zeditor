@@ -3,8 +3,10 @@
   "name": "明亮",
   "version": "1.0.0",
   "author": "Zeditor",
-  "description": "Notion 风格浅色主题：纯白画布、暖灰侧栏（#F7F6F3）、暖黑正文（#37352F）与单一强调蓝（#2383E2），适合长时间阅读与写作；与「深色」主题配对。",
-  "modes": ["light"],
+  "description": "明亮 Clean Paper：冷调纸白画布（#FFFFFF）、石板灰外壳（#F3F5F8）、石板黑正文（#1E293B）与蓝色强调（#2563EB），适合长时间阅读与写作；与「深色」主题配对。",
+  "modes": [
+    "light"
+  ],
   "partner": "dark",
   "light": "light.css",
   "export": "export.css"
