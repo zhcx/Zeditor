@@ -19,7 +19,8 @@
 
 - 主程序与 MCP sidecar（`zeditor_mcp_server`）共用同一份桥接路径解析（新增 `src-tauri/src/mcp/paths.rs`），桥接文件固定写入规范配置目录（Windows `%APPDATA%\zeditor\`，macOS `~/Library/Application Support/zeditor/`，Linux `~/.config/zeditor/`），并兼容旧版 Tauri identifier 目录，杜绝两端路径漂移。
 - sidecar 支持 `--bridge-file <路径>` 与 `ZEDITOR_MCP_BRIDGE` 显式指定桥接文件；`--port` 与 `--token` 齐备时直接连接、绕过桥接文件；未找到桥接文件时输出分步排查建议（含跨用户运行提示）。
-- 退出 / 启动时清理桥接文件，避免陈旧文件指向已关闭端口（`ECONNREFUSED 10061`）；sidecar 连接改为最多约 6 秒重试，并每轮重读桥接文件，应用启动稍晚时也能自动连上。
+- 退出 / 启动时清理桥接文件，避免陈旧文件指向已关闭端口（`ECONNREFUSED 10061`）；sidecar 连接改为最多约 8 秒（含整体超时上限）按轮次重试并重读桥接文件，应用启动稍晚时也能自动连上。
+- 修复 sidecar 握手阶段的写出任务启动顺序错误：此前 Hello 认证帧只入队而未写入 socket，导致连接已建立却永远等不到 `HelloOk`、表现为静默挂起；现改为先启动写出任务再发送 Hello，并为连接握手增加单次 3 秒超时。
 
 ### 编辑区暗色一致性
 

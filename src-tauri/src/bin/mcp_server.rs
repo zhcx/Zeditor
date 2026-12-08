@@ -53,7 +53,13 @@ struct BridgeClient {
 impl BridgeClient {
     async fn connect(port: u16, token: &str) -> Result<Self, String> {
         let url = format!("ws://127.0.0.1:{port}");
-        let (ws, _) = tokio_tungstenite::connect_async(&url).await.map_err(|e| {
+        let (ws, _) = tokio::time::timeout(
+            Duration::from_secs(3),
+            tokio_tungstenite::connect_async(&url),
+        )
+        .await
+        .map_err(|_| format!("连接 Zeditor 桥接（{url}）超时（3 秒）"))?
+        .map_err(|e| {
             format!(
                 "无法连接 Zeditor 桥接（{url}）：{e}（请确认 Zeditor 已启动且 MCP 服务器已启用）"
             )
@@ -62,6 +68,17 @@ impl BridgeClient {
         let (write_tx, mut write_rx) = mpsc::unbounded_channel::<Message>();
         let pending: Arc<Mutex<HashMap<String, oneshot::Sender<protocol::BridgeFrame>>>> =
             Arc::new(Mutex::new(HashMap::new()));
+
+        // 写出任务：必须先启动，否则下面发送的 Hello 只会进入通道而不会被写入 socket，
+        // 导致握手永远等不到 HelloOk（静默挂起）。
+        tokio::spawn(async move {
+            while let Some(message) = write_rx.recv().await {
+                if writer.send(message).await.is_err() {
+                    break;
+                }
+            }
+            let _ = writer.close().await;
+        });
 
         // 握手：Hello 认证（单帧应答，失败即退出）。
         let hello = serde_json::to_string(&protocol::BridgeFrame::Hello {
@@ -85,16 +102,6 @@ impl BridgeClient {
             }
             _ => return Err("桥接连接在握手期间断开".to_string()),
         }
-
-        // 写出任务。
-        tokio::spawn(async move {
-            while let Some(message) = write_rx.recv().await {
-                if writer.send(message).await.is_err() {
-                    break;
-                }
-            }
-            let _ = writer.close().await;
-        });
 
         // 读入任务：按 id 分发 Result 帧。
         let pending_reader = pending.clone();
@@ -298,11 +305,15 @@ async fn main() {
     let health_check = args.iter().any(|arg| arg == "--health-check");
 
     // 连接重试：MCP 客户端可能在 Zeditor 写好桥接文件之前就拉起 sidecar，
-    // 或应用刚重启换了端口。最多等待约 6 秒，每轮重新读取桥接文件（可拿到最新端口/token），
+    // 或应用刚重启换了端口。最多约 8 秒（含整体超时上限），每轮重新读取桥接文件（可拿到最新端口/token），
     // 以避免「启动竞态 / 陈旧文件」导致的 channel closed / ECONNREFUSED。
     let mut last_error = String::from("未知错误");
     let mut connected: Option<BridgeClient> = None;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     for attempt in 0..20u32 {
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
         match load_bridge_info(
             port_override,
             token_override.clone(),
