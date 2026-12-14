@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { parseFrontmatter } from '../utils/frontmatter.ts';
-import { projectContextPaths, type ProjectContextFile, type ProjectContextKind } from '../utils/projectContext.ts';
+import { globalContextPaths, projectContextPaths, type ProjectContextFile, type ProjectContextKind } from '../utils/projectContext.ts';
 
 interface FileNode { name: string; path: string; isDirectory: boolean }
 interface TextDocument { content: string; encoding: string; fileVersion?: { size: number; sha256: string } | null }
@@ -42,12 +42,7 @@ export function createProjectContextService(invoker: Invoker, configDir: string)
   return {
     async load(projectRoot: string) {
       const project = projectContextPaths(projectRoot);
-      const global = {
-        instructions: `${configDir.replace(/[\\/]+$/, '')}/agent.md`,
-        style: `${configDir.replace(/[\\/]+$/, '')}/style.md`,
-        library: `${configDir.replace(/[\\/]+$/, '')}/library`,
-        skills: `${configDir.replace(/[\\/]+$/, '')}/skills`,
-      };
+      const global = globalContextPaths(configDir);
       await invoker('read_folder_readonly', { path: projectRoot }).catch(() => []);
       const files: ProjectContextFile[] = [];
       const add = async (path: string, scope: 'global' | 'project', kind: ProjectContextKind) => {
@@ -62,7 +57,7 @@ export function createProjectContextService(invoker: Invoker, configDir: string)
       files.push(...await readDirectory(project.skills, 'project', 'skill'));
       files.push(...await readDirectory(global.library, 'global', 'library'));
       files.push(...await readDirectory(global.skills, 'global', 'skill'));
-      files.push(...await readDirectory(`${global.skills}/../memory`, 'global', 'memory'));
+      files.push(...await readDirectory(global.memory, 'global', 'memory'));
       return { files, errors: [] as string[] };
     },
 

@@ -218,6 +218,16 @@ jobs:
         run: |
           npm run mcp:sidecar -- ${{ matrix.target }}
 
+      # 质量门只在 Windows 上跑，macOS 专属的 #[cfg(target_os = "macos")] 代码
+      # 在那里根本不会被编译；这里补上 macOS 的 clippy 与 cargo test，避免
+      # 仅 macOS 编译的模块（Finder 启动 PATH、可执行位、回收站等）带着警告或
+      # 测试失败发布出去。
+      - name: Check macOS Rust quality
+        working-directory: src-tauri
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
       - name: Build and publish Tauri bundles
         uses: tauri-apps/tauri-action@v0
         env:

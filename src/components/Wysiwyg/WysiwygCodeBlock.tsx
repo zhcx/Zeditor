@@ -4,6 +4,7 @@
  * 工具栏和文本框参与正常文档布局，代码每次输入立即写回；完成编辑后恢复高亮。
  */
 import { useEffect, useRef, useState } from 'react';
+import { isNativeMenuActive } from '../../utils/platform';
 import { HIGHLIGHT_LANGUAGE_NAMES } from '../../utils/highlight';
 
 export interface WysiwygCodeBlockProps {
@@ -67,6 +68,8 @@ export function WysiwygCodeBlock({ index, code, language, onCommit, editing, onE
             } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'z') {
               // 受控 textarea 的原生撤销会把值改回 DOM 再被 React 覆盖，必须走共享历史。
               event.preventDefault();
+              // macOS 原生菜单同样注册了 ⌘Z / ⌘⇧Z：由菜单派发，避免同一次按键撤销两遍。
+              if (isNativeMenuActive()) return;
               if (event.shiftKey) onRedo?.();
               else onUndo?.();
             } else if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'y') {

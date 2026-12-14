@@ -131,17 +131,49 @@ fn macos_binary_directories() -> Vec<PathBuf> {
     directories.push(home.join(".volta").join("bin"));
     directories.push(home.join(".cargo").join("bin"));
     // nvm 把 Node 装在 ~/.nvm/versions/node/<version>/bin，版本目录不在 PATH 中。
-    if let Ok(entries) = std::fs::read_dir(home.join(".nvm").join("versions").join("node")) {
-        let mut versions: Vec<PathBuf> = entries
-            .flatten()
-            .map(|entry| entry.path().join("bin"))
-            .filter(|path| path.is_dir())
-            .collect();
-        versions.sort();
-        versions.reverse();
-        directories.extend(versions.into_iter().take(4));
-    }
+    let versions = home.join(".nvm").join("versions").join("node");
+    directories.extend(nvm_version_directories(&versions).into_iter().take(4));
     directories
+}
+
+/// 解析 nvm 版本目录名（如 `v20.11.1`、`18.19.0`）为数值段；非版本名返回 `None`。
+#[cfg(any(target_os = "macos", test))]
+fn node_version_segments(name: &str) -> Option<Vec<u64>> {
+    let trimmed = name.trim_start_matches(['v', 'V']);
+    if trimmed.is_empty() || trimmed.starts_with('.') {
+        return None;
+    }
+    trimmed
+        .split('.')
+        .map(|part| {
+            if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            part.parse::<u64>().ok()
+        })
+        .collect()
+}
+
+/// 按版本号数值降序返回 `~/.nvm/versions/node` 下各版本的 `bin` 目录。
+///
+/// 不能直接按字符串排序：字典序会把 `v9.11.2` 排在 `v20.11.1` 前面，导致
+/// `take(4)` 选中的是旧版本运行时。
+#[cfg(any(target_os = "macos", test))]
+fn nvm_version_directories(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut versions: Vec<(Vec<u64>, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let version = node_version_segments(name.to_str()?)?;
+            let bin = entry.path().join("bin");
+            bin.is_dir().then_some((version, bin))
+        })
+        .collect();
+    versions.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+    versions.into_iter().map(|(_, bin)| bin).collect()
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -533,7 +565,21 @@ pub fn resolve_executable(path: PathBuf) -> Result<PathBuf, String> {
     if !path.is_file() {
         return Err(format!("Agent 可执行文件不存在：{}", path.display()));
     }
+    // Unix 上文件存在不代表能被 execve 执行：缺执行位时启动会失败（EACCES）。
+    // PATH 中常残留解压/拷贝后丢了权限的文件，这里提前拒绝，留给发现逻辑跳过它。
+    #[cfg(unix)]
+    if !is_executable_file(&path) {
+        return Err(format!("Agent 可执行文件没有执行权限：{}", path.display()));
+    }
     Ok(path)
+}
+
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .map(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
 }
 
 pub fn select_discovered(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
@@ -645,6 +691,69 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn nvm_versions_are_ordered_numerically() {
+        use super::nvm_version_directories;
+
+        let root =
+            std::env::temp_dir().join(format!("zeditor-nvm-fixture-{}", uuid::Uuid::new_v4()));
+        for version in [
+            "v9.11.2",
+            "v18.19.0",
+            "v20.11.1",
+            "v22.1.0",
+            "v20.10.0",
+            "not-a-version",
+        ] {
+            std::fs::create_dir_all(root.join(version).join("bin")).unwrap();
+        }
+        // 没有 bin 子目录的版本目录（安装中断等）也必须被忽略。
+        std::fs::create_dir_all(root.join("v21.0.0")).unwrap();
+        let names: Vec<String> = nvm_version_directories(&root)
+            .iter()
+            .map(|bin| {
+                bin.parent()
+                    .unwrap()
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(
+            names,
+            vec!["v22.1.0", "v20.11.1", "v20.10.0", "v18.19.0", "v9.11.2"]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_discovery_requires_an_executable_bit() {
+        use super::{resolve_executable, select_discovered};
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!(
+            "zeditor-unix-exec-fixture-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let candidate = root.join("codex");
+        std::fs::write(&candidate, "#!/bin/sh\n").unwrap();
+
+        std::fs::set_permissions(&candidate, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(resolve_executable(candidate.clone()).is_err());
+        assert_eq!(select_discovered([candidate.clone()]), None);
+
+        std::fs::set_permissions(&candidate, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            resolve_executable(candidate.clone()).unwrap(),
+            candidate.clone()
+        );
+        assert_eq!(select_discovered([candidate.clone()]), Some(candidate));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     // 下方既有测试只在 Windows 上运行，平台无关的 PATH 测试显式导入依赖。
@@ -788,6 +897,7 @@ mod tests {
 
     #[test]
     fn extracts_npm_cmd_shim_js_entry_and_rejects_traversal() {
+        use super::extract_npm_shim_script;
         let npm_shim = "@ECHO off\r\nGOTO start\r\n:start\r\nSETLOCAL\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n";
         assert_eq!(
             extract_npm_shim_script(npm_shim).as_deref(),

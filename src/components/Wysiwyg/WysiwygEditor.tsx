@@ -17,7 +17,7 @@ import { isActiveEditorDocument } from '../../utils/editorDocumentIdentity';
 import { resolveExternalEditorSource } from '../../utils/editorTransitionSafety';
 import { editorViewMemory } from '../../utils/editorViewMemory';
 import { revealElement } from './domCaret';
-import { isPrimaryModifier } from '../../utils/platform';
+import { isNativeMenuActive, isPrimaryModifier } from '../../utils/platform';
 import { blockInsertion } from '../../utils/wysiwyg/blockMenu';
 import { createBlockHtmlRenderer } from '../../utils/wysiwyg/blockHtml';
 import { escapeInlineText } from '../../utils/wysiwyg/inlineSerialize';
@@ -901,8 +901,11 @@ export function WysiwygEditor() {
     }
     if (modified && !event.altKey && event.key.toLowerCase() === 'z') {
       event.preventDefault();
-      if (event.shiftKey) session.handleRedo();
-      else session.handleUndo();
+      // macOS 原生菜单同样注册了 ⌘Z / ⌘⇧Z：由菜单派发，避免同一次按键撤销两遍。
+      if (!isNativeMenuActive()) {
+        if (event.shiftKey) session.handleRedo();
+        else session.handleUndo();
+      }
       return;
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

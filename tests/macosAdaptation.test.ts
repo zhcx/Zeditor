@@ -475,3 +475,21 @@ test('library commands are localized and expose macOS accelerators in the menu m
   assert.match(menuBar, /shortcut: 'Ctrl\+Alt\+N'/);
   assert.match(menuBar, /shortcut: 'Ctrl\+Alt\+C'/);
 });
+
+test('macOS native menu owns undo/redo so a single keystroke cannot undo twice', () => {
+  const editor = read('src/components/Editor/Editor.tsx');
+  // 编辑器 / WYSIWYG / 围栏代码块三处键盘处理都必须避让原生菜单的 ⌘Z / ⌘⇧Z，
+  // 但仍拦截默认行为，避免菜单派发之外再走浏览器原生撤销。
+  assert.match(editor, /if \(isNativeMenuActive\(\)\) return;\s*\n\s*if \(key\.toLowerCase\(\) === 'y' \|\| browserEvent\.shiftKey\) controller\.redo\(\);/);
+
+  const wysiwyg = read('src/components/Wysiwyg/WysiwygEditor.tsx');
+  assert.match(wysiwyg, /if \(modified && !event\.altKey && event\.key\.toLowerCase\(\) === 'z'\) \{\s*\n\s*event\.preventDefault\(\);\s*\n\s*\/\/[^\n]*\n\s*if \(!isNativeMenuActive\(\)\) \{/);
+
+  const codeBlock = read('src/components/Wysiwyg/WysiwygCodeBlock.tsx');
+  assert.match(codeBlock, /event\.preventDefault\(\);\s*\n\s*\/\/[^\n]*\n\s*if \(isNativeMenuActive\(\)\) return;/);
+
+  // 菜单模型仍然注册 ⌘Z / ⌘⇧Z 的派发，原生菜单是 macOS 上唯一的历史操作入口。
+  const nativeMenu = read('src/utils/nativeMenu.ts');
+  assert.match(nativeMenu, /edit\.undo/);
+  assert.match(nativeMenu, /edit\.redo/);
+});

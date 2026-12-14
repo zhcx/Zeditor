@@ -50,6 +50,19 @@ export function projectContextPaths(root: string) {
   };
 }
 
+export function globalContextPaths(configDir: string) {
+  const base = configDir.replace(/[\\/]+$/, '');
+  return {
+    instructions: `${base}/agent.md`,
+    style: `${base}/style.md`,
+    library: `${base}/library`,
+    skills: `${base}/skills`,
+    // 不能写成 `${base}/skills/../memory`：macOS/Linux 上若 skills 目录尚未创建，
+    // 路径解析会在中间段直接 ENOENT，全局记忆目录即使存在也读不到。
+    memory: `${base}/memory`,
+  };
+}
+
 export function parseProjectMemory(source: string) {
   const parsed = parseFrontmatter(source);
   return {

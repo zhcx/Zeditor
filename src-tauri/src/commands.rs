@@ -5766,6 +5766,7 @@ pub async fn finalize_update_install(
     }
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = &app;
         Err("自动安装仅支持 Windows".to_string())
     }
 }

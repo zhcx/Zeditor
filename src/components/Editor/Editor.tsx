@@ -1236,6 +1236,10 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
       const primaryModifier = browserEvent.ctrlKey || browserEvent.metaKey;
       if (primaryModifier && !browserEvent.altKey && !browserEvent.isComposing && (key.toLowerCase() === 'z' || key.toLowerCase() === 'y')) {
         event.preventDefault(); event.stopPropagation();
+        // macOS 原生菜单同样注册了 ⌘Z / ⌘⇧Z：由菜单派发历史操作。这里仍要拦住
+        // 默认行为与 Tiptap 自带的撤销，但不能再执行一次 controller，避免撤销两遍。
+        // 菜单未激活时（非 macOS 或构建失败）由这里的键盘处理兜底。
+        if (isNativeMenuActive()) return;
         if (key.toLowerCase() === 'y' || browserEvent.shiftKey) controller.redo();
         else controller.undo();
         return;

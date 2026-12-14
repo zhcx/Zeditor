@@ -45,6 +45,35 @@ test('保存项目上下文使用读取时的版本做原子检查', async () =>
   assert.deepEqual(save.args.expectedVersion, { size: 9, sha256: 'a' });
 });
 
+test('macOS 全局记忆目录不借助 .. 穿越读取', async () => {
+  const listed: string[] = [];
+  const configDir = '/Users/test/Library/Application Support/zeditor';
+  const service = createProjectContextService(async (command, args = {}) => {
+    if (command === 'read_folder_readonly') {
+      listed.push(String(args.path));
+      if (String(args.path) === `${configDir}/memory`) {
+        return [{ name: 'pref.md', path: `${configDir}/memory/pref.md`, isDirectory: false }];
+      }
+      return [];
+    }
+    if (command === 'read_text_document') {
+      if (String(args.path) === `${configDir}/memory/pref.md`) {
+        return { content: '---\nkind: preference\n---\n用短句。', encoding: 'utf-8' };
+      }
+      throw new Error('not found');
+    }
+    return undefined;
+  }, `${configDir}/`);
+  const result = await service.load('/Users/test/vault');
+  // macOS/Linux 的 read_dir 不会词法规范化 `skills/../memory`：skills 目录不存在时
+  // 中间段直接 ENOENT。列目录路径里不能出现 `..`。
+  assert.ok(listed.every(path => !path.includes('..')));
+  assert.ok(listed.includes(`${configDir}/memory`));
+  const memory = result.files.find(file => file.kind === 'memory');
+  assert.equal(memory?.scope, 'global');
+  assert.equal(memory?.content, '用短句。');
+});
+
 test('项目上下文外部冲突不会覆盖文件', async () => {
   const service = createProjectContextService(async command => {
     if (command === 'save_file_content_checked') return { status: 'conflict', fileVersion: { size: 9, sha256: 'external' }, current: null };

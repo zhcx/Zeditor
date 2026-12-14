@@ -2,6 +2,7 @@ use super::{
     process,
     types::{AgentApprovalMode, AgentBackendId},
 };
+#[cfg(windows)]
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
 use std::{
@@ -57,6 +58,7 @@ pub fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use super::*;
 
     #[cfg(windows)]
