@@ -970,7 +970,6 @@ function ExplorerSidebar({ style }: SidebarProps) {
         </header>
 
         <div className="vscode-explorer-tree" role="tree" aria-label="资源管理器">
-          {isTauriRuntime() && <button className="explorer-section-heading" onClick={() => setRecycleOpen(true)}><AppIcon name="trash" size={16} /><span>回收站与恢复</span></button>}
           <section className="explorer-section">
             <button className="explorer-section-heading" onClick={() => toggleExpanded(OPEN_EDITORS_ID)}>
               <Chevron expanded={openEditorsExpanded} />
@@ -1178,6 +1177,16 @@ function ExplorerSidebar({ style }: SidebarProps) {
               </div>
             )}
           </section>
+
+          {isTauriRuntime() && (
+            <section className="explorer-section recycle-section">
+              <button className="explorer-section-heading" onClick={() => setRecycleOpen(true)} title="管理回收站与启动恢复">
+                <AppIcon name="trash" size={14} />
+                <span>回收站与恢复</span>
+                <AppIcon name="chevronRight" size={14} className="recycle-open-hint" />
+              </button>
+            </section>
+          )}
         </div>
       </div>
 

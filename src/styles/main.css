@@ -7488,6 +7488,11 @@ textarea:focus-visible {
   text-transform: none;
 }
 .timeline-section .explorer-count { flex: 0 0 auto; }
+/* 回收站与恢复：置于资源管理器分区末尾，标题样式与其他分区一致。 */
+.vscode-explorer .explorer-section.recycle-section { margin-top: 7px; }
+.recycle-section .explorer-section-heading { color: var(--text-secondary); }
+.recycle-open-hint { margin-left: auto; color: var(--text-muted); opacity: .6; }
+.recycle-section .explorer-section-heading:hover .recycle-open-hint { color: var(--text-primary); opacity: 1; }
 .timeline-explorer-list {
   position: relative;
   padding: 2px 0 7px;
