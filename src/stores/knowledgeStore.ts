@@ -86,7 +86,8 @@ export function createKnowledgeStore(index: KnowledgeIndex = knowledgeIndexServi
       if (wasActive) {
         scanGeneration += 1;
         index.cancel?.();
-        if (!nextActive) index.clear?.();
+        // 切换/移除活动根目录时必须清空旧索引；否则残留的旧根条目会混入下一次扫描结果。
+        index.clear?.();
       }
       set(state => ({ roots: remaining, activeRoot: nextActive, scanning: wasActive && !nextActive ? false : state.scanning, error: null, revision: state.revision + 1 }));
       if (wasActive && nextActive) void get().scan(nextActive);

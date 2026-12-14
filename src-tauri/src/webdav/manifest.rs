@@ -257,6 +257,14 @@ pub fn validate_manifest_namespace(
                 version.id
             ));
         }
+        // `basename_prefix` 以点结尾，扩展名本身也要包含这个点。
+        let extension = basename[basename_prefix.len() - 1..].to_ascii_lowercase();
+        if extension != ".md" && extension != ".markdown" {
+            return Err(format!(
+                "WebDAV version '{}' snapshot must use a .md or .markdown extension",
+                version.id
+            ));
+        }
     }
 
     Ok(())

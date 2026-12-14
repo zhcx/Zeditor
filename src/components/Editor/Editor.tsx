@@ -1206,6 +1206,7 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
         }
       }
       if (menu) {
+        if (browserEvent.isComposing || browserEvent.keyCode === 229) return;
         const commands = filterSlashCommands(menu.query, pluginSlashCommandsRef.current);
         if (key === 'Escape') {
           event.preventDefault();
@@ -1473,7 +1474,6 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
             dataBase64: dataUrl.split(',')[1],
             extension,
             service: store.settings.image_hosting.active_service,
-            settings: store.settings,
           });
         }
         const markdown = `![粘贴的图片](${url})`;
@@ -1770,7 +1770,11 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
           className="selection-toolbar"
           data-placement={selectionToolbar.placement}
           style={{ left: selectionToolbar.left, top: selectionToolbar.top, width: selectionToolbar.width }}
-          onMouseDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => {
+            // 只阻止工具条自身的默认聚焦行为。React portal 的合成事件仍会冒泡到这里，
+            // 不能把模态框内 input 的聚焦也一并 preventDefault。
+            if (event.target instanceof Node && event.currentTarget.contains(event.target)) event.preventDefault();
+          }}
         >
           <Toolbar variant="floating" />
         </div>

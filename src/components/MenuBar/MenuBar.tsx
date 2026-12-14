@@ -79,6 +79,7 @@ interface UpdateInfo {
   asset_download_url: string;
   asset_name: string;
   asset_size: number;
+  asset_digest?: string | null;
   auto_install_supported: boolean;
   release_notes: string;
   published_at: string;
@@ -1027,14 +1028,24 @@ export function MenuBar() {
         { divider: true, label: '' },
         {
           label: t('主题', language),
-          children: THEMES.map((theme) => ({
-            label: `${theme.label}（${theme.labelEn}）`,
-            checked: resolvedTheme === theme.id,
-            action: () => {
-              const latest = useAppStore.getState().settings;
-              void saveSettings({ ...latest, appearance: { ...latest.appearance, theme: theme.id } });
+          children: [
+            {
+              label: t('跟随系统', language),
+              checked: settings.appearance.theme === 'system',
+              action: () => {
+                const latest = useAppStore.getState().settings;
+                void saveSettings({ ...latest, appearance: { ...latest.appearance, theme: 'system' } });
+              },
             },
-          })),
+            ...THEMES.map((theme) => ({
+              label: `${theme.label}（${theme.labelEn}）`,
+              checked: resolvedTheme === theme.id,
+              action: () => {
+                const latest = useAppStore.getState().settings;
+                void saveSettings({ ...latest, appearance: { ...latest.appearance, theme: theme.id } });
+              },
+            })),
+          ],
         },
         {
           label: t('语言', language),

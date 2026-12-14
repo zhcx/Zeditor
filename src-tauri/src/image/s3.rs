@@ -1,4 +1,4 @@
-use super::{http_client, read_upload_file, ImageError};
+use super::{read_upload_file, ImageError};
 use chrono::Utc;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,7 @@ use std::path::Path;
 
 type HmacSha256 = Hmac<sha2::Sha256>;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct S3Config {
     pub provider: String,
     pub endpoint: String,
@@ -17,6 +17,22 @@ pub struct S3Config {
     pub secret_key: String,
     pub custom_path: Option<String>,
     pub use_ssl: bool,
+}
+
+impl std::fmt::Debug for S3Config {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("S3Config")
+            .field("provider", &self.provider)
+            .field("endpoint", &self.endpoint)
+            .field("bucket", &self.bucket)
+            .field("region", &self.region)
+            .field("access_key", &self.access_key)
+            .field("secret_key", &"<redacted>")
+            .field("custom_path", &self.custom_path)
+            .field("use_ssl", &self.use_ssl)
+            .finish()
+    }
 }
 
 pub async fn upload(file_path: &str, config: S3Config) -> Result<String, ImageError> {
@@ -54,23 +70,88 @@ pub async fn upload(file_path: &str, config: S3Config) -> Result<String, ImageEr
         .collect::<Vec<_>>()
         .join("/");
 
-    let scheme = if config.use_ssl { "https" } else { "http" };
-    let endpoint_clean = config.endpoint.trim().trim_end_matches('/');
-    let host = endpoint_clean
-        .strip_prefix("https://")
-        .or_else(|| endpoint_clean.strip_prefix("http://"))
-        .or_else(|| endpoint_clean.strip_prefix("HTTPS://"))
-        .or_else(|| endpoint_clean.strip_prefix("HTTP://"))
-        .unwrap_or(endpoint_clean);
+    let endpoint = reqwest::Url::parse(config.endpoint.trim())
+        .map_err(|error| ImageError::Api(format!("S3 endpoint 无效：{error}")))?;
+    if endpoint.scheme() != "https" {
+        return Err(ImageError::Api(
+            "S3 endpoint 必须使用 HTTPS，已拒绝明文发送访问密钥与图片".into(),
+        ));
+    }
+    if !endpoint.username().is_empty() || endpoint.password().is_some() {
+        return Err(ImageError::Api(
+            "S3 endpoint 不能包含用户名或密码".into(),
+        ));
+    }
+    if endpoint.query().is_some() || endpoint.fragment().is_some() {
+        return Err(ImageError::Api(
+            "S3 endpoint 不能包含查询参数或片段".into(),
+        ));
+    }
+    let endpoint_host = endpoint
+        .host_str()
+        .ok_or_else(|| ImageError::Api("S3 endpoint 缺少主机名".into()))?
+        .to_string();
+    let connect_host = endpoint_host.trim_matches(['[', ']']).to_string();
+    if connect_host.eq_ignore_ascii_case("localhost")
+        || connect_host.ends_with(".localhost")
+        || connect_host.ends_with(".local")
+        || connect_host.ends_with(".internal")
+    {
+        return Err(ImageError::Api(
+            "已拒绝访问本地/内网 S3 endpoint".into(),
+        ));
+    }
+    if let Ok(ip) = connect_host.parse::<std::net::IpAddr>() {
+        if crate::commands::is_blocked_remote_ip(ip) {
+            return Err(ImageError::Api(
+                "已拒绝访问本地/内网 S3 endpoint".into(),
+            ));
+        }
+    }
+    let port = endpoint
+        .port_or_known_default()
+        .ok_or_else(|| ImageError::Api("S3 endpoint 缺少端口".into()))?;
+    let resolved: Vec<std::net::SocketAddr> = tokio::net::lookup_host((connect_host.as_str(), port))
+        .await
+        .map_err(|_| ImageError::Api("无法解析 S3 endpoint 主机名".into()))?
+        .collect();
+    if resolved.is_empty() {
+        return Err(ImageError::Api("无法解析 S3 endpoint 主机名".into()));
+    }
+    if resolved
+        .iter()
+        .any(|address| crate::commands::is_blocked_remote_ip(address.ip()))
+    {
+        return Err(ImageError::Api(
+            "已拒绝访问本地/内网 S3 endpoint".into(),
+        ));
+    }
+    let pinned_ip = resolved[0].ip();
+    // 将连接钉到刚刚校验过的公网 IP，避免 DNS rebinding 把请求转向内网。
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(120))
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve(&connect_host, std::net::SocketAddr::new(pinned_ip, port))
+        .build()
+        .map_err(|error| ImageError::Network(error.to_string()))?;
+    let host = match endpoint.port() {
+        Some(port) => format!("{endpoint_host}:{port}"),
+        None => endpoint_host.clone(),
+    };
+    let host_is_bucket_subdomain = endpoint_host
+        .trim_end_matches('.')
+        .starts_with(&format!("{}.", config.bucket.trim().trim_matches('/')));
+    let origin = endpoint.origin().ascii_serialization();
     let bucket = config.bucket.trim().trim_matches('/');
     // 正确纳入 bucket：若 endpoint 已含 bucket 前缀则不重复拼接，否则使用 path-style /{bucket}/{key}。
-    let (canonical_uri, url) = if host.starts_with(&format!("{bucket}.")) {
+    let (canonical_uri, url) = if host_is_bucket_subdomain {
         let uri = format!("/{encoded_key}");
-        (uri.clone(), format!("{scheme}://{host}{uri}"))
+        (uri.clone(), format!("{origin}{uri}"))
     } else {
         let encoded_bucket = urlencoding::encode(bucket);
         let uri = format!("/{encoded_bucket}/{encoded_key}");
-        (uri.clone(), format!("{scheme}://{host}{uri}"))
+        (uri.clone(), format!("{origin}{uri}"))
     };
 
     let content_type = get_content_type(&file_name);
@@ -81,7 +162,7 @@ pub async fn upload(file_path: &str, config: S3Config) -> Result<String, ImageEr
         &canonical_uri,
         &timestamp,
         &config.region,
-        host,
+        &host,
         &content_type,
         &payload_hash,
     );
@@ -95,10 +176,9 @@ pub async fn upload(file_path: &str, config: S3Config) -> Result<String, ImageEr
         config.access_key, date, config.region, signature
     );
 
-    let client = http_client()?;
     let response = client
         .put(&url)
-        .header("Host", host)
+        .header("Host", &host)
         .header("Content-Type", &content_type)
         .header("x-amz-date", &timestamp)
         .header("x-amz-content-sha256", &payload_hash)

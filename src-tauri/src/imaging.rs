@@ -45,7 +45,7 @@ pub(crate) fn embed_images(html: &str, md_file_path: Option<&str>) -> String {
     let mut image_cache: HashMap<PathBuf, Option<String>> = HashMap::new();
 
     loop {
-        let tag_start = match rest.find("<img") {
+        let tag_start = match find_img_tag(rest) {
             Some(i) => i,
             None => {
                 result.push_str(rest);
@@ -84,19 +84,45 @@ pub(crate) fn embed_images(html: &str, md_file_path: Option<&str>) -> String {
     result
 }
 
-/// 在单个 <img ...> 标签体内定位 src 属性值（支持单/双引号）。
-fn find_img_src_range(tag: &str) -> Option<(usize, usize)> {
-    for quote in ['"', '\''] {
-        let pattern = if quote == '"' { "src=\"" } else { "src='" };
-        if let Some(start) = tag.find(pattern) {
-            let value_start = start + pattern.len();
-            let value_end = tag[value_start..]
-                .find(quote)
-                .map(|index| value_start + index)?;
-            return Some((value_start, value_end));
+/// 不区分大小写地查找下一个 `<img ...>` 标签起点（HTML 标签名不区分大小写）。
+fn find_img_tag(source: &str) -> Option<usize> {
+    let bytes = source.as_bytes();
+    for index in 0..bytes.len() {
+        if bytes[index] != b'<' || index + 4 > bytes.len() {
+            continue;
+        }
+        if !bytes[index + 1..index + 4]
+            .iter()
+            .zip(b"img")
+            .all(|(actual, expected)| actual.eq_ignore_ascii_case(expected))
+        {
+            continue;
+        }
+        match bytes.get(index + 4) {
+            None | Some(b'>') | Some(b'/') | Some(b' ') | Some(b'\t') | Some(b'\n')
+            | Some(b'\r') | Some(0x0c) => return Some(index),
+            _ => {}
         }
     }
     None
+}
+
+/// 在单个 <img ...> 标签体内定位 src 属性值（支持单/双引号与无引号值）。
+///
+/// 只接受独立属性名，避免把 `data-src="..."` 里包含的 `src=` 当作文档的图片地址。
+fn find_img_src_range(tag: &str) -> Option<(usize, usize)> {
+    static SRC_ATTRIBUTE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?i)(?:^|[\s>])src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#,
+        )
+        .unwrap()
+    });
+    let captures = SRC_ATTRIBUTE.captures(tag)?;
+    let value = captures
+        .get(1)
+        .or_else(|| captures.get(2))
+        .or_else(|| captures.get(3))?;
+    Some((value.start(), value.end()))
 }
 
 fn resolve_image_src(
@@ -206,10 +232,20 @@ pub(crate) fn guess_mime(p: &Path) -> &'static str {
 /// Windows 路径中的空格、#、中文等字符必须编码，否则 Chrome 无法打开。
 pub(crate) fn file_url_from_path(path: &Path) -> String {
     let mut path = path.to_string_lossy().replace('\\', "/");
-    if !path.starts_with('/') {
-        path = format!("/{path}");
+    // Windows 的 verbatim 路径前缀：`\\?\C:\...` 与 `\\?\UNC\server\share\...`。
+    if let Some(rest) = path.strip_prefix("//?/UNC/") {
+        path = format!("//{rest}");
+    } else if let Some(rest) = path.strip_prefix("//?/") {
+        path = rest.to_string();
     }
-    format!("file://{}", encode_file_url_path(&path))
+    if path.starts_with("//") {
+        // UNC 共享：file://server/share/path
+        format!("file:{}", encode_file_url_path(&path))
+    } else if path.starts_with('/') {
+        format!("file://{}", encode_file_url_path(&path))
+    } else {
+        format!("file:///{}", encode_file_url_path(&path))
+    }
 }
 
 fn encode_file_url_path(path: &str) -> String {
@@ -234,6 +270,14 @@ mod tests {
         let url = file_url_from_path(Path::new(r"C:\Temp Dir\中文.html"));
 
         assert_eq!(url, "file:///C:/Temp%20Dir/%E4%B8%AD%E6%96%87.html");
+        assert_eq!(
+            file_url_from_path(Path::new(r"\\?\C:\Temp Dir\a.html")),
+            "file:///C:/Temp%20Dir/a.html"
+        );
+        assert_eq!(
+            file_url_from_path(Path::new(r"\\?\UNC\server\share\a b.html")),
+            "file://server/share/a%20b.html"
+        );
     }
 
     #[test]
@@ -289,5 +333,19 @@ mod tests {
             "HTML and URI references must each decode once: {literal}"
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn ignores_data_src_and_embeds_uppercase_img_src() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("zeditor_img_case_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        std::fs::write(temp_dir.join("cover.png"), [0_u8, 1, 2, 3]).unwrap();
+        let md_path = temp_dir.join("doc.md");
+        let html = r#"<IMG ALT="x" DATA-SRC="evil.png" SRC="cover.png">"#;
+        let output = embed_images(html, Some(&md_path.to_string_lossy()));
+        assert!(output.contains("data:image/png;base64,AAECAw=="), "{output}");
+        assert!(output.contains(r#"DATA-SRC="evil.png""#), "{output}");
+        std::fs::remove_dir_all(temp_dir).ok();
     }
 }

@@ -27,7 +27,7 @@ import { extractFenceCode, extractFenceLanguage } from '../../utils/wysiwyg/code
 import { hasTrailingEmptyQuoteLine } from '../../utils/wysiwyg/blockOps';
 import { renderInlinePasteFragment } from '../../utils/wysiwyg/inlinePaste';
 import { findInlineTargetAt, type InlineTarget } from '../../utils/inlineTargets';
-import type { ImageSpec } from '../../utils/imageSyntax';
+import { parseImageAttributes, type ImageSpec } from '../../utils/imageSyntax';
 import { ImagePropertiesModal } from '../Editor/ImagePropertiesModal';
 import { InlinePopup } from '../Editor/InlinePopup';
 import { EditorContextMenu, type EditorContextMenuState } from '../Editor/EditorContextMenu';
@@ -37,7 +37,7 @@ import { createWysiwygController } from './WysiwygController';
 import { WysiwygCodeBlock } from './WysiwygCodeBlock';
 import { BlockActions, type BlockInsertKind, type BlockRetypeTarget } from './BlockActions';
 import { BlockSourceEditor } from './BlockSourceEditor';
-import { imageSpecMarkdown, inlineTargetMarkdown } from './inlineEditing';
+import { footnoteTargetEdits, imageSpecMarkdown, inlineTargetMarkdown } from './inlineEditing';
 import { WysiwygChrome } from './WysiwygChrome';
 import { ProofreadHighlights } from './ProofreadHighlights';
 import { AppIcon } from '../Icons/AppIcon';
@@ -363,7 +363,7 @@ const WysiwygBlockView = memo(function WysiwygBlockView({
           title={sourceEditorTitle(kind)}
           source={source}
           onDraftChange={draft => onSourceDraftChange(index, draft)}
-          onApply={(next) => { onSourceDraftChange(index, null); setSourceEditing(false); onApplyBlockSource(index, next); }}
+          onApply={(next) => { setSourceEditing(false); onApplyBlockSource(index, next); onSourceDraftChange(index, null); }}
           onClose={() => { setSourceEditing(false); onEndSourceEditing(index); }}
         />
       )}
@@ -973,6 +973,8 @@ export function WysiwygEditor() {
     const index = blockIndexFromEvent(event.nativeEvent);
     const block = index === null ? null : session.getBlocks()[index];
     if (!block || (!block.editable && block.kind !== 'table')) return;
+    // 表格单元格点击聚焦也可能冒泡 input 事件；内容没有变化时不要写回，避免把未修改的文档标脏。
+    if (block.kind === 'table' && session.getVisibleSource() === session.getSource()) return;
     session.handleInput(index);
     scheduleCompanion(index);
   }, [blockIndexFromEvent, scheduleCompanion, session]);
@@ -1021,6 +1023,21 @@ export function WysiwygEditor() {
     const input = event.nativeEvent as InputEvent;
     const index = blockIndexFromEvent(event.nativeEvent);
     if (index !== null) session.beginInput(index);
+    // 删除类输入 data 为 null，之前直接放行会让原生删除跨块拆掉 React 管理的块外壳。
+    if ((input.inputType || '').startsWith('delete')) {
+      const selection = session.getSelectionOffsets();
+      if (selection.from !== selection.to) {
+        const fromBlock = session.blockIndexAtOffset(selection.from);
+        const toBlock = session.blockIndexAtOffset(selection.to);
+        if (fromBlock !== null && toBlock !== null && fromBlock !== toBlock) {
+          event.preventDefault();
+          session.replaceRange(selection.from, selection.to, '');
+          return;
+        }
+      }
+      if (index !== null) scheduleCompanion(index);
+      return;
+    }
     if (input.isComposing || typeof input.data !== 'string') return;
     const selection = session.getSelectionOffsets();
     if (selection.from !== selection.to && session.blockIndexAtOffset(selection.from) !== session.blockIndexAtOffset(selection.to)) {
@@ -1075,6 +1092,7 @@ export function WysiwygEditor() {
   const handleInlineClick = useCallback((event: React.MouseEvent<HTMLElement>): boolean => {
     if (window.getSelection()?.isCollapsed === false) return false;
     if (!(settings.editor.inline_popups ?? true)) return false;
+    session.flushWriteBack();
     const displayMath = (event.target as Element).closest('.katex-block');
     if (displayMath) {
       const host = displayMath.closest<HTMLElement>('[data-block-index]');
@@ -1097,8 +1115,8 @@ export function WysiwygEditor() {
           alt: target.alt?.text ?? '',
           src: target.src?.text ?? '',
           ...(target.title ? { title: target.title } : {}),
-          ...(target.attrs ? { attributes: target.attrs } : {}),
-        } as ImageSpec,
+          ...parseImageAttributes(target.attrs),
+        },
       });
       return true;
     }
@@ -1126,6 +1144,28 @@ export function WysiwygEditor() {
   }, [session, settings.editor.inline_popups]);
 
   const handleApplyBlockSource = useCallback((index: number, next: string) => {
+    // 保存时同样走草稿冲突检查：编辑期间块若被外部更新，交给用户确认是否覆盖。
+    const location = sourceDraftsRef.current.get(index);
+    if (location) {
+      sourceDraftsRef.current.delete(index);
+      const blocks = session.getBlocks();
+      const targetIndex = resolveBlockSourceDraftIndex(location, blocks);
+      if (targetIndex < 0) {
+        window.alert('正在编辑的块已被删除或重构，未保存的块源码草稿无法安全应用。');
+        return;
+      }
+      const currentSource = blocks[targetIndex].source;
+      const resolved = resolveBlockSourceDraft(location.baseSource, currentSource, next, () => window.confirm(
+        '此块源码在编辑期间已被外部更新。仍要用未保存的草稿覆盖当前版本吗？',
+      ));
+      if (resolved === currentSource && currentSource !== location.baseSource) {
+        sourceDraftsRef.current.set(index, location);
+        return;
+      }
+      if (resolved !== currentSource) session.replaceBlock(targetIndex, resolved);
+      session.focus();
+      return;
+    }
     session.replaceBlock(index, next);
     session.focus();
   }, [session]);
@@ -1347,7 +1387,7 @@ export function WysiwygEditor() {
           const section = headingSectionByIndex.get(index);
           return (
             <WysiwygBlockView
-              key={`${index}:${block.kind}`}
+              key={`${block.startLine}:${block.kind}`}
               index={index}
               kind={block.kind}
               source={block.source}
@@ -1453,13 +1493,20 @@ export function WysiwygEditor() {
           autoFocus={inlineTarget.autoFocus ?? false}
           language={settings.appearance.language}
           onApply={(fields) => {
-            session.replaceRange(inlineTarget.target.from, inlineTarget.target.to, inlineTargetMarkdown(inlineTarget.target, fields));
+            if (inlineTarget.target.kind === 'footnote') {
+              for (const edit of footnoteTargetEdits(inlineTarget.target, fields, session.getSource())) {
+                session.replaceRange(edit.from, edit.to, edit.text);
+              }
+            } else {
+              session.replaceRange(inlineTarget.target.from, inlineTarget.target.to, inlineTargetMarkdown(inlineTarget.target, fields));
+            }
             setInlineTarget(null);
           }}
           onOpen={openUrl}
           onCopy={(text) => { void navigator.clipboard.writeText(text); }}
           onDelete={() => {
-            session.replaceRange(inlineTarget.target.from, inlineTarget.target.to, '');
+            const target = inlineTarget.target;
+            session.replaceRange(target.from, target.to, target.kind === 'link' ? target.label?.text ?? '' : '');
             setInlineTarget(null);
           }}
           onJumpToDefinition={() => {

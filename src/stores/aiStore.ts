@@ -1250,8 +1250,12 @@ ${beforeText.slice(-2000)}`,
 
       const latestState = useAppStore.getState();
       if (genie.action === 'insert') {
-        if (latestState.activeTabId !== appState.activeTabId) {
-          set({ status: 'error', statusMessage: '标签页已切换，未向新文档插入精灵结果。' });
+        // 插入没有目标文本可校验，只能要求文档在请求期间完全未变，避免按旧 insertAt 落点。
+        if (
+          latestState.activeTabId !== appState.activeTabId ||
+          latestState.content !== appState.content
+        ) {
+          set({ status: 'error', statusMessage: '文档已发生变化，无法安全应用精灵结果。请重新执行。' });
           return;
         }
         const insertAt = Math.min(Math.max(target.insertAt, 0), latestState.content.length);
@@ -1457,6 +1461,11 @@ ${beforeText.slice(-2000)}`,
 
     // Set up event listeners before invoking the streaming command
     const unlisteners: (() => void)[] = [];
+    // 等待 ai-chat-done / ai-chat-error 抵达后再清理监听器，避免尾包在 unlisten 之后丢失。
+    let resolveStreamFinished: () => void = () => {};
+    const streamFinished = new Promise<void>((resolve) => {
+      resolveStreamFinished = resolve;
+    });
 
     try {
       const history = prevMessages.map((m) => ({
@@ -1520,6 +1529,7 @@ ${beforeText.slice(-2000)}`,
       const unlistenError = await listen<{ message: string; requestId?: string }>('ai-chat-error', (event) => {
         if (activeChatRequestId !== requestId) return;
         if (event.payload.requestId && event.payload.requestId !== requestId) return;
+        activeChatRequestId = null;
         set((state) => ({
           chatbotMessages: state.chatbotMessages.map((m) =>
             m.id === assistantId
@@ -1529,6 +1539,7 @@ ${beforeText.slice(-2000)}`,
           chatbotLoading: false,
           chatbotStreamingPhase: null,
         }));
+        resolveStreamFinished();
       });
       unlisteners.push(unlistenError);
 
@@ -1538,6 +1549,7 @@ ${beforeText.slice(-2000)}`,
         if (event.payload.requestId && event.payload.requestId !== requestId) return;
         activeChatRequestId = null;
         set({ chatbotLoading: false, chatbotStreamingPhase: null });
+        resolveStreamFinished();
       });
       unlisteners.push(unlistenDone);
 
@@ -1548,6 +1560,13 @@ ${beforeText.slice(-2000)}`,
 
       // Start streaming
       await invoke('ai_chat_streaming', requestArgs);
+      // invoke 可能先于 done 事件返回；继续等待收尾事件，尾部内容才不会丢失。
+      if (activeChatRequestId === requestId) {
+        await Promise.race([
+          streamFinished,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 30000)),
+        ]);
+      }
     } catch (error) {
       console.error('Chat streaming error:', error);
       if (activeChatRequestId === requestId) {

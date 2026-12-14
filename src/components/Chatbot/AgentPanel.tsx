@@ -56,6 +56,8 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
   const [backend, setBackend] = useState<AgentBackendId>(settings.agent.backend);
   const [prompt, setPrompt] = useState('');
   const [approvalMode, setLocalApprovalMode] = useState<AgentApprovalMode>('tiered');
+  // 绑定到会话 ID：切换会话后旧的完全访问确认自动失效，无需在 effect 中同步 setState。
+  const [dshFullAccessConfirmedFor, setDshFullAccessConfirmedFor] = useState<string | null>(null);
   const [model, setModel] = useState(settings.agent.backends[settings.agent.backend].model);
   const [profile, setProfile] = useState(settings.agent.backends[settings.agent.backend].profile);
   const [reasoningEffort, setReasoningEffort] = useState(settings.agent.backends[settings.agent.backend].reasoning_effort);
@@ -76,6 +78,8 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
   const roots = useMemo(() => readStoredStringArray('zeditor.workspace-roots'), []);
   const workspaceRoot = roots[0] || '';
   const activeSession = sessions.find((session) => session.id === activeSessionId);
+  const dshSessionKey = activeSessionId ?? 'new';
+  const dshFullAccessConfirmed = dshFullAccessConfirmedFor === dshSessionKey;
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
   const automaticContext = useMemo(() => buildAutomaticEditorContext({
     id: activeTabId,
@@ -150,14 +154,17 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
       const confirmed = window.confirm('本会话后续的命令、网络、MCP 和目录内编辑将不再逐次询问。当前目录边界和禁止 Git push 等硬性限制仍然生效。');
       if (!confirmed) return;
     }
+    const confirmedForDsh = effectiveBackend === 'dsh' && mode === 'allow_all_session';
+    setDshFullAccessConfirmedFor(confirmedForDsh ? dshSessionKey : null);
     setLocalApprovalMode(mode);
-    if (activeSession) await setApprovalMode(mode);
+    if (activeSession) await setApprovalMode(mode, confirmedForDsh);
   };
 
   const beginNewSession = () => {
     if (loading) return;
     newSession();
     setLocalApprovalMode('tiered');
+    setDshFullAccessConfirmedFor(null);
     setEditorContext(null);
     setContextPaths([]);
   };
@@ -191,6 +198,7 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
   };
 
   const resumeSession = (sessionId: string) => {
+    if (loading) return;
     const session = sessions.find((item) => item.id === sessionId);
     if (session && session.backend !== effectiveBackend) {
       const config = settings.agent.backends[session.backend];
@@ -231,6 +239,16 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
   const submit = async () => {
     const text = prompt.trim();
     if (!text || !workspaceRoot || loading || !backendStatus?.compatible) return;
+    let fullAccessConfirmed = dshFullAccessConfirmed;
+    if (
+      effectiveBackend === 'dsh'
+      && effectiveApprovalMode === 'allow_all_session'
+      && !fullAccessConfirmed
+    ) {
+      if (!window.confirm('DeepSeek Harness 没有实时审批通道。继续将仅本回合以完全访问权限运行；如不希望授予该权限，请取消并切回分级审批。')) return;
+      fullAccessConfirmed = true;
+      setDshFullAccessConfirmedFor(dshSessionKey);
+    }
     setPrompt('');
     try {
       await startTurn({
@@ -244,10 +262,12 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
         contextPaths,
         editorContext: editorContext || undefined,
         approvalMode: effectiveApprovalMode,
+        confirmDshFullAccess: fullAccessConfirmed,
         sessionId: activeSession?.backend === effectiveBackend ? activeSession.id : undefined,
       });
       setContextPaths([]);
       setEditorContext(null);
+      setDshFullAccessConfirmedFor(null);
     } catch {
       setPrompt(text);
       // The store exposes a stable diagnostic in the panel.

@@ -130,17 +130,35 @@ export function htmlToMarkdown(html: string): string {
     return core ? `${leading}${marker}${core}${marker}${trailing}` : raw;
   };
 
-  // 粗体: <strong>, <b>（单捕获组避免 O(N^3) 空白回溯）
-  md = md.replace(/<(?:strong|b)(?:\s[^>]*)?>([\s\S]*?)<\/(?:strong|b)>/gi,
-    (_, content) => wrapInline(content, '**'));
+  const convertInlineFormat = (input: string, tagNames: string, marker: string): string => {
+    const token = new RegExp(`<\\/?(?:${tagNames})(?:\\s[^>]*)?>`, 'gi');
+    const out: string[] = [];
+    const stack: { index: number; open: string }[] = [];
+    let cursor = 0;
+    let match: RegExpExecArray | null;
+    while ((match = token.exec(input)) !== null) {
+      out.push(input.slice(cursor, match.index));
+      cursor = token.lastIndex;
+      if (match[0][1] !== '/') {
+        stack.push({ index: out.length, open: match[0] });
+        out.push(match[0]);
+      } else if (stack.length) {
+        const frame = stack.pop()!;
+        const content = out.splice(frame.index).join('');
+        out.push(wrapInline(content.slice(frame.open.length), marker));
+      } else {
+        out.push(match[0]);
+      }
+    }
+    out.push(input.slice(cursor));
+    return out.join('');
+  };
 
-  // 斜体: <em>, <i>
-  md = md.replace(/<(?:em|i)(?:\s[^>]*)?>([\s\S]*?)<\/(?:em|i)>/gi,
-    (_, content) => wrapInline(content, '*'));
-
-  // 删除线: <del>, <s>, <strike>
-  md = md.replace(/<(?:del|s|strike)(?:\s[^>]*)?>([\s\S]*?)<\/(?:del|s|strike)>/gi,
-    (_, content) => wrapInline(content, '~~'));
+  // 粗体 / 斜体 / 删除线：线性扫描配对同名标签，替代惰性正则（未闭合的 <strong>
+  // 会让正则对每个起点回溯到串尾，8000 字约 131ms）。
+  md = convertInlineFormat(md, 'strong|b', '**');
+  md = convertInlineFormat(md, 'em|i', '*');
+  md = convertInlineFormat(md, 'del|s|strike', '~~');
 
   // 图片 (在链接之前处理，防止嵌套图片链接被错误匹配)
   md = md.replace(/<img\s+([^>]*)>/gi, (_, attrs) => {
@@ -192,11 +210,15 @@ export function htmlToMarkdown(html: string): string {
   // <div> / <section> / <article> 等块级元素，当作段落处理
   md = md.replace(/<\/?(div|section|article|header|footer|main|aside|nav|figure|figcaption)[^>]*>/gi, '\n');
 
+  // 先解码实体，再移除所有剩余 HTML 标签：否则 `&lt;img …&gt;` 解码后又会还原成
+  // 原始 HTML 标签（剪贴板里一段转义后的代码即可绕过标签清理）。
+  // 表格单元格的换行占位 &lt;br&gt; 要原样还原成 <br>，先换成私用区哨兵。
+  md = md.replace(/&lt;br&gt;/g, '\uE010');
+  md = decodeEntities(md);
+
   // 移除所有剩余 HTML 标签（仅匹配真正的标签，避免吃掉正文里的 "<"）
   md = md.replace(/<[a-zA-Z/!][^>]*>/g, '');
-
-  // 解码实体
-  md = decodeEntities(md);
+  md = md.replace(/\uE010/g, '<br>');
 
   // 先清理外围空行，再还原代码，保留代码内部空白。
   md = md.replace(/\n{3,}/g, '\n\n').trim();

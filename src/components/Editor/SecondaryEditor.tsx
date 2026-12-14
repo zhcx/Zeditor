@@ -7,6 +7,7 @@ import { resolveThemePreference } from '../../themes/apply.ts';
 import { useAppStore } from '../../stores/appStore.ts';
 import { installWikiCompletionProvider, registerSecondaryWikiPath } from '../../utils/wikiCompletionProvider.ts';
 import { getFocusedSecondaryEditor, installEditorFocusTracking, setFocusedSecondaryEditor, type FocusedDocumentEditor } from '../../services/editorFocus.ts';
+import { documentHistory } from '../../utils/documentHistory.ts';
 
 installEditorFocusTracking();
 
@@ -122,9 +123,17 @@ export function SecondaryEditor({ tabId, title, content, modified, path, onClose
   useEffect(() => {
     const model = modelRef.current;
     if (model && model.getValue() !== content) {
+      const previous = model.getValue();
       suppressingExternalSyncRef.current = true;
       try {
-        model.setValue(content);
+        // 不用 setValue（会清空 Monaco 撤销栈）：以整段替换写入，保留本地撤销历史。
+        model.pushEditOperations(
+          [],
+          [{ range: model.getFullModelRange(), text: content, forceMoveMarkers: true }],
+          () => null,
+        );
+        // 同时写入共享文稿历史，使分栏与主编辑器/所见即所得共用撤销记录。
+        documentHistory.get(tabId).push({ source: previous, caret: 0, timestamp: Date.now() }, { coalesce: false });
       } finally {
         suppressingExternalSyncRef.current = false;
       }

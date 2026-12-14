@@ -98,10 +98,10 @@
 .markmap-error {
   margin: 0;
   padding: 12px;
-  border: 1px solid color-mix(in srgb, #d9534f 42%, var(--border-soft));
+  border: 1px solid color-mix(in srgb, var(--danger-color) 42%, var(--border-soft));
   border-radius: 8px;
-  background: color-mix(in srgb, #d9534f 8%, var(--bg-elevated));
-  color: #b43d3d;
+  background: color-mix(in srgb, var(--danger-color) 8%, var(--bg-elevated));
+  color: var(--danger-color);
   font-size: 13px;
 }
 

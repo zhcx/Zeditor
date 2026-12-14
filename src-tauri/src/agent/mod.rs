@@ -57,6 +57,8 @@ struct PendingApproval {
 
 struct SessionRuntime {
     session: Mutex<AgentSession>,
+    /// 串行化同一会话的「应用变更」写回，避免并发应用互相覆盖基线。
+    apply_lock: Mutex<()>,
     child: Mutex<Option<Child>>,
     job: Mutex<Option<process::ProcessJobGuard>>,
     stdin: Arc<Mutex<Option<ChildStdin>>>,
@@ -77,12 +79,20 @@ struct SessionRuntime {
     /// 本回合是否已向时间线播报过「Pi 已开始处理」。pi 在每次自动重试时都会
     /// 重新发一次 agent_start，若不抑制就会重复刷屏；这里按回合只播报一次。
     start_announced: Mutex<bool>,
+    /// DSH headless 没有实时审批通道：「完全访问」只能由用户在本回合显式确认。
+    dsh_full_access_confirmed: AtomicBool,
+    /// 会话是否已被丢弃：权限桥 watcher 的退出条件（而非按单回合状态退出，
+    /// 避免回合之间的状态切换导致 watcher 退出、下一回合没有 watcher）。
+    closed: AtomicBool,
+    /// 当前是否已有 Claude 权限桥轮询任务在运行，避免每回合重复 spawn 多个 watcher。
+    permission_watcher_running: AtomicBool,
 }
 
 impl SessionRuntime {
     fn new(session: AgentSession, permission_dir: PathBuf) -> Self {
         Self {
             session: Mutex::new(session),
+            apply_lock: Mutex::new(()),
             child: Mutex::new(None),
             job: Mutex::new(None),
             stdin: Arc::new(Mutex::new(None)),
@@ -101,6 +111,9 @@ impl SessionRuntime {
             permission_dir,
             opencode_base_url: Mutex::new(None),
             start_announced: Mutex::new(false),
+            dsh_full_access_confirmed: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            permission_watcher_running: AtomicBool::new(false),
         }
     }
 }
@@ -110,6 +123,9 @@ pub struct AgentSupervisor {
     sessions: Mutex<HashMap<String, Arc<SessionRuntime>>>,
     /// 会话目录只允许恢复扫描一次；串行化保证并发命令不会读到半满的表。
     load_guard: Mutex<()>,
+    /// 串行化「检查同工作区是否有运行中任务 → 置 Running」这段临界区：
+    /// 之前检查与置 Running 之间跨了多个 .await，两个并发 start_turn 可能都通过检查。
+    start_guard: Mutex<()>,
     loaded: AtomicBool,
 }
 
@@ -124,6 +140,7 @@ impl AgentSupervisor {
             storage_root,
             sessions: Mutex::new(HashMap::new()),
             load_guard: Mutex::new(()),
+            start_guard: Mutex::new(()),
             loaded: AtomicBool::new(false),
         }
     }
@@ -272,6 +289,33 @@ fn validate_context_paths(root: &Path, paths: &[String]) -> Result<Vec<PathBuf>,
             path.strip_prefix(root)
                 .map(Path::to_path_buf)
                 .map_err(|_| format!("附件超出当前授权目录：{}", path.display()))
+        })
+        .collect()
+}
+
+/// 写入 session 的 context_paths 是相对工作区根的路径（当时已校验）。在真正
+/// 拼进子进程参数前必须重新 canonicalize：工作区在回合之间可能被替换成指向
+/// 工作区外的符号链接，不能只信任先前校验过的相对字符串。
+fn resolve_worktree_context_paths(
+    worktree: &Path,
+    relative: &[PathBuf],
+) -> Result<Vec<PathBuf>, String> {
+    let root = fs::canonicalize(worktree)
+        .map_err(|error| format!("无法访问工作区：{error}"))?;
+    relative
+        .iter()
+        .map(|path| {
+            let candidate = root.join(path);
+            let canonical = fs::canonicalize(&candidate).map_err(|error| {
+                format!("无法读取附件 {}：{error}", candidate.display())
+            })?;
+            if !canonical.is_file() || !canonical.starts_with(&root) {
+                return Err(format!(
+                    "附件必须是当前工作区内的文件：{}",
+                    canonical.display()
+                ));
+            }
+            Ok(canonical)
         })
         .collect()
 }
@@ -517,8 +561,23 @@ pub async fn agent_start_turn(
     if request.prompt.trim().is_empty() {
         return Err("Agent 任务不能为空".into());
     }
+    if request.backend == AgentBackendId::Dsh
+        && request.approval_mode == AgentApprovalMode::AllowAllSession
+        && !request.confirm_dsh_full_access
+    {
+        return Err(
+            "DeepSeek Harness 的「完全访问」需要在界面中逐次显式确认（headless 没有实时审批通道）"
+                .into(),
+        );
+    }
+    // 整个启动流程（含工作区互斥检查与置 Running）串行化，避免并发 start_turn
+    // 同时通过「当前工作区是否有运行中任务」的检查后都进入 Running。
+    let _start_guard = supervisor.start_guard.lock().await;
     let root = fs::canonicalize(&request.workspace_root)
         .map_err(|error| format!("无法访问工作区：{error}"))?;
+    // Windows canonicalize 会带 `\\?\` 前缀；保存给前端与持久化的路径统一剥离，
+    // 否则同一工作区会因前缀差异无法匹配，并可能被 cmd.exe 等子进程误读。
+    let root_key = normalized_workspace_root(&root.to_string_lossy());
     // git 子进程调用放入阻塞线程池，避免长时间占用 tokio worker。
     let direct_write = {
         let probe_root = root.clone();
@@ -549,7 +608,7 @@ pub async fn agent_start_turn(
     let existing: Vec<_> = supervisor.sessions.lock().await.values().cloned().collect();
     for runtime in existing {
         let item = runtime.session.lock().await;
-        if item.workspace_root == root.to_string_lossy()
+        if normalized_workspace_root(&item.workspace_root) == root_key
             && matches!(
                 item.status,
                 AgentSessionStatus::Running | AgentSessionStatus::WaitingApproval
@@ -595,8 +654,8 @@ pub async fn agent_start_turn(
         let session = AgentSession {
             id: id.clone(),
             backend: request.backend,
-            workspace_root: root.to_string_lossy().into_owned(),
-            worktree_path: Some(worktree.to_string_lossy().into_owned()),
+            workspace_root: root_key.clone(),
+            worktree_path: Some(normalized_workspace_root(&worktree.to_string_lossy())),
             backend_session_id: None,
             status: AgentSessionStatus::Idle,
             title: None,
@@ -622,7 +681,7 @@ pub async fn agent_start_turn(
         if session.backend != request.backend {
             return Err("恢复会话时不能切换 Agent backend".into());
         }
-        if session.workspace_root != root.to_string_lossy() {
+        if normalized_workspace_root(&session.workspace_root) != root_key {
             return Err("恢复会话时不能切换工作区".into());
         }
     }
@@ -649,6 +708,12 @@ pub async fn agent_start_turn(
         session.updated_at = now();
         session.last_error = None;
     }
+    runtime.dsh_full_access_confirmed.store(
+        request.backend == AgentBackendId::Dsh
+            && request.approval_mode == AgentApprovalMode::AllowAllSession
+            && request.confirm_dsh_full_access,
+        Ordering::SeqCst,
+    );
     *runtime.prompt.lock().await = composed_prompt;
     *runtime.model.lock().await = request.model.clone();
     *runtime.profile.lock().await = request.profile.clone();
@@ -731,10 +796,8 @@ async fn spawn_turn(
                     .as_deref()
                     .ok_or("会话没有隔离工作区")?,
             );
-            let context_paths = relative_context_paths
-                .iter()
-                .map(|path| worktree.join(path))
-                .collect::<Vec<_>>();
+            let context_paths =
+                resolve_worktree_context_paths(&worktree, &relative_context_paths)?;
             let message = adapters::prompt_with_context(&prompt, &worktree, &context_paths);
             write_json(&runtime.stdin, &adapters::pi_prompt(&message)).await?;
             return Ok(());
@@ -755,10 +818,7 @@ async fn spawn_turn(
             .as_deref()
             .ok_or("会话没有隔离工作区")?,
     );
-    let context_paths = relative_context_paths
-        .iter()
-        .map(|path| worktree.join(path))
-        .collect::<Vec<_>>();
+    let context_paths = resolve_worktree_context_paths(&worktree, &relative_context_paths)?;
     if session.backend == AgentBackendId::Opencode {
         let prompt = adapters::prompt_with_context(&prompt, &worktree, &context_paths);
         return spawn_opencode_turn(
@@ -790,6 +850,9 @@ async fn spawn_turn(
         context_paths: &context_paths,
         approval_mode: session.approval_mode,
         read_only: session.read_only,
+        dsh_full_access_confirmed: runtime
+            .dsh_full_access_confirmed
+            .load(Ordering::SeqCst),
         backend_session_id: session.backend_session_id.as_deref(),
         permission_bridge: matches!(
             session.backend,
@@ -862,13 +925,6 @@ async fn spawn_turn(
                     let read_only = output_runtime.session.lock().await.read_only;
                     let model = output_runtime.model.lock().await.clone();
                     let reasoning_effort = output_runtime.reasoning_effort.lock().await.clone();
-                    let context_paths = output_runtime
-                        .context_paths
-                        .lock()
-                        .await
-                        .iter()
-                        .map(|path| worktree.join(path))
-                        .collect::<Vec<_>>();
                     let request = adapters::codex_turn_start(adapters::CodexTurnConfig {
                         thread_id: &thread_id,
                         prompt: &prompt,
@@ -907,8 +963,19 @@ async fn spawn_turn(
         }
     });
 
-    if session.backend == AgentBackendId::ClaudeCode {
-        tokio::spawn(watch_permission_bridge(runtime.clone(), app.clone()));
+    if session.backend == AgentBackendId::ClaudeCode
+        && !runtime
+            .permission_watcher_running
+            .swap(true, Ordering::AcqRel)
+    {
+        let watcher_runtime = runtime.clone();
+        let watcher_app = app.clone();
+        tokio::spawn(async move {
+            watch_permission_bridge(watcher_runtime.clone(), watcher_app).await;
+            watcher_runtime
+                .permission_watcher_running
+                .store(false, Ordering::Release);
+        });
     }
 
     let monitor_runtime = runtime.clone();
@@ -1025,6 +1092,56 @@ async fn spawn_opencode_turn(
     *runtime.job.lock().await = job_guard;
     *runtime.child.lock().await = Some(child);
 
+    // OpenCode 走独立的 server + SSE 流程，必须补上与通用 spawn_turn 相同的
+    // 子进程退出监控：否则 server 崩溃/提前退出后会话会永远停在 Running。
+    let monitor_runtime = runtime.clone();
+    let monitor_app = app.clone();
+    let monitor_storage = storage_root.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let (has_child, result) = {
+                let mut child = monitor_runtime.child.lock().await;
+                let present = child.is_some();
+                let exited = child
+                    .as_mut()
+                    .and_then(|item| item.try_wait().ok())
+                    .flatten();
+                (present, exited)
+            };
+            if !has_child {
+                break;
+            }
+            if let Some(status) = result {
+                let current = monitor_runtime.session.lock().await.status;
+                if matches!(
+                    current,
+                    AgentSessionStatus::Running | AgentSessionStatus::WaitingApproval
+                ) {
+                    if status.success() {
+                        finish_session(
+                            &monitor_runtime,
+                            &monitor_app,
+                            AgentSessionStatus::Completed,
+                            None,
+                        )
+                        .await;
+                    } else {
+                        finish_session(
+                            &monitor_runtime,
+                            &monitor_app,
+                            AgentSessionStatus::Error,
+                            Some(format!("OpenCode 进程退出：{status}")),
+                        )
+                        .await;
+                    }
+                    let _ = persist_runtime(&monitor_storage, &monitor_runtime).await;
+                }
+                break;
+            }
+        }
+    });
+
     let log_runtime = runtime.clone();
     let log_app = app.clone();
     tokio::spawn(async move {
@@ -1103,10 +1220,17 @@ async fn spawn_opencode_turn(
     tokio::spawn(async move {
         let mut stream = event_response.bytes_stream();
         let mut buffer = String::new();
+        let mut stream_error: Option<String> = None;
         // 持久化节流：与 stdout 读循环一致，避免每个事件全量重写 events.json。
         let mut last_persist: Option<std::time::Instant> = None;
         while let Some(chunk) = stream.next().await {
-            let Ok(chunk) = chunk else { break };
+            let chunk = match chunk {
+                Ok(chunk) => chunk,
+                Err(error) => {
+                    stream_error = Some(error.to_string());
+                    break;
+                }
+            };
             buffer.push_str(&String::from_utf8_lossy(&chunk));
             // 分隔符优先匹配 \r\n\r\n：若先找 \n\n，在 "\r\n\r\n" 分隔且
             // 数据行以 \r 结尾的流中会切在错误位置，让事件块尾部残留 \r。
@@ -1151,6 +1275,23 @@ async fn spawn_opencode_turn(
                     last_persist = Some(std::time::Instant::now());
                 }
             }
+        }
+        // SSE 连接意外关闭（server 崩溃/被杀）时补上收尾，避免会话一直停在
+        // Running/WaitingApproval。若是 session.idle 正常结束，状态已变为
+        // Completed，这里不会重复覆盖。
+        let current = event_runtime.session.lock().await.status;
+        if matches!(
+            current,
+            AgentSessionStatus::Running | AgentSessionStatus::WaitingApproval
+        ) {
+            let detail = stream_error.unwrap_or_else(|| "OpenCode 事件流已关闭".into());
+            finish_session(
+                &event_runtime,
+                &event_app,
+                AgentSessionStatus::Error,
+                Some(format!("OpenCode 事件流中断：{detail}")),
+            )
+            .await;
         }
         let _ = persist_runtime(&event_storage, &event_runtime).await;
     });
@@ -1395,45 +1536,109 @@ async fn handle_approval(
     .await;
 }
 
+fn normalized_workspace_root(value: &str) -> String {
+    adapters::strip_windows_verbatim_prefix(Path::new(value))
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn command_tokens(command: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for character in command.chars() {
+        match quote {
+            Some(active) => {
+                if character == active {
+                    quote = None;
+                } else {
+                    current.push(character);
+                }
+            }
+            None => match character {
+                '\'' | '"' => quote = Some(character),
+                value if value.is_whitespace()
+                    || matches!(value, ';' | '|' | '&' | '(' | ')') =>
+                {
+                    if !current.is_empty() {
+                        tokens.push(std::mem::take(&mut current));
+                    }
+                }
+                _ => current.push(character),
+            },
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn command_runs_git_push(command: &str) -> bool {
+    for segment in command.split([';', '|', '&', '\n', '\r']) {
+        let tokens = command_tokens(segment);
+        for (index, token) in tokens.iter().enumerate() {
+            let lower = token.to_ascii_lowercase();
+            let base = lower.rsplit(['/', '\\']).next().unwrap_or(lower.as_str());
+            let base = base.strip_suffix(".exe").unwrap_or(base);
+            if base == "git"
+                && tokens[index + 1..]
+                    .iter()
+                    .any(|argument| argument.eq_ignore_ascii_case("push"))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn path_component_is_within(allowed_lower: &str, candidate_lower: &str) -> bool {
+    let allowed = allowed_lower.trim_end_matches('/');
+    candidate_lower == allowed
+        || candidate_lower
+            .strip_prefix(allowed)
+            .is_some_and(|suffix| suffix.starts_with('/'))
+}
+
 fn is_hard_denied(command: Option<&str>, cwd: Option<&str>, session: &AgentSession) -> bool {
     // 说明：这是纵深防御（defense in depth），并非安全边界——
     // 真正的隔离来自 worktree 与后端自身的沙箱策略。
     if let Some(command) = command {
         let lowered = command.to_ascii_lowercase();
-        if lowered.contains("git push") || lowered.contains("--no-verify push") {
+        if command_runs_git_push(&lowered) {
             return true;
         }
-        if lowered.contains("../")
-            || lowered.contains("..\\")
-            || lowered.contains("$home")
-            || lowered.contains("%userprofile%")
-            || lowered.contains("set-location")
-            || lowered.contains("pushd ")
-            || lowered.contains("--work-tree")
+        let normalized_command = lowered.replace('\\', "/");
+        if normalized_command.contains("../")
+            || normalized_command.contains("/..")
+            || lower_contains_any(&lowered, &["$home", "%userprofile%", "set-location", "pushd ", "--work-tree"])
         {
             return true;
         }
         if let Some(worktree) = session.worktree_path.as_deref() {
-            let allowed = worktree.replace('\\', "/").to_ascii_lowercase();
-            // 规范化后的 worktree 用于组件级比较，可识别 8.3 短路径
-            // （C:\PROGRA~1\...）与符号链接等字符串前缀绕过。
+            let clean_worktree = adapters::strip_windows_verbatim_prefix(Path::new(worktree));
+            let allowed = clean_worktree.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
             let worktree_canonical = fs::canonicalize(worktree).ok();
-            for token in lowered
-                .split_whitespace()
-                .map(|item| item.trim_matches(['\'', '"', ';', ',', '(', ')']))
-            {
+            for token in command_tokens(command) {
                 let normalized = token.replace('\\', "/");
-                let looks_absolute = (cfg!(not(windows)) && normalized.starts_with('/'))
+                let normalized_lower = normalized.to_ascii_lowercase();
+                let looks_absolute = normalized.starts_with('/')
                     || normalized.as_bytes().get(1) == Some(&b':');
                 if !looks_absolute {
                     continue;
                 }
-                // 已存在的路径：canonicalize 后按组件比较（堵住短路径绕过）。
-                let inside = match (&worktree_canonical, fs::canonicalize(token)) {
+                let inside = match (&worktree_canonical, fs::canonicalize(&token)) {
                     (Some(root), Ok(resolved)) => resolved.starts_with(root),
-                    // 尚不存在的路径（如 Agent 计划新建的文件）：退回前缀
-                    // 匹配，保持“worktree 内的新路径可用”的原有行为。
-                    _ => normalized.starts_with(&allowed),
+                    (Some(_), Err(_)) => {
+                        // 存在但无法解析（如损坏符号链接）时拒绝；不存在的新路径才允许按前缀判断。
+                        if fs::symlink_metadata(&token).is_ok() {
+                            false
+                        } else {
+                            path_component_is_within(&allowed, &normalized_lower)
+                        }
+                    }
+                    (None, _) => path_component_is_within(&allowed, &normalized_lower),
                 };
                 if !inside {
                     return true;
@@ -1442,13 +1647,7 @@ fn is_hard_denied(command: Option<&str>, cwd: Option<&str>, session: &AgentSessi
         }
     }
     if let (Some(cwd), Some(worktree)) = (cwd, session.worktree_path.as_deref()) {
-        let candidate = PathBuf::from(cwd);
-        let existing = if candidate.exists() {
-            candidate
-        } else {
-            candidate.parent().unwrap_or(Path::new(cwd)).to_path_buf()
-        };
-        let Ok(cwd) = fs::canonicalize(existing) else {
+        let Ok(cwd) = fs::canonicalize(PathBuf::from(cwd)) else {
             return true;
         };
         let Ok(worktree) = fs::canonicalize(worktree) else {
@@ -1461,17 +1660,22 @@ fn is_hard_denied(command: Option<&str>, cwd: Option<&str>, session: &AgentSessi
     false
 }
 
+fn lower_contains_any(haystack: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| haystack.contains(needle))
+}
+
 async fn watch_permission_bridge(runtime: Arc<SessionRuntime>, app: AppHandle) {
     let mut seen = std::collections::HashSet::new();
     loop {
+        if runtime.closed.load(Ordering::Acquire) {
+            break;
+        }
         let status = runtime.session.lock().await.status;
-        if !matches!(
+        if matches!(
             status,
             AgentSessionStatus::Running | AgentSessionStatus::WaitingApproval
         ) {
-            break;
-        }
-        if let Ok(entries) = fs::read_dir(&runtime.permission_dir) {
+            if let Ok(entries) = fs::read_dir(&runtime.permission_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.extension().and_then(|value| value.to_str()) != Some("request") {
@@ -1515,6 +1719,7 @@ async fn watch_permission_bridge(runtime: Arc<SessionRuntime>, app: AppHandle) {
                 let response_path = path.with_extension("response");
                 handle_approval(&runtime, &app, raw, PendingChannel::Bridge(response_path)).await;
             }
+        }
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
@@ -1599,6 +1804,7 @@ pub async fn agent_respond_approval(
     supervisor: State<'_, AgentSupervisor>,
 ) -> Result<(), String> {
     let runtime = supervisor.runtime(&session_id).await?;
+    runtime.closed.store(true, Ordering::Release);
     let pending = runtime
         .pending
         .lock()
@@ -1606,6 +1812,11 @@ pub async fn agent_respond_approval(
         .remove(&approval_id)
         .ok_or("审批请求已失效")?;
     if decision == "allow_all_session" {
+        if runtime.session.lock().await.backend == AgentBackendId::Dsh {
+            return Err(
+                "DeepSeek Harness 没有实时审批通道，不支持在审批中切换为完全访问".into(),
+            );
+        }
         runtime.session.lock().await.approval_mode = AgentApprovalMode::AllowAllSession;
     }
     if decision == "allow_session_kind" {
@@ -1638,10 +1849,26 @@ pub async fn agent_respond_approval(
 pub async fn agent_set_approval_mode(
     session_id: String,
     mode: AgentApprovalMode,
+    confirm_dsh_full_access: Option<bool>,
     supervisor: State<'_, AgentSupervisor>,
 ) -> Result<(), String> {
     let runtime = supervisor.runtime(&session_id).await?;
+    let backend = runtime.session.lock().await.backend;
+    if backend == AgentBackendId::Dsh
+        && mode == AgentApprovalMode::AllowAllSession
+        && !confirm_dsh_full_access.unwrap_or(false)
+    {
+        return Err(
+            "DeepSeek Harness 的「完全访问」需要显式确认（headless 没有实时审批通道）".into(),
+        );
+    }
     runtime.session.lock().await.approval_mode = mode;
+    runtime.dsh_full_access_confirmed.store(
+        backend == AgentBackendId::Dsh
+            && mode == AgentApprovalMode::AllowAllSession
+            && confirm_dsh_full_access.unwrap_or(false),
+        Ordering::SeqCst,
+    );
     // Do not persist allow_all_session. Tiered is safe to persist.
     if mode == AgentApprovalMode::Tiered {
         supervisor.persist(&runtime).await?;
@@ -1715,6 +1942,8 @@ pub async fn agent_apply_changes(
     supervisor: State<'_, AgentSupervisor>,
 ) -> Result<(), String> {
     let runtime = supervisor.runtime(&session_id).await?;
+    // 同一会话一次只允许一个「应用变更」流程，避免两份快照并发写回互相覆盖。
+    let _apply_guard = runtime.apply_lock.lock().await;
     {
         let session = runtime.session.lock().await;
         if session.read_only {
@@ -1732,7 +1961,7 @@ pub async fn agent_apply_changes(
     .await
     .map_err(|error| format!("应用变更失败：{error}"))?;
     let apply_result = session.1;
-    let mut session = session.0;
+    let session = session.0;
     apply_result?;
     let remaining = {
         // 复用 apply 后的快照计算剩余变更（含 git add -A 语义）。
@@ -1741,8 +1970,13 @@ pub async fn agent_apply_changes(
             .await
             .map_err(|error| format!("读取变更失败：{error}"))??
     };
-    session.has_changes = !remaining.files.is_empty();
-    *runtime.session.lock().await = session;
+    // 只合并本流程独占修改的 Git 字段，避免覆盖并发写入的消息/回合/权限状态。
+    {
+        let mut current = runtime.session.lock().await;
+        current.base_commit = session.base_commit;
+        current.baseline_hashes = session.baseline_hashes;
+        current.has_changes = !remaining.files.is_empty();
+    }
     supervisor.persist(&runtime).await
 }
 
@@ -1898,11 +2132,18 @@ pub fn run_permission_hook(request_dir: &Path) -> Result<(), String> {
     };
     let request_path = request_dir.join(format!("{bridge_id}.request"));
     let response_path = request_dir.join(format!("{bridge_id}.response"));
-    fs::write(
-        &request_path,
-        serde_json::to_vec(&request).map_err(|error| error.to_string())?,
-    )
-    .map_err(|error| error.to_string())?;
+    // 原子发布请求文件：GUI watcher 只监听 `.request`，必须先写隐藏临时文件再
+    // rename，避免轮询读到半截 JSON 导致审批请求被跳过或卡死。
+    let request_tmp = request_dir.join(format!(".{bridge_id}.request.tmp"));
+    let request_bytes = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
+    if let Err(error) = fs::write(&request_tmp, &request_bytes) {
+        let _ = fs::remove_file(&request_tmp);
+        return Err(error.to_string());
+    }
+    if let Err(error) = fs::rename(&request_tmp, &request_path) {
+        let _ = fs::remove_file(&request_tmp);
+        return Err(error.to_string());
+    }
     let response = {
         // 轮询响应文件，最多等待 10 分钟：GUI 崩溃/重启后不会再有进程
         // 写入响应，无限轮询会让 hook 进程永久挂起并卡住 Claude Code。
@@ -2236,6 +2477,7 @@ mod tests {
             context_paths: &[],
             approval_mode: AgentApprovalMode::Tiered,
             read_only: false,
+            dsh_full_access_confirmed: false,
             backend_session_id: Some("/tmp/pi-session.jsonl"),
             permission_bridge: None,
         })
@@ -2288,6 +2530,7 @@ mod tests {
             context_paths: &[],
             approval_mode: AgentApprovalMode::Tiered,
             read_only: false,
+            dsh_full_access_confirmed: false,
             backend_session_id: Some("session-abc"),
             permission_bridge: Some((Path::new("/usr/local/bin/zeditor"), dir.as_path())),
         })
@@ -2319,6 +2562,47 @@ mod tests {
     }
 
     #[test]
+    fn dsh_launch_requires_explicit_confirmation_for_danger_full_access() {
+        let dir = std::env::temp_dir().join(format!(
+            "zeditor-dsh-full-access-test-{}",
+            Uuid::new_v4()
+        ));
+        let args_for = |confirmed: bool| -> Vec<String> {
+            let launch = adapters::build_launch(adapters::AdapterLaunchConfig {
+                backend: AgentBackendId::Dsh,
+                executable: Path::new("/usr/local/bin/dsh"),
+                cwd: Path::new("/tmp"),
+                prompt: "hello",
+                model: None,
+                profile: None,
+                reasoning_effort: None,
+                context_paths: &[],
+                approval_mode: AgentApprovalMode::AllowAllSession,
+                read_only: false,
+                dsh_full_access_confirmed: confirmed,
+                backend_session_id: None,
+                permission_bridge: Some((Path::new("/usr/local/bin/zeditor"), dir.as_path())),
+            })
+            .unwrap();
+            launch
+                .command
+                .as_std()
+                .get_args()
+                .map(|value| value.to_string_lossy().into_owned())
+                .collect()
+        };
+        let unconfirmed = args_for(false);
+        assert!(unconfirmed
+            .windows(2)
+            .any(|pair| pair[0] == "--permission-mode" && pair[1] == "workspace-write"));
+        let confirmed = args_for(true);
+        assert!(confirmed
+            .windows(2)
+            .any(|pair| pair[0] == "--permission-mode" && pair[1] == "danger-full-access"));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn dsh_events_project_text_and_final() {
         let text = adapters::line_events(
             AdapterProtocol::DshJson,
@@ -2340,5 +2624,25 @@ mod tests {
             &serde_json::json!({"type":"session","sessionId":"session-1"}),
         );
         assert_eq!(session[0].backend_session_id.as_deref(), Some("session-1"));
+    }
+
+    #[test]
+    fn worktree_context_paths_are_revalidated_against_parent_escape() {
+        let base =
+            std::env::temp_dir().join(format!("zeditor-context-test-{}", Uuid::new_v4()));
+        let root = base.join("worktree");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("inside.txt"), "ok").unwrap();
+        fs::write(base.join("secret.txt"), "secret").unwrap();
+
+        let resolved =
+            resolve_worktree_context_paths(&root, &[PathBuf::from("inside.txt")]).unwrap();
+        assert_eq!(resolved.len(), 1);
+        assert!(resolved[0].starts_with(fs::canonicalize(&root).unwrap()));
+
+        let error = resolve_worktree_context_paths(&root, &[PathBuf::from("../secret.txt")])
+            .expect_err("parent traversal must be rejected");
+        assert!(error.contains("附件必须是当前工作区内的文件"), "{error}");
+        fs::remove_dir_all(&base).ok();
     }
 }

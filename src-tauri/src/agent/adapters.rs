@@ -2,6 +2,7 @@ use super::{
     process,
     types::{AgentApprovalMode, AgentBackendId},
 };
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -35,6 +36,9 @@ pub struct AdapterLaunchConfig<'a> {
     pub context_paths: &'a [PathBuf],
     pub approval_mode: AgentApprovalMode,
     pub read_only: bool,
+    /// DSH headless 没有实时审批通道；只有经过显式确认的「完全访问」才允许
+    /// 以 danger-full-access 启动，否则一律收敛到 workspace-write。
+    pub dsh_full_access_confirmed: bool,
     pub backend_session_id: Option<&'a str>,
     pub permission_bridge: Option<(&'a Path, &'a Path)>,
 }
@@ -51,6 +55,32 @@ pub fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn claude_hook_command_does_not_pass_cmd_metacharacters_to_shell() {
+        let exe = Path::new(r"C:\Users\a%b\claude.exe");
+        let dir = Path::new(r"C:\Temp\req&x\o'brien");
+        let command = super::claude_hook_command(exe, dir);
+        assert!(command.contains("-EncodedCommand"));
+        assert!(!command.contains('%'));
+        let encoded = command.rsplit(' ').next().unwrap();
+        let bytes = BASE64.decode(encoded).unwrap();
+        let units: Vec<u16> = bytes
+            .chunks(2)
+            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect();
+        let script = String::from_utf16(&units).unwrap();
+        assert_eq!(
+            script,
+            r"& 'C:\Users\a%b\claude.exe' --agent-permission-hook 'C:\Temp\req&x\o''brien'"
+        );
+    }
+}
+
 pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, String> {
     let AdapterLaunchConfig {
         backend,
@@ -63,6 +93,7 @@ pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, St
         context_paths,
         approval_mode,
         read_only,
+        dsh_full_access_confirmed,
         backend_session_id,
         permission_bridge,
     } = config;
@@ -106,11 +137,7 @@ pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, St
                 command.args(["--resume", value]);
             }
             if let Some((exe, request_dir)) = permission_bridge {
-                let hook_command = format!(
-                    "\"{}\" --agent-permission-hook \"{}\"",
-                    exe.display(),
-                    request_dir.display()
-                );
+                let hook_command = claude_hook_command(exe, request_dir);
                 let settings = json!({
                     "hooks": {
                         "PreToolUse": [{
@@ -193,7 +220,9 @@ pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, St
             command.arg("--patch").arg(&overlay_path);
             let permission_mode = if read_only {
                 "read-only"
-            } else if approval_mode == AgentApprovalMode::AllowAllSession {
+            } else if approval_mode == AgentApprovalMode::AllowAllSession
+                && dsh_full_access_confirmed
+            {
                 "danger-full-access"
             } else {
                 "workspace-write"
@@ -228,6 +257,46 @@ pub fn prompt_with_context(prompt: &str, cwd: &Path, context_paths: &[PathBuf]) 
         .collect::<Vec<_>>()
         .join("\n");
     format!("{prompt}\n\nRelevant files selected by the user:\n{files}")
+}
+
+/// Claude Code hook 的命令行会交给系统 shell 执行。Windows 的 cmd.exe 会对
+/// `%` 等字符做延迟展开，单纯加双引号无法安全承载任意路径，因此将实际调用
+/// 放进 PowerShell 的 `-EncodedCommand`（UTF-16LE + Base64，字符集天然安全），
+/// 脚本内的路径使用 PowerShell 单引号字符串转义。非 Windows 使用 sh 的
+/// 单引号转义。
+fn claude_hook_command(exe: &Path, request_dir: &Path) -> String {
+    #[cfg(windows)]
+    {
+        let powershell = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let exe = exe.to_string_lossy().replace('\'', "''");
+        let request_dir = request_dir.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "& '{exe}' --agent-permission-hook '{request_dir}'"
+        );
+        let mut utf16 = Vec::with_capacity(script.len() * 2);
+        for unit in script.encode_utf16() {
+            utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        format!(
+            "\"{}\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}",
+            powershell.display(),
+            BASE64.encode(utf16)
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        fn sh_quote(value: &str) -> String {
+            format!("'{}'", value.replace('\'', "'\\''"))
+        }
+        format!(
+            "{} --agent-permission-hook {}",
+            sh_quote(&exe.to_string_lossy()),
+            sh_quote(&request_dir.to_string_lossy())
+        )
+    }
 }
 
 /// DeepSeek Harness 的 `--patch` overlay：把默认模型指向本机 Magpie 网关的

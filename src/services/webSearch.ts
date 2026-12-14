@@ -50,7 +50,7 @@ const escapeMarkdownText = (value: string) => value
   .replaceAll('(', '\\(')
   .replaceAll(')', '\\)');
 
-export async function performWebSearch(query: string, settings: WebSearchSettings): Promise<WebSearchResponse> {
+export async function performWebSearch(query: string, settings: WebSearchSettings, signal?: AbortSignal): Promise<WebSearchResponse> {
   const normalizedQuery = query.trim();
   if (!normalizedQuery) throw new Error('搜索关键词不能为空');
   if (!settings.enabled) throw new Error('请先在设置中启用网络搜索');
@@ -58,7 +58,14 @@ export async function performWebSearch(query: string, settings: WebSearchSetting
   if (settings.provider === 'searxng' && !settings.searxng_url.trim()) throw new Error('请先填写 SearXNG API 地址');
 
   if (isTauriRuntime()) {
-    return normalizeWebSearchResponse(await invoke<WebSearchResponse>('web_search', { query: normalizedQuery, settings }));
+    const result = await invoke<WebSearchResponse>('web_search', { query: normalizedQuery, settings });
+    // Rust 端无法中途取消；调用方已取消时，用 AbortError 丢弃这次迟到的结果。
+    if (signal?.aborted) {
+      const abortError = new Error('搜索已取消');
+      abortError.name = 'AbortError';
+      throw abortError;
+    }
+    return normalizeWebSearchResponse(result);
   }
 
   // 说明：此代理仅存在于本地开发服务（vite dev server），用于在浏览器
@@ -70,8 +77,14 @@ export async function performWebSearch(query: string, settings: WebSearchSetting
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: normalizedQuery, settings }),
+      signal,
     });
   } catch {
+    if (signal?.aborted) {
+      const abortError = new Error('搜索已取消');
+      abortError.name = 'AbortError';
+      throw abortError;
+    }
     throw new Error('浏览器搜索代理不可用，请确认 Zeditor 开发服务仍在运行');
   }
   const body = await response.json().catch(() => ({}));

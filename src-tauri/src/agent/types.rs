@@ -155,6 +155,9 @@ pub struct StartAgentTurnRequest {
     pub editor_context: Option<AgentEditorContext>,
     #[serde(default)]
     pub approval_mode: AgentApprovalMode,
+    /// DSH headless 没有实时审批通道，完全访问必须在发起回合时显式确认。
+    #[serde(default)]
+    pub confirm_dsh_full_access: bool,
     pub session_id: Option<String>,
 }
 

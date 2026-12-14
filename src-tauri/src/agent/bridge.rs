@@ -290,7 +290,8 @@ fn build_quick_turn(
                 "--permission-mode",
                 "plan",
             ]);
-            command.arg(prompt);
+            // `--` 终止选项解析：以 `-` 开头的用户文本不能被误当作 CLI 参数。
+            command.arg("--").arg(prompt);
             (
                 adapters::AdapterProtocol::ClaudeJson,
                 PromptChannel::Argument,
@@ -312,7 +313,7 @@ fn build_quick_turn(
                 return Ok(None);
             }
             command.args(["run", "--format", "json"]);
-            command.arg(prompt);
+            command.arg("--").arg(prompt);
             command.env(
                 "OPENCODE_CONFIG_CONTENT",
                 adapters::opencode_permissions(AgentApprovalMode::Tiered, true).to_string(),
@@ -353,7 +354,7 @@ fn build_quick_turn(
                 "never",
                 "--json",
             ]);
-            command.arg(prompt);
+            command.arg("--").arg(prompt);
             (
                 adapters::AdapterProtocol::DshJson,
                 PromptChannel::Argument,
@@ -477,6 +478,9 @@ async fn run_quick_turn(turn: &mut QuickTurn, prompt: &str) -> Result<String, St
         .command
         .spawn()
         .map_err(|error| format!("启动 {} 失败：{error}", turn.backend.label()))?;
+    let _job = child
+        .id()
+        .and_then(super::process::ProcessJobGuard::attach_pid);
     let stdout = child.stdout.take().ok_or("无法读取 Agent 输出")?;
     // Argument 通道的后端（Claude / OpenCode）stdin 为 null，这里拿到 None。
     let mut stdin: Option<ChildStdin> = child.stdin.take();

@@ -355,16 +355,6 @@ fn resolve_windows_node_executable(shim_dir: &Path) -> Option<PathBuf> {
     None
 }
 
-#[cfg(windows)]
-fn trusted_windows_cmd_exe() -> PathBuf {
-    // 绝不信任可被污染的 ComSpec 环境变量，始终指向 SystemRoot\System32\cmd.exe。
-    let system_root = std::env::var_os("SystemRoot")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute() && path.is_dir())
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    system_root.join("System32").join("cmd.exe")
-}
-
 /// Windows 进程树托管守卫：Drop 时由内核自动终结 Job 内全部子进程及孙进程，防止孤儿残留。
 #[cfg(windows)]
 pub struct ProcessJobGuard {
@@ -430,10 +420,34 @@ impl Drop for ProcessJobGuard {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+pub struct ProcessJobGuard {
+    pid: u32,
+}
+
+#[cfg(unix)]
+impl ProcessJobGuard {
+    /// 子进程在启动时已被放入以自身 PID 为组长的进程组（`process_group(0)`），
+    /// 这里记录组长 PID，Drop 时向整个进程组发送 SIGKILL，连同它启动的子孙进程。
+    pub fn attach_pid(pid: u32) -> Option<Self> {
+        (pid > 0).then_some(Self { pid })
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ProcessJobGuard {
+    fn drop(&mut self) {
+        // 负 PID 表示整个进程组；子孙进程各自可能有孙进程，因此必须按组清理。
+        unsafe {
+            libc::kill(-(self.pid as i32), libc::SIGKILL);
+        }
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
 pub struct ProcessJobGuard;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, unix)))]
 impl ProcessJobGuard {
     pub fn attach_pid(_pid: u32) -> Option<Self> {
         Some(Self)
@@ -455,9 +469,13 @@ pub fn executable_command(executable: &Path) -> Result<Command, String> {
                     command.args(script_args);
                     command
                 } else {
-                    let mut command = Command::new(trusted_windows_cmd_exe());
-                    command.args(["/D", "/S", "/C", "call"]).arg(executable);
-                    command
+                    // 非 npm 生成的 .cmd/.bat 必须经 cmd.exe 解释执行，而 cmd.exe
+                    // 会对参数做变量展开与元字符再解析，无法安全承载不可信的
+                    // Agent 参数。安全优先：要求改用 .exe，或使用标准 npm shim。
+                    return Err(format!(
+                        "无法安全地直接执行批处理文件 {}；请改用 .exe 可执行文件，或使用 npm 生成的 .cmd shim",
+                        executable.display()
+                    ));
                 }
             }
             "ps1" => {
@@ -471,6 +489,13 @@ pub fn executable_command(executable: &Path) -> Result<Command, String> {
     let mut command = Command::new(executable);
 
     hide_console(&mut command);
+    // Unix：让子进程成为独立进程组的组长，这样 ProcessJobGuard::drop 的
+    // `kill(-pgid, SIGKILL)` 能一次清理整棵进程树（与 Windows Job Object 对齐）。
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     #[cfg(target_os = "macos")]
     extend_macos_command_environment(&mut command, Some(executable));
     Ok(command)
@@ -748,20 +773,16 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn cmd_shims_run_without_a_console_window() {
+    fn plain_cmd_without_npm_entry_is_rejected() {
         let root =
             std::env::temp_dir().join(format!("zeditor command test {}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         let shim = root.join("agent.cmd");
         fs::write(&shim, "@echo off\r\necho %1").unwrap();
 
-        let output = executable_command(&shim)
-            .unwrap()
-            .arg("ready")
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ready");
+        let error = executable_command(&shim)
+            .expect_err("non-npm cmd shim must not be executed through cmd.exe");
+        assert!(error.contains("无法安全地直接执行批处理文件"));
         fs::remove_dir_all(root).unwrap();
     }
 

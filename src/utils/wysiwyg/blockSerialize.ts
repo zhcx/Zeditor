@@ -231,7 +231,8 @@ function writeTable(writer: Writer, nodes: InlineNode[]): void {
       if (column > 0) writer.write(' | ');
       writer.openContainer(path, writer.length(), false);
       writer.containers[writer.containers.length - 1].escapePipes = true;
-      writer.write(serializeInlineNodes(node.children, { escapeLineStart: false, escapePipes: true }).replace(/\n/g, ' '));
+      // 表格单元格内的硬换行（<br> → \n）必须回写为 <br>，不能替换成空格，否则会静默丢失换行。
+      writer.write(serializeInlineNodes(node.children, { escapeLineStart: false, escapePipes: true }).replace(/\n/g, '<br>'));
     });
     writer.write(' |');
     if (rowIndex === 0) {

@@ -1,6 +1,6 @@
 import { AppIcon } from '../Icons/AppIcon';
 import { openBase64Document } from '../../services/textDocuments';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open as selectDirectory, save } from '@tauri-apps/plugin-dialog';
 import type {
@@ -45,6 +45,7 @@ export function WebDavHistoryDialog({
   const versions = store.versions;
   const documents = store.documents;
   const historyLoading = store.historyLoading;
+  const versionsDocumentId = store.versionsDocumentId;
   const loadDocuments = store.loadDocuments as (settings: WebDavSettings | S3Settings) => Promise<void>;
   const loadVersions = store.loadVersions as (documentId: string, settings: WebDavSettings | S3Settings) => Promise<void>;
   const downloadVersion = store.downloadVersion as (
@@ -57,6 +58,20 @@ export function WebDavHistoryDialog({
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [restoredPath, setRestoredPath] = useState('');
+  // 双击 / 连点防重入：一次打开动作未结束前忽略后续触发，避免版本竞态。
+  const openingRef = useRef(false);
+  // 打开时重置临时状态。采用「渲染期按 prop 变化调整 state」的官方模式，
+  // 避免在 effect 里同步 setState 触发级联渲染。
+  const [previousOpen, setPreviousOpen] = useState(open);
+  if (previousOpen !== open) {
+    setPreviousOpen(open);
+    if (open) {
+      setSelectedDocumentId(null);
+      setDownloadingId(null);
+      setError('');
+      setRestoredPath('');
+    }
+  }
 
   useEffect(() => {
     if (!open || !settings.enabled) return;
@@ -66,6 +81,28 @@ export function WebDavHistoryDialog({
       void loadVersions(currentDocumentId, settings);
     }
   }, [open, mode, settings, currentDocumentId, loadDocuments, loadVersions]);
+
+  // 全局模式默认选中第一个备份文档，并自动加载其版本列表（此前需手动点一下才加载）。
+  useEffect(() => {
+    if (!open || mode !== 'global' || !settings.enabled) return;
+    if (selectedDocumentId) return;
+    const first = documents[0]?.document_id;
+    if (!first || versionsDocumentId === first) return;
+    void loadVersions(first, settings);
+  }, [open, mode, settings, selectedDocumentId, documents, versionsDocumentId, loadVersions]);
+
+  // Esc 关闭对话框。
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setHistoryOpen(false);
+      onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose, setHistoryOpen]);
 
   if (!open) return null;
 
@@ -144,10 +181,17 @@ export function WebDavHistoryDialog({
 
   /** 双击文档行：加载该文档版本列表并直接打开最新版本。 */
   const openLatestVersion = async (document: WebDavDocumentSummary) => {
+    if (openingRef.current) return;
+    openingRef.current = true;
     setError('');
     try {
       await loadVersions(document.document_id, settings);
       const latestStore = provider === 's3' ? useS3Store.getState() : useWebDavStore.getState();
+      // 期间可能被另一次加载切换了版本列表，只有当前文档仍是目标时才读取。
+      if (latestStore.versionsDocumentId !== document.document_id) {
+        setError('版本列表已切换，请重试');
+        return;
+      }
       const latest = latestStore.versions[0];
       if (!latest) {
         setError('该文档暂无可打开的备份版本');
@@ -156,6 +200,8 @@ export function WebDavHistoryDialog({
       await openVersion(document.document_id, latest);
     } catch (openError) {
       setError(String(openError).slice(0, 240));
+    } finally {
+      openingRef.current = false;
     }
   };
 
@@ -216,7 +262,11 @@ export function WebDavHistoryDialog({
                 key={version.id}
                 className="webdav-version-row"
                 title="双击打开此版本"
-                onDoubleClick={() => void openVersion(activeDocumentId, version)}
+                onDoubleClick={() => {
+                  if (openingRef.current) return;
+                  openingRef.current = true;
+                  void openVersion(activeDocumentId, version).finally(() => { openingRef.current = false; });
+                }}
               >
                 <div className="webdav-version-meta">
                   <span className="webdav-version-time">

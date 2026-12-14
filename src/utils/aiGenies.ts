@@ -123,7 +123,8 @@ export function extractGenieTarget(view: EditorController, scope: GenieScope, fa
       const sepEnd = sepStart + match[0].length;
       if (sepEnd <= head) {
         start = sepEnd;
-      } else if (sepStart >= head) {
+      } else {
+        // 光标落在分隔空行内部时也取前一段：否则 start=0、end=docLength，整篇文档都被替换。
         end = sepStart;
         break;
       }

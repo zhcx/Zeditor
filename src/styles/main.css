@@ -362,7 +362,7 @@ select:focus-visible {
 }
 
 .titlebar-close:active {
-  background: color-mix(in srgb, var(--danger-color) 85%, #000);
+  background: color-mix(in srgb, var(--danger-color) 85%, var(--text-primary));
 }
 
 /* ── MenuBar inside titlebar — flat, no border, transparent bg ───── */
@@ -729,7 +729,7 @@ html.panel-resizing .preview-pane {
 
 .menu-option:active {
   background: var(--accent-hover);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 /* 单选菜单项：固定宽度的 ✓ 槽位让选中/未选中项文字始终左对齐；
@@ -756,7 +756,7 @@ html.panel-resizing .preview-pane {
   font-weight: 500;
 }
 
-.menu-option:active .menu-check { color: #ffffff; }
+.menu-option:active .menu-check { color: var(--on-accent); }
 
 .menu-option .shortcut {
   font-size: 11px;
@@ -4540,19 +4540,19 @@ textarea {
 /* Keep text selection unmistakable while retaining each theme's accent hue. */
 ::selection,
 [data-theme$="dark"] ::selection {
-  background: color-mix(in srgb, var(--accent-color) 48%, var(--bg-document, #ffffff));
+  background: color-mix(in srgb, var(--accent-color) 48%, var(--bg-document));
   color: var(--text-primary, var(--text-color));
 }
 
 .editor-content .cm-selectionBackground,
 .editor-content .cm-focused .cm-selectionBackground {
-  background: color-mix(in srgb, var(--accent-color) 52%, var(--bg-editor, var(--bg-document, #ffffff))) !important;
+  background: color-mix(in srgb, var(--accent-color) 52%, var(--bg-editor, var(--bg-document))) !important;
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--accent-color) 88%, transparent);
 }
 
 [data-theme$="dark"] ::selection {
   background: color-mix(in srgb, var(--accent-color) 64%, var(--bg-editor, #111827));
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 [data-theme$="dark"] .editor-content .cm-selectionBackground,
@@ -11095,7 +11095,7 @@ html[data-theme] .preview-container,
   cursor: not-allowed;
   box-shadow: none;
 }
-.webdav-action-spinner { border-color: #ffffff; border-top-color: transparent; }
+.webdav-action-spinner { border-color: currentColor; border-top-color: transparent; }
 
 /* 次按钮：浏览全部备份（中性次级） */
 .webdav-action-secondary {

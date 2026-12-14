@@ -4,7 +4,7 @@ use super::{
 };
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -202,7 +202,13 @@ fn status_name(code: &str) -> (&'static str, bool) {
 /// `ORIG_PATH\0` 字段。此前的实现把 ORIG_PATH 残段当作独立条目处理，
 /// 会在变更列表里产生一个不存在的“幽灵文件”（状态回退为 modified、
 /// 行数 0、diff 为空）。这里通过校验条目格式并显式消费第二字段修复。
-fn parse_porcelain_z(status: &str) -> Vec<(String, &'static str)> {
+struct PorcelainEntry {
+    path: String,
+    status: &'static str,
+    orig_path: Option<String>,
+}
+
+fn parse_porcelain_z(status: &str) -> Vec<PorcelainEntry> {
     let mut entries = Vec::new();
     let mut fields = status.split('\0').filter(|field| !field.is_empty());
     while let Some(field) = fields.next() {
@@ -221,12 +227,17 @@ fn parse_porcelain_z(status: &str) -> Vec<(String, &'static str)> {
             continue;
         }
         let path = field[3..].to_string();
+        let mut orig_path = None;
         if code.starts_with('R') || code.starts_with('C') {
-            // rename/copy 条目后面紧跟 ORIG_PATH 字段，跳过。
-            fields.next();
+            // rename/copy 条目后面紧跟 ORIG_PATH 字段；保留它用于冲突检查与补丁范围。
+            orig_path = fields.next().map(str::to_string);
         }
         let (state, _) = status_name(code);
-        entries.push((path, state));
+        entries.push(PorcelainEntry {
+            path,
+            status: state,
+            orig_path,
+        });
     }
     entries
 }
@@ -309,7 +320,9 @@ pub fn get_changes(session: &AgentSession) -> Result<AgentChangeSet, String> {
     };
 
     let mut files = Vec::new();
-    for (path, state) in parse_porcelain_z(&status) {
+    for entry in parse_porcelain_z(&status) {
+        let path = entry.path;
+        let state = entry.status;
         let mut state = state;
         let (additions_str, deletions_str) = stats_by_path
             .get(path.as_str())
@@ -360,6 +373,35 @@ pub fn apply_changes(
     if paths.is_empty() {
         return Ok(());
     }
+    let allowed: HashSet<&str> = changes.files.iter().map(|item| item.path.as_str()).collect();
+    for relative in &paths {
+        if !allowed.contains(relative.as_str()) {
+            return Err(format!("不允许应用未在 Agent 变更列表中的文件：{relative}"));
+        }
+        validate_repo_relative_path(relative)?;
+    }
+    // 取回 rename/copy 的旧路径：补丁与冲突检查必须同时覆盖旧路径，避免只新增
+    // 新文件却留下（或错误删除）原文件。
+    let mut orig_by_new: HashMap<String, String> = HashMap::new();
+    let status = git(worktree, &["status", "--porcelain=v1", "-z"])?;
+    for entry in parse_porcelain_z(&status) {
+        if let Some(orig) = entry.orig_path {
+            validate_repo_relative_path(&orig)?;
+            orig_by_new.insert(entry.path, orig);
+        }
+    }
+    let mut patch_paths = Vec::new();
+    let mut seen_paths = HashSet::new();
+    for relative in &paths {
+        if seen_paths.insert(relative.clone()) {
+            patch_paths.push(relative.clone());
+        }
+        if let Some(orig) = orig_by_new.get(relative) {
+            if seen_paths.insert(orig.clone()) {
+                patch_paths.push(orig.clone());
+            }
+        }
+    }
     for relative in &paths {
         let current = file_hash(&root.join(relative))?;
         let baseline = session
@@ -373,13 +415,51 @@ pub fn apply_changes(
             ));
         }
     }
+    for relative in &paths {
+        if let Some(orig) = orig_by_new.get(relative) {
+            let current = file_hash(&root.join(orig))?;
+            let baseline = session
+                .baseline_hashes
+                .get(orig)
+                .cloned()
+                .unwrap_or(None);
+            if current != baseline {
+                return Err(format!(
+                    "文件 {orig} 在 Agent 运行期间发生变化，已停止应用"
+                ));
+            }
+        }
+    }
+    // 拒绝符号链接目标的变更：补丁可能把任意符号链接写入工作区，绕过根目录边界。
+    for relative in &patch_paths {
+        let target = root.join(relative);
+        if fs::symlink_metadata(&target)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return Err(format!("拒绝通过补丁覆盖符号链接：{relative}"));
+        }
+        ensure_relative_path_stays_inside(root, relative)?;
+    }
 
     git(worktree, &["add", "-A"])?;
     let mut args = vec!["diff", "--cached", "--binary", "HEAD", "--"];
-    args.extend(paths.iter().map(String::as_str));
+    args.extend(patch_paths.iter().map(String::as_str));
     let patch = git(worktree, &args)?;
     if patch.trim().is_empty() {
         return Ok(());
+    }
+    let has_symlink_patch = patch.lines().any(|line| {
+        (line.starts_with("index ") && line.trim_end().ends_with(" 120000"))
+            || ["new file mode ", "deleted file mode ", "new mode ", "old mode "]
+                .iter()
+                .any(|prefix| {
+                    line.strip_prefix(prefix)
+                        .is_some_and(|mode| mode.trim() == "120000")
+                })
+    });
+    if has_symlink_patch {
+        return Err("拒绝应用包含符号链接模式的补丁".into());
     }
     let patch_path = worktree.join(".zeditor-agent-result.patch");
     fs::write(&patch_path, patch.as_bytes()).map_err(|error| error.to_string())?;
@@ -403,13 +483,58 @@ pub fn apply_changes(
         "Zeditor Agent applied changes",
         "--",
     ];
-    commit_args.extend(paths.iter().map(String::as_str));
+    commit_args.extend(patch_paths.iter().map(String::as_str));
     git(worktree, &commit_args)?;
     session.base_commit = git(worktree, &["rev-parse", "HEAD"])?.trim().to_string();
-    for relative in paths {
+    for relative in &paths {
         session
             .baseline_hashes
             .insert(relative.clone(), file_hash(&root.join(relative))?);
+    }
+    for relative in &paths {
+        if let Some(orig) = orig_by_new.get(relative) {
+            session.baseline_hashes.remove(orig);
+        }
+    }
+    Ok(())
+}
+
+fn validate_repo_relative_path(relative: &str) -> Result<(), String> {
+    let path = Path::new(relative);
+    if relative.is_empty() || !path.is_relative() {
+        return Err(format!("不允许绝对路径或不安全路径：{relative}"));
+    }
+    let mut has_normal = false;
+    for component in path.components() {
+        match component {
+            std::path::Component::Normal(_) => has_normal = true,
+            _ => return Err(format!("不允许包含 . 或 .. 的变更路径：{relative}")),
+        }
+    }
+    if !has_normal {
+        return Err(format!("不允许空的变更路径：{relative}"));
+    }
+    Ok(())
+}
+
+fn ensure_relative_path_stays_inside(root: &Path, relative: &str) -> Result<(), String> {
+    let root_canonical = fs::canonicalize(root).map_err(|error| error.to_string())?;
+    let mut current = root.to_path_buf();
+    for component in Path::new(relative).components() {
+        current.push(component);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!("拒绝写入符号链接路径：{relative}"));
+            }
+            Ok(meta) if meta.is_dir() => {
+                let canonical = fs::canonicalize(&current).map_err(|error| error.to_string())?;
+                if !canonical.starts_with(&root_canonical) {
+                    return Err(format!("拒绝写入工作区之外的路径：{relative}"));
+                }
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
     }
     Ok(())
 }
@@ -466,8 +591,12 @@ mod tests {
         let entries = parse_porcelain_z(status);
 
         assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0], ("renamed.md".to_string(), "renamed"));
-        assert_eq!(entries[1], ("notes.md".to_string(), "modified"));
+        assert_eq!(entries[0].path, "renamed.md");
+        assert_eq!(entries[0].status, "renamed");
+        assert_eq!(entries[0].orig_path.as_deref(), Some("original.md"));
+        assert_eq!(entries[1].path, "notes.md");
+        assert_eq!(entries[1].status, "modified");
+        assert!(entries[1].orig_path.is_none());
     }
 
     #[test]

@@ -1271,8 +1271,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const performance = assessDocumentPerformance(current.content, current.fileVersion?.size, latest.performance);
     const forceSource = Boolean(performance?.lightweight) || isCodeFile(latest.path);
-    documentHistory.get(conflict.tabId).clear();
-    if ((!forceSource || get().mode !== 'wysiwyg') && get().activeTabId === conflict.tabId && get().editorView?.getValue() === latest.content) {
+    // 若编辑器里仍有未同步的改动，直接载入磁盘版本会静默丢失并清空撤销历史：先拒绝并提示。
+    if (get().activeTabId === conflict.tabId && get().editorView && get().editorView!.getValue() !== latest.content) {
+      get().setUploadStatus('error', 0, '编辑器中仍有未保存修改，无法安全载入磁盘版本，请先保存或手动合并。');
+      return;
+    }
+    if (get().activeTabId === conflict.tabId) documentHistory.get(conflict.tabId).clear();
+    if (get().activeTabId === conflict.tabId && (!forceSource || get().mode !== 'wysiwyg')) {
       get().editorView?.resetValue?.(current.content);
     }
     set(state => ({

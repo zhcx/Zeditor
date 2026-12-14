@@ -190,7 +190,8 @@ test('desktop side whitelists image extensions and exposes both import commands'
   assert.match(commands, /pub async fn import_image_bytes/);
   // 媒体导入复用同一套目录与命名逻辑，仍然保留原有提示文案
   assert.match(commands, /assets_target_dir\(&document_path, assets_dir, "媒体"\)/);
-  assert.match(commands, /reserve_asset_name\(&target_dir, &safe_name, source_meta\.len\(\), "媒体"\)/);
+  // 媒体导入复用同一套目录、命名与内容哈希去重逻辑。
+  assert.match(commands, /reserve_asset_name\(&target_dir, &safe_name, &source_hash, "媒体"\)/);
   assert.match(commands, /仅支持导入视频或音频文件/);
   // 提示文案改为按 label 拼装，运行时仍然输出“同名媒体文件过多，请重命名后再导入”
   assert.match(commands, /format!\("同名\{label\}文件过多，请重命名后再导入"\)/);

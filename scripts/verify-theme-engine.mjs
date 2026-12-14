@@ -60,7 +60,7 @@ const KEY_TOKENS = [
   'text-primary', 'text-secondary', 'text-muted', 'text-color',
   'border', 'border-strong', 'brand-color', 'accent-color', 'accent-hover',
   'success-color', 'warning-color', 'danger-color', 'info-color',
-  'code-bg', 'code-text', 'code-title',
+  'code-bg', 'code-text', 'code-title', 'overlay-bg', 'font-reading',
 ];
 const registryIdFor = (bundle, mode) => {
   const manifest = bundle.manifest;

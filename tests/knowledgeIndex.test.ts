@@ -55,7 +55,8 @@ test('扫描期间的增量编辑不会被旧磁盘快照覆盖', async () => {
   service.upsert('C:/vault/a.md', '# 最新内容');
   release(tree('C:/vault', [], ['a.md']));
   const result = await scanning;
-  assert.equal(result.cancelled, true);
+  // 增量编辑不再中断整库扫描，而是在收尾时合并，因此扫描应正常完成。
+  assert.equal(result.cancelled, false);
   assert.equal(service.get('C:/vault/a.md')?.title, '最新内容');
 });
 

@@ -102,7 +102,6 @@ export function ImageOptionsModal({ onClose, onInsert, onInsertLocal }: { onClos
         const result = await invoke<string>('upload_image', {
           filePath: selected,
           service,
-          settings,
         });
 
         setUploadStatus('success', 100, '上传成功');

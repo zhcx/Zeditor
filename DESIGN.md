@@ -180,10 +180,10 @@ Zeditor 应该像一件安静、可靠的写作工具：内容优先、 chrome �
 
 旗舰浅色主题使用 frontmatter 中的字面值。旗舰深色主题覆盖为：
 
-- canvas `#171B22`，sidebar `#1D232D`，editor `#202733`；
-- primary / focus `#6EA8FE`，on-primary `#101828`，brand `#6EA8FE`；
-- ink `#E6EBF2`，ink-secondary `#A0AABA`，ink-muted `#7F8A9E`；
-- hairline `#303947`，success `#3FB982`，warning `#E5AE55`，danger `#F07178`。
+- canvas `#0F172A`，sidebar `#131C2E`，editor `#151E2E`；
+- primary / focus `#60A5FA`，on-primary `#101828`，brand `#93C5FD`；
+- ink `#E6EEF8`，ink-secondary `#B8C5D6`，ink-muted `#94A3B8`；
+- hairline `#2C3B52`，success `#4ADE80`，warning `#FBBF24`，danger `#F87171`。
 
 `brand-color` 只用于品牌识别，`accent-color` 用于交互。实心按钮使用 `accent-solid` / `accent-solid-hover`；文字链接和状态文字使用 `accent-text` / `success-text` / `warning-text` / `danger-text`。原始 `text-secondary` / `text-muted` 保留指定色值，UI 实际使用派生的 `secondary-text` / `muted-text`，避免浅色侧栏上的弱化文字低于 AA。这些派生 Token 由 `src/themes/colorTokens.ts` 自动保证对比度，深色主题使用 Notion 深色中性色板与同一强调蓝。
 

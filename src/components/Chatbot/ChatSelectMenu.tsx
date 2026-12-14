@@ -32,10 +32,18 @@ export function ChatSelectMenu({
   footer,
 }: ChatSelectMenuProps) {
   const [open, setOpen] = useState(false);
+  const [prevDisabled, setPrevDisabled] = useState(disabled);
   const rootRef = useRef<HTMLDivElement>(null);
+  // disabled 时强制视作收起，避免仅靠 effect 清零内部状态。
+  const isOpen = open && !disabled;
+  // disabled 变为 true 时清空内部 open，避免恢复可用后弹层意外重现（渲染期调整状态）。
+  if (prevDisabled !== disabled) {
+    setPrevDisabled(disabled);
+    if (disabled) setOpen(false);
+  }
 
   useEffect(() => {
-    if (!open) return;
+    if (!isOpen) return;
     const closeOutside = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -48,7 +56,7 @@ export function ChatSelectMenu({
       document.removeEventListener('pointerdown', closeOutside);
       document.removeEventListener('keydown', closeOnEscape);
     };
-  }, [open]);
+  }, [isOpen]);
 
   return (
     <div ref={rootRef} className={`chat-select-menu ${className}`}>
@@ -59,13 +67,13 @@ export function ChatSelectMenu({
         disabled={disabled}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
-        aria-expanded={open}
+        aria-expanded={isOpen}
         title={label}
       >
         <span>{label}</span>
         <AppIcon name="chevronDown" size={20}  />
       </button>
-      {open && (
+      {isOpen && (
         <div className={`chat-select-popover placement-${placement}`} role="listbox" aria-label={ariaLabel}>
           <div className="chat-select-options">
             {options.map((option) => (
@@ -75,7 +83,9 @@ export function ChatSelectMenu({
                 aria-selected={option.value === value}
                 className={`${option.value === value ? 'selected' : ''} ${option.tone || ''}`}
                 key={option.value}
+                disabled={disabled}
                 onClick={() => {
+                  if (disabled) return;
                   onChange(option.value);
                   setOpen(false);
                 }}

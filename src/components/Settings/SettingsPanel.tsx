@@ -761,6 +761,9 @@ export function SettingsPanel() {
                               ))}
                             </fieldset>
                           ))}
+                          <p className="theme-settings-note">
+                            带透明度的 token（border-soft、hover、active、selected、accent-soft 等）由基础色派生，不支持单独设置透明度。
+                          </p>
                           <div className="theme-settings-actions">
                             <button type="button" className="theme-settings-reset" disabled={!hasThemeOverrides(themeId, overrides)} onClick={resetThemeTokens}>
                               恢复默认
@@ -2015,12 +2018,14 @@ export function SettingsPanel() {
                   min="1"
                   max="365"
                   value={localSettings.explorer.history_retention_days}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const parsed = Number.parseInt(e.target.value, 10);
+                    const next = Number.isFinite(parsed) ? Math.min(365, Math.max(1, parsed)) : 30;
                     setLocalSettings({
                       ...localSettings,
-                      explorer: { ...localSettings.explorer, history_retention_days: parseInt(e.target.value) || 30 },
-                    })
-                  }
+                      explorer: { ...localSettings.explorer, history_retention_days: next },
+                    });
+                  }}
                 />
               </div>
               <SettingToggle
@@ -2041,12 +2046,14 @@ export function SettingsPanel() {
                     min="1"
                     max="30"
                     value={localSettings.explorer.refresh_interval_seconds}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const parsed = Number.parseInt(e.target.value, 10);
+                      const next = Number.isFinite(parsed) ? Math.min(30, Math.max(1, parsed)) : 5;
                       setLocalSettings({
                         ...localSettings,
-                        explorer: { ...localSettings.explorer, refresh_interval_seconds: parseInt(e.target.value) || 5 },
-                      })
-                    }
+                        explorer: { ...localSettings.explorer, refresh_interval_seconds: next },
+                      });
+                    }}
                   />
                 </div>
               )}

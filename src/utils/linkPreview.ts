@@ -73,6 +73,8 @@ export function resolveLocalHref(href: string, documentPath?: string | null): st
   }
   if (!clean || clean.startsWith('//') || clean.startsWith('\\\\')) return null;
   const normalizedClean = clean.replace(/\\/g, '/');
+  // 反斜杠+斜杠的 /\\server/share 归一化后会变成 //server/share，须再拦一次。
+  if (normalizedClean.startsWith('//')) return null;
   if (/^[a-zA-Z]:\//.test(normalizedClean)) return normalizedClean;
   if (normalizedClean.startsWith('/')) return normalizedClean;
   const base = documentPath ? dirname(documentPath) : '';
@@ -162,6 +164,7 @@ export function attachLinkPreview(root: HTMLElement, options: LinkPreviewOptions
         const snippet = payload.snippet ? `<div class="zeditor-link-preview-snippet">${escapeHtml(payload.snippet)}</div>` : '';
         show(anchor, `<div class="zeditor-link-preview-title">${escapeHtml(payload.title || localPath)}</div>${snippet}<div class="zeditor-link-preview-hint">点击打开</div>`);
       } catch {
+        if (pending !== localPath) return;
         show(anchor, `<div class="zeditor-link-preview-title">${escapeHtml(localPath)}</div><div class="zeditor-link-preview-hint">本地链接（点击打开）</div>`);
       }
     }, delay);

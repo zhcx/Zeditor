@@ -9,7 +9,7 @@ import { formatWebSearchContext, formatWebSearchMarkdown, performWebSearch, type
 import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import MarkdownIt from 'markdown-it';
-import { readStoredStringArray } from '../../utils/storage';
+import { readStoredStringArray, WORKSPACE_ROOTS_CHANGED_EVENT } from '../../utils/storage';
 import { sanitizeRenderedHtml } from '../../utils/safeHtml';
 import { AgentPanel, RuntimeTabs } from './AgentPanel';
 import { ChatSelectMenu } from './ChatSelectMenu';
@@ -102,17 +102,27 @@ function ApiChatPanel({ onRuntimeChange }: { onRuntimeChange: (runtime: AIRuntim
     content,
   }), [activeTab?.title, activeTabId, content, currentFile]);
   const currentDocumentKey = automaticContext?.key || `${activeTabId || currentFile || 'untitled'}:untitled`;
+  // 工作区根目录在运行中可能切换；订阅变更事件让配置随之刷新，而不是挂载时一次性读取后永久陈旧。
+  const [workspaceRoot, setWorkspaceRoot] = useState<string>(() => readStoredStringArray('zeditor.workspace-roots')[0] ?? '');
+  useEffect(() => {
+    const syncWorkspaceRoot = () => setWorkspaceRoot(readStoredStringArray('zeditor.workspace-roots')[0] ?? '');
+    window.addEventListener('storage', syncWorkspaceRoot);
+    window.addEventListener(WORKSPACE_ROOTS_CHANGED_EVENT, syncWorkspaceRoot);
+    return () => {
+      window.removeEventListener('storage', syncWorkspaceRoot);
+      window.removeEventListener(WORKSPACE_ROOTS_CHANGED_EVENT, syncWorkspaceRoot);
+    };
+  }, []);
   const workspaceConfig = useMemo(() => {
     try {
-      const roots = readStoredStringArray('zeditor.workspace-roots');
-      const key = roots[0] ? `zeditor.workspace-ai-config:${roots[0]}` : '';
+      const key = workspaceRoot ? `zeditor.workspace-ai-config:${workspaceRoot}` : '';
       if (!key) return { key };
       const saved = JSON.parse(localStorage.getItem(key) || '{}') as { provider?: AIProviderId; model?: string };
       return { key, ...saved };
     } catch {
       return { key: '' };
     }
-  }, []);
+  }, [workspaceRoot]);
   const workspaceConfigKey = workspaceConfig.key;
   // 合并各服务商的档案：优先使用 provider_profiles，其次兼容旧版 provider_api_keys
   // 与设置页顶层的 api_key，避免老配置里的密钥被漏判为「未配置」。
@@ -172,6 +182,8 @@ function ApiChatPanel({ onRuntimeChange }: { onRuntimeChange: (runtime: AIRuntim
   const listRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const composerResizeRef = useRef({ active: false, startY: 0, startHeight: 84 });
+  // 联网搜索的可取消句柄：取消信号贯穿 performWebSearch，并在会话被切换时丢弃迟到结果。
+  const sendAbortRef = useRef<AbortController | null>(null);
   const [inputValue, setInputValue] = useState('');
   const [composerHeight, setComposerHeight] = useState(84);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
@@ -244,32 +256,65 @@ function ApiChatPanel({ onRuntimeChange }: { onRuntimeChange: (runtime: AIRuntim
     return () => window.removeEventListener('mousedown', closeHistory);
   }, [historyOpen]);
 
+  const abortWebSearch = useCallback(() => {
+    sendAbortRef.current?.abort();
+    sendAbortRef.current = null;
+    setWebSearchLoading(false);
+  }, []);
+
+  // 卸载时中断仍在进行的联网搜索，避免悬空请求与状态更新。
+  useEffect(() => () => { sendAbortRef.current?.abort(); }, []);
+
   const handleSend = useCallback(async () => {
     const text = inputValue.trim();
     if ((!text && pendingAttachments.length === 0) || chatbotLoading || webSearchLoading) return;
 
+    // 记录发送时的会话；搜索是异步的，期间用户可能新建或切换会话。
+    const conversationAtSend = useAIStore.getState().activeChatConversationId;
     const attachments = pendingAttachments.length > 0 ? [...pendingAttachments] : undefined;
     // Give instant feedback before any network-bound search work begins.
     setPendingAttachments([]);
     setInputValue('');
     setComposerHeight(84);
 
+    // 取消 / 切会话时把已被清空的草稿放回输入框，避免用户输入丢失。
+    const restoreDraft = () => {
+      setInputValue((previous) => previous || text);
+      if (attachments) setPendingAttachments((previous) => (previous.length > 0 ? previous : attachments));
+    };
+
     let searchPreview: WebSearchResponse | undefined;
     let searchContext: string | undefined;
     if (webSearchEnabled && webSearchActive && text) {
+      const controller = new AbortController();
+      sendAbortRef.current = controller;
       setWebSearchLoading(true);
       try {
-        const search = await performWebSearch(text, settings.web_search);
+        const search = await performWebSearch(text, settings.web_search, controller.signal);
+        // 用户取消，或搜索期间切换了会话：丢弃结果，不把内容注入错误的会话。
+        if (controller.signal.aborted || useAIStore.getState().activeChatConversationId !== conversationAtSend) {
+          restoreDraft();
+          return;
+        }
         searchPreview = search;
         searchContext = formatWebSearchContext(search);
       } catch (error) {
-        setInputValue(text);
-        if (attachments) setPendingAttachments(attachments);
+        if (controller.signal.aborted) {
+          restoreDraft();
+          return;
+        }
+        restoreDraft();
         window.alert(`网络搜索失败：${String(error)}`);
         return;
       } finally {
+        if (sendAbortRef.current === controller) sendAbortRef.current = null;
         setWebSearchLoading(false);
       }
+    }
+    // 搜索结束到真正发送之间也可能切换会话，再校验一次。
+    if (useAIStore.getState().activeChatConversationId !== conversationAtSend) {
+      restoreDraft();
+      return;
     }
     sendChatMessage(text, attachments, { provider: chatProvider, model: chatModel, searchContext, searchPreview, workspaceContext });
   }, [inputValue, pendingAttachments, chatbotLoading, sendChatMessage, chatProvider, chatModel, settings.web_search, webSearchActive, webSearchEnabled, webSearchLoading, workspaceContext]);
@@ -622,11 +667,11 @@ function ApiChatPanel({ onRuntimeChange }: { onRuntimeChange: (runtime: AIRuntim
           <div className="chatbot-toolbar-spacer" />
           <button
             className="chatbot-send-btn"
-            disabled={webSearchLoading || (!chatbotLoading && (!inputValue.trim() && pendingAttachments.length === 0))}
-            onClick={chatbotLoading ? stopChatMessage : handleSend}
-            title={chatbotLoading ? '终止生成' : webSearchLoading ? '正在联网搜索' : '发送消息'}
+            disabled={!chatbotLoading && !webSearchLoading && (!inputValue.trim() && pendingAttachments.length === 0)}
+            onClick={chatbotLoading ? stopChatMessage : webSearchLoading ? abortWebSearch : handleSend}
+            title={chatbotLoading ? '终止生成' : webSearchLoading ? '取消联网搜索' : '发送消息'}
           >
-            <span className="chatbot-toolbar-icon"><ComposerIcon type={chatbotLoading ? 'stop' : 'send'} /></span>
+            <span className="chatbot-toolbar-icon"><ComposerIcon type={chatbotLoading || webSearchLoading ? 'stop' : 'send'} /></span>
           </button>
         </div>
         <textarea

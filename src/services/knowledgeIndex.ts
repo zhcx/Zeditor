@@ -11,9 +11,11 @@ const MAX_SCAN_FILES = 3000;
 export class KnowledgeIndexService {
   private index = new MetadataIndex();
   private generation = 0;
-  private scanning = false;
   private completedScan = false;
   private invoker: Invoker;
+  /** 扫描进行中发生的增量编辑，扫描收尾时合并进新索引，避免旧快照覆盖。 */
+  private pendingUpserts = new Map<string, NoteMetadata>();
+  private pendingRemovals = new Set<string>();
 
   constructor(invoker: Invoker = invoke as Invoker) {
     this.invoker = invoker;
@@ -37,40 +39,40 @@ export class KnowledgeIndexService {
   calendar(month: string) { return this.index.calendar(month); }
   graph() { return this.index.graph(); }
 
-  private cancelActiveScan(): void {
-    if (!this.scanning) return;
-    this.generation += 1;
-    this.scanning = false;
-  }
-
   upsert(path: string, content: string): void {
-    this.cancelActiveScan();
-    this.index.upsert(parseNoteMetadata(path, content));
+    const metadata = parseNoteMetadata(path, content);
+    this.pendingRemovals.delete(path);
+    this.pendingUpserts.set(path, metadata);
+    this.index.upsert(metadata);
   }
 
   remove(path: string): void {
-    this.cancelActiveScan();
+    this.pendingUpserts.delete(path);
+    this.pendingRemovals.add(path);
     this.index.remove(path);
   }
 
   rename(oldPath: string, newPath: string, content?: string): void {
-    this.cancelActiveScan();
     const existing = this.index.get(oldPath);
     if (!existing) return;
+    this.pendingRemovals.add(oldPath);
+    this.pendingUpserts.delete(oldPath);
     this.index.remove(oldPath);
-    this.index.upsert(content === undefined
+    const renamed = content === undefined
       ? { ...existing, path: normalizeNotePath(newPath) }
-      : parseNoteMetadata(newPath, content, existing.modifiedAt));
+      : parseNoteMetadata(newPath, content, existing.modifiedAt);
+    this.pendingUpserts.set(newPath, renamed);
+    this.index.upsert(renamed);
   }
 
   cancel(): void {
     this.generation += 1;
-    this.scanning = false;
   }
 
   async scan(root: string): Promise<{ scanned: number; errors: string[]; cancelled?: boolean; truncated?: boolean }> {
     const generation = ++this.generation;
-    this.scanning = true;
+    this.pendingUpserts.clear();
+    this.pendingRemovals.clear();
     const next = new MetadataIndex();
     const errors: string[] = [];
     const queue = [root];
@@ -110,8 +112,12 @@ export class KnowledgeIndexService {
     }
     truncated = truncated || queue.length > 0;
     if (generation === this.generation) {
+      // 合并扫描期间发生的编辑/删除，避免整库扫描的旧快照抹掉用户刚保存的内容。
+      for (const path of this.pendingRemovals) next.remove(path);
+      for (const metadata of this.pendingUpserts.values()) next.upsert(metadata);
+      this.pendingUpserts.clear();
+      this.pendingRemovals.clear();
       this.index = next;
-      this.scanning = false;
       this.completedScan = true;
       return { scanned, errors, cancelled: false, truncated };
     }

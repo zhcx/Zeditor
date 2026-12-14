@@ -442,19 +442,47 @@ export function DocumentSwitcher({ onClose, onRevealActivityView, query, onQuery
       if (request !== searchSequence.current) return;
       setDiffState({ fingerprint, diffs: response.diffs, applied: response.applied });
       setWorkspaceSearch({ fingerprint, matches: response.matches, files: response.files, scannedFiles: response.scanned_files, truncated: response.truncated, error: '' });
-      // 写入后重新检索一次，让列表反映替换后的真实内容。
-      if (applyReplace) await runWorkspaceSearch();
+      if (applyReplace) {
+        // 批量替换改的是磁盘文件；已打开的标签页仍持有旧内容，需要从磁盘重载。
+        // 有未保存修改（modified）的标签页绝不静默覆盖，改为提示用户手动核对。
+        const normalizePath = (value: string) => value.replace(/\\/g, '/').toLowerCase();
+        const changedPaths = new Set(response.diffs.map(diff => normalizePath(diff.path)));
+        const state = useAppStore.getState();
+        const conflicted: string[] = [];
+        for (const tab of state.tabs) {
+          if (!tab.path || !changedPaths.has(normalizePath(tab.path))) continue;
+          if (tab.modified || !tab.encoding) { conflicted.push(tab.title); continue; }
+          try {
+            await state.reopenTabWithEncoding(tab.id, tab.encoding);
+          } catch {
+            conflicted.push(tab.title);
+          }
+        }
+        if (conflicted.length) {
+          window.alert(`${t('以下已打开标签页有未保存修改或刷新失败，请手动核对是否有冲突', language)}：\n${conflicted.join('\n')}`);
+        }
+        // 写入后重新检索一次，让列表反映替换后的真实内容。
+        await runWorkspaceSearch();
+      }
     } catch (error) {
       if (request !== searchSequence.current) return;
       setWorkspaceSearch({ fingerprint, matches: [], files: [], scannedFiles: 0, truncated: false, error: String(error) });
       setDiffState(null);
     }
-  }, [canSearchWorkspace, searchOptions, fingerprint, replaceWith, runWorkspaceSearch]);
+  }, [canSearchWorkspace, searchOptions, fingerprint, replaceWith, runWorkspaceSearch, language]);
 
   const confirmReplace = () => {
     if (!replaceWith) return;
-    const matches = activeSearch?.matches.length ?? 0;
-    if (!window.confirm(`${t('确认替换', language)}：${matches} ${t('处匹配', language)}`)) return;
+    // 优先用 Diff 预览的 replacements 汇总：它是实际会被替换的处数，不受 matches 2000 条上限影响。
+    // 未预览时退回 matches.length，并明确提示可能已达预览上限。
+    const diffReady = diffState?.fingerprint === fingerprint;
+    const total = diffReady
+      ? activeDiffs.reduce((sum, diff) => sum + diff.replacements, 0)
+      : (activeSearch?.matches.length ?? 0);
+    const capped = !diffReady && Boolean(activeSearch?.truncated);
+    const detail = diffReady ? `（${activeDiffs.length} ${t('个文件', language)}）` : '';
+    const note = capped ? `（${t('已达预览上限，实际可能更多，建议先点击“预览 Diff”', language)}）` : '';
+    if (!window.confirm(`${t('确认替换', language)}：${total} ${t('处匹配', language)}${detail}${note}`)) return;
     void runReplaceSearch(true);
   };
 

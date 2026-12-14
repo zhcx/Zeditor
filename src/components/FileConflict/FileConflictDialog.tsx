@@ -14,12 +14,14 @@ interface FileConflictDialogProps {
 
 export function FileConflictDialog({ conflict, onReload, onOpenDiskCopy, onSaveCopy, onOverwrite, onClose }: FileConflictDialogProps) {
   const [confirmedConflict, setConfirmedConflict] = useState<string | null>(null);
+  const [confirmedReload, setConfirmedReload] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
   const dialogRef = useModalFocus<HTMLElement>(true, () => { if (!busy) onClose(); });
   const diskExists = conflict.diskExists;
   const conflictKey = `${conflict.tabId}:${conflict.diskFileVersion?.sha256 || 'missing'}:${conflict.localContent}`;
   const confirmOverwrite = confirmedConflict === conflictKey;
+  const reloadConfirmed = confirmedReload === conflictKey;
 
   const confirmAndOverwrite = async () => {
     if (!confirmOverwrite) {
@@ -29,6 +31,23 @@ export function FileConflictDialog({ conflict, onReload, onOpenDiskCopy, onSaveC
     setBusy(true);
     try {
       await onOverwrite();
+    } catch (caught) {
+      setError({ key: conflictKey, message: String(caught) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // 重载磁盘版本会丢弃本地未保存内容：先二次确认，且用 busy 防止重复点击/乱序返回。
+  const confirmAndReload = async () => {
+    if (busy) return;
+    if (!reloadConfirmed) {
+      setConfirmedReload(conflictKey);
+      return;
+    }
+    setBusy(true);
+    try {
+      await onReload();
     } catch (caught) {
       setError({ key: conflictKey, message: String(caught) });
     } finally {
@@ -69,8 +88,8 @@ export function FileConflictDialog({ conflict, onReload, onOpenDiskCopy, onSaveC
           <button type="button" disabled={busy} onClick={onSaveCopy}>另存我的版本…</button>
           {conflict.diskContent !== null && <button type="button" disabled={busy} onClick={onOpenDiskCopy}>在新标签页打开磁盘版本</button>}
           {conflict.diskContent !== null
-            ? <button type="button" disabled={busy} onClick={onReload}>重新载入磁盘版本</button>
-            : !diskExists && <button type="button" disabled={busy} onClick={onReload}>保留本地版本并另存</button>}
+            ? <button type="button" disabled={busy} onClick={() => { void confirmAndReload(); }}>{busy ? '正在载入…' : reloadConfirmed ? '再次确认：重新载入磁盘版本' : '重新载入磁盘版本'}</button>
+            : !diskExists && <button type="button" disabled={busy} onClick={() => { void confirmAndReload(); }}>{busy ? '正在载入…' : reloadConfirmed ? '再次确认：保留本地版本并另存' : '保留本地版本并另存'}</button>}
           {conflict.diskContent !== null && (
             <button className="file-conflict-overwrite" type="button" disabled={busy} onClick={() => { void confirmAndOverwrite(); }}>
               {busy ? '正在保存…' : confirmOverwrite ? '再次确认：覆盖磁盘文件' : '审阅后覆盖磁盘文件'}
