@@ -19,6 +19,7 @@ export interface BlockSourceEditorProps {
 
 export function BlockSourceEditor({ title, source, onApply, onClose, onDraftChange, initialSelection }: BlockSourceEditorProps) {
   const [draft, setDraft] = useState(source);
+  const [prevSource, setPrevSource] = useState(source);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftChangeRef = useRef(onDraftChange);
   const mountedRef = useRef(true);
@@ -40,6 +41,17 @@ export function BlockSourceEditor({ title, source, onApply, onClose, onDraftChan
     setDraft(next);
     draftChangeRef.current?.(next);
   };
+
+  // 外部源码更新（例如协同/重新解析）时同步草稿：渲染期调整状态，避免 effect 里 setState。
+  if (prevSource !== source) {
+    setPrevSource(source);
+    setDraft(source);
+  }
+
+  // 外部源码变了，之前登记的未保存草稿已过期，通知父级清空。
+  useEffect(() => {
+    draftChangeRef.current?.(null);
+  }, [source]);
 
   useEffect(() => {
     textareaRef.current?.focus();

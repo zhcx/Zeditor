@@ -60,26 +60,28 @@ export function extractRootVars(css: string): Record<string, string> {
  * 注意：assertThemeByteSize 以字符数近似字节数（主题文件以 ASCII 色值/变量名为主，
  * 2 MiB 上限下该近似足够作为体积护栏；精确字节约束由文件系统调用方负责）。
  */
+const utf8ByteLength = (text: string): number => new TextEncoder().encode(text).length;
+
 export function parseThemeFiles(files: ThemeSourceFiles): ThemeFileBundle {
   const manifest = parseThemeManifest(files.manifest);
-  assertThemeByteSize(files.manifest.length, 'manifest.json');
+  assertThemeByteSize(utf8ByteLength(files.manifest), 'manifest.json');
 
   const varsByMode: Partial<Record<ThemeMode, Record<string, string>>> = {};
   if (files.lightCss !== undefined) {
     assertThemeCssSafe(files.lightCss);
-    assertThemeByteSize(files.lightCss.length, manifest.light ?? LIGHT_CSS_FILE);
+    assertThemeByteSize(utf8ByteLength(files.lightCss), manifest.light ?? LIGHT_CSS_FILE);
     varsByMode.light = extractRootVars(files.lightCss);
   }
   if (files.darkCss !== undefined) {
     assertThemeCssSafe(files.darkCss);
-    assertThemeByteSize(files.darkCss.length, manifest.dark ?? DARK_CSS_FILE);
+    assertThemeByteSize(utf8ByteLength(files.darkCss), manifest.dark ?? DARK_CSS_FILE);
     varsByMode.dark = extractRootVars(files.darkCss);
   }
 
   let exportCss: string | undefined;
   if (files.exportCss !== undefined) {
     assertThemeCssSafe(files.exportCss);
-    assertThemeByteSize(files.exportCss.length, manifest.export ?? EXPORT_CSS_FILE);
+    assertThemeByteSize(utf8ByteLength(files.exportCss), manifest.export ?? EXPORT_CSS_FILE);
     exportCss = files.exportCss;
   }
 

@@ -163,8 +163,8 @@ test('残留失效代理时自动降级为直连，并把真实原因透出', ()
   assert.match(client, /std::error::Error::source\(error\)/);
   // 传输层失败必须归类为瞬时故障，否则顺序回退与直连兜底都会被跳过
   assert.match(client, /"error sending request",/);
-  // 拉取模型列表同样要具备兜底能力（该文件为 CRLF 换行，断言不依赖行尾）
-  assert.match(client, /pub async fn fetch_models\(api_key: &str, api_endpoint: &str\) -> Result<Vec<String>, String>/);
+  // 拉取模型列表同样要具备兜底能力，并支持按 provider 区分鉴权头（含 Anthropic x-api-key）
+  assert.match(client, /pub async fn fetch_models\(\s*api_key: &str,\s*api_endpoint: &str,\s*provider: Option<&str>,?\s*\) -> Result<Vec<String>, String>/);
   assert.match(client, /let mut candidates: Vec<\(Client, bool\)> = vec!\[\(primary, false\)\];/);
   assert.match(client, /请求模型列表失败: \{last_error\}/);
 });

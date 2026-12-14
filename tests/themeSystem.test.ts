@@ -186,13 +186,13 @@ test('⑧ public/theme-boot-data.js：生成产物含 window.__ZEDITOR_THEME_BOO
   assert.match(data, /window\.__ZEDITOR_THEME_BOOT__/);
   assert.match(data, /Object\.freeze/);
   // 明亮 Clean Paper
-  assert.match(data, /"#F5F7FA"/, 'light bg-app');
+  assert.match(data, /"#F6F7F9"/, 'light bg-app');
   assert.match(data, /"#2563EB"/, 'light accent-color');
   assert.match(data, /"#1E293B"/, 'light text-primary');
   // 深色 Midnight Slate
-  assert.match(data, /"#111827"/, 'dark bg-app');
+  assert.match(data, /"#0F172A"/, 'dark bg-app');
   assert.match(data, /"#60A5FA"/, 'dark accent-color');
-  assert.match(data, /"#E5EDF7"/, 'dark text-primary');
+  assert.match(data, /"#E6EEF8"/, 'dark text-primary');
   // 不应残留旧 Notion 色板关键值
   assert.ok(!data.includes('#2383e2'), '不应残留旧强调色 #2383e2');
   assert.ok(!data.includes('#191919'), '不应残留旧深色画布 #191919');

@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { DocxImage } from './docxExport.ts';
+import { assertSafeRemoteImageUrl } from './remoteImageUrlGuard.ts';
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
@@ -31,7 +32,16 @@ async function decodeImage(dataUrl: string): Promise<DocxImage> {
 export async function loadDocxImage(source: string, documentPath: string | null): Promise<DocxImage> {
   if (/^data:/i.test(source)) return decodeImage(source);
   if (/^https?:\/\//i.test(source)) {
-    const response = await fetch(source, { signal: AbortSignal.timeout(15000), credentials: 'omit', referrerPolicy: 'no-referrer' });
+    // Tauri 运行时优先走 Rust 出口：真实 SSRF 防护（DNS 钉 IP + 重定向逐跳校验）。
+    if ('__TAURI_INTERNALS__' in window) {
+      const dataUrl = await invoke<string>('fetch_remote_image', { url: source });
+      return decodeImage(dataUrl);
+    }
+    // 浏览器 / 开发环境退化为前端校验 + fetch。
+    const safeUrl = assertSafeRemoteImageUrl(source);
+    const response = await fetch(safeUrl.href, { signal: AbortSignal.timeout(15000), credentials: 'omit', referrerPolicy: 'no-referrer' });
+    // 跟随重定向后再次校验最终地址，挡住「公网跳内网」的重定向。
+    if (response.redirected) assertSafeRemoteImageUrl(response.url);
     if (!response.ok) throw new Error(`远程图片下载失败（HTTP ${response.status}）。`);
     if (Number(response.headers.get('content-length')) > MAX_IMAGE_BYTES) throw new Error('远程图片超过 20 MiB。');
     const reader = response.body?.getReader();

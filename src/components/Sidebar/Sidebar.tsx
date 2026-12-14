@@ -36,6 +36,7 @@ import { togglePinPath } from '../../services/libraryActions';
 import { ReviewPanel } from '../Review/ReviewPanel.tsx';
 import { LocalHistoryPanel } from './LocalHistoryPanel.tsx';
 import { KnowledgePanel } from '../Knowledge/KnowledgePanel';
+import { toast } from '../../utils/toast';
 
 const UnsavedChangesDialog = lazy(() => import('../UnsavedChangesDialog/UnsavedChangesDialog').then(m => ({ default: m.UnsavedChangesDialog })));
 const RecycleDialog = lazy(() => import('../Recycle/RecycleDialog').then(m => ({ default: m.RecycleDialog })));
@@ -527,9 +528,9 @@ function ExplorerSidebar({ style }: SidebarProps) {
         void refreshWorkspaceFolder(parentDir);
       }
       // ── WikiLink 引用同步 + 索引/标签一致性（P0）──
-      if (isTauriRuntime() && /\.(md|markdown)$/i.test(renaming.path)) {
-        const oldPath = renaming.path;
-        const newFileName = renameValue.trim();
+      const oldPath = renaming.path;
+      const newFileName = renameValue.trim();
+      if (isTauriRuntime() && /\.(md|markdown)$/i.test(oldPath)) {
         const roots = workspaceFolders.map(folder => folder.path);
         try {
           const preview = await invoke<{ updatedFiles: string[]; updatedLinks: number; skippedPathLinks: number; applied: boolean }>(
@@ -553,12 +554,33 @@ function ExplorerSidebar({ style }: SidebarProps) {
           console.error('WikiLink 引用同步失败:', error);
         }
         knowledgeIndexService.rename(oldPath, newPath);
-        useAppStore.setState(state => ({
-          tabs: state.tabs.map(tab => (tab.path === oldPath ? { ...tab, path: newPath, title: newFileName } : tab)),
-        }));
       }
+      // 同步所有受影响的已打开标签与 currentFile（包含非 Markdown 文件及文件夹前缀重命名）。
+      useAppStore.setState(state => {
+        const rewritePath = (path: string | null): string | null => {
+          if (!path) return path;
+          if (path === oldPath) return newPath;
+          if (path.startsWith(`${oldPath}/`) || path.startsWith(`${oldPath}\\`)) {
+            return `${newPath}${path.slice(oldPath.length)}`;
+          }
+          return path;
+        };
+        return {
+          currentFile: rewritePath(state.currentFile),
+          tabs: state.tabs.map(tab => {
+            const updatedPath = rewritePath(tab.path);
+            if (updatedPath === tab.path) return tab;
+            return {
+              ...tab,
+              path: updatedPath,
+              title: updatedPath === newPath ? newFileName : tab.title,
+            };
+          }),
+        };
+      });
     } catch (error) {
       console.error('重命名失败:', error);
+      toast(`重命名失败：${String(error)}`, 'error', 4000);
     }
     setRenaming(null);
   };
@@ -573,7 +595,8 @@ function ExplorerSidebar({ style }: SidebarProps) {
 
   const commitCreate = async () => {
     if (!creating || !renameValue.trim()) { setCreating(null); return; }
-    const newPath = `${creating.parentPath}/${renameValue.trim()}`;
+    const sep = creating.parentPath.includes('\\') && !creating.parentPath.includes('/') ? '\\' : '/';
+    const newPath = `${creating.parentPath.replace(/[\\/]+$/, '')}${sep}${renameValue.trim()}`;
     try {
       if (isTauriRuntime()) {
         if (creating.type === 'file') {
@@ -585,6 +608,7 @@ function ExplorerSidebar({ style }: SidebarProps) {
       void refreshWorkspaceFolder(creating.parentPath);
     } catch (error) {
       console.error('创建失败:', error);
+      toast(`创建失败：${String(error)}`, 'error', 4000);
     }
     setCreating(null);
   };
@@ -741,19 +765,44 @@ function ExplorerSidebar({ style }: SidebarProps) {
     if (!fsClipboard) return;
     setContextMenu(null);
     const sourceName = fsClipboard.sourcePath.split(/[\\/]/).pop() || 'item';
-    const destPath = `${targetDir}/${sourceName}`;
+    // 沿用目标目录的原生分隔符，避免 Windows 下 `D:\a\b.md` 与 `D:\a/b.md` 判重失效。
+    const separator = targetDir.includes('\\') && !targetDir.includes('/') ? '\\' : '/';
+    const joinTarget = (name: string) => `${targetDir.replace(/[\\/]+$/, '')}${separator}${name}`;
+    const samePath = (left: string, right: string) => {
+      const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '');
+      return /^[a-z]:\//i.test(normalize(left))
+        ? normalize(left).toLowerCase() === normalize(right).toLowerCase()
+        : normalize(left) === normalize(right);
+    };
+    const destPath = joinTarget(sourceName);
     try {
       if (fsClipboard.operation === 'cut') {
         // 如果目标路径与源相同，跳过
-        if (fsClipboard.sourcePath === destPath) { setFsClipboard(null); return; }
+        if (samePath(fsClipboard.sourcePath, destPath)) { setFsClipboard(null); return; }
         await invoke('rename_fs_item', { oldPath: fsClipboard.sourcePath, newPath: destPath });
+        void refreshWorkspaceFolder(fsClipboard.sourcePath.replace(/[\\/][^\\/]*$/, ''));
       } else {
-        await invoke('copy_fs_item', { source: fsClipboard.sourcePath, destination: destPath });
+        // 复制到已有同名项（包括粘贴回原目录）时生成“副本”名称，后端拒绝覆盖。
+        const dot = sourceName.lastIndexOf('.');
+        const stem = dot > 0 ? sourceName.slice(0, dot) : sourceName;
+        const extension = dot > 0 ? sourceName.slice(dot) : '';
+        let copied = false;
+        for (let attempt = 0; attempt < 50 && !copied; attempt += 1) {
+          const name = attempt === 0 ? sourceName : `${stem} 副本${attempt === 1 ? '' : ` ${attempt}`}${extension}`;
+          try {
+            await invoke('copy_fs_item', { source: fsClipboard.sourcePath, destination: joinTarget(name) });
+            copied = true;
+          } catch (error) {
+            if (!String(error).includes('已存在')) throw error;
+          }
+        }
+        if (!copied) throw new Error('无法生成可用的副本名称');
       }
       setFsClipboard(null);
       void refreshWorkspaceFolder(targetDir);
     } catch (error) {
       console.error('粘贴失败:', error);
+      toast(`粘贴失败：${String(error)}`, 'error', 4000);
     }
   };
 
@@ -878,7 +927,7 @@ function ExplorerSidebar({ style }: SidebarProps) {
               x: event.clientX,
               y: event.clientY,
               node,
-              targetType: node.isDirectory ? (depth === 0 ? 'root' : 'folder') : 'file',
+              targetType: node.isDirectory ? 'folder' : 'file',
             });
           }}
           title={`${node.path}${!node.isDirectory && !isDirectOpenFile(node.name) ? '\n点击即可转换为 Markdown' : ''}`}
@@ -1190,7 +1239,7 @@ function ExplorerSidebar({ style }: SidebarProps) {
           )}
           {contextMenu.targetType !== 'file' && (
             <button className="context-menu-item" onClick={() => {
-              if (!expandedNodes.has(contextMenu.node.path)) { void toggleFolder(contextMenu.node); }
+              void toggleFolder(contextMenu.node);
               setContextMenu(null);
             }}>
               {expandedNodes.has(contextMenu.node.path) ? '折叠文件夹' : '展开文件夹'}

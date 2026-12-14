@@ -369,25 +369,34 @@ export const renderFormula = (tex: string, displayMode: boolean): string => {
   try {
     rendered = `<span class="zeditor-math" ${attribute}>${katex.renderToString(source, { displayMode, throwOnError: false, strict: 'warn', trust: false })}</span>`;
   } catch {
-    rendered = `<span class="zeditor-math" ${attribute}>${displayMode ? `$$${source}$$` : `$${source}$`}</span>`;
+    const safeSource = escapeAttribute(source);
+    rendered = `<span class="zeditor-math" ${attribute}>${displayMode ? `$$${safeSource}$$` : `$${safeSource}$`}</span>`;
   }
   katexCache.set(cacheKey, rendered);
   return rendered;
 };
 
 // Keep code fences and inline code intact so their dollar signs are never
-// interpreted as formulas.
+// interpreted as formulas. Each matched formula is placed into a slot so later
+// regexes cannot re-scan data-tex attributes and break HTML structure.
 export const renderMath = (source: string) => source
   .split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g)
   .map((segment, index) => {
     if (index % 2 === 1) return segment;
     return segment.split(/(`[^`\n]*`)/g).map((part, partIndex) => {
       if (partIndex % 2 === 1) return part;
-      return part
-        .replace(/(^|\n)\$\$\s*([\s\S]*?)\s*\$\$(?=\n|$)/g, (_, prefix, tex) => `${prefix}<div class="katex-block" data-tex="${escapeAttribute(tex.trim())}" data-display="block">${renderFormula(tex, true)}</div>`)
-        .replace(/(^|\n)\\\[\s*([\s\S]*?)\s*\\\](?=\n|$)/g, (_, prefix, tex) => `${prefix}<div class="katex-block" data-tex="${escapeAttribute(tex.trim())}" data-display="block">${renderFormula(tex, true)}</div>`)
-        .replace(/\\\((.+?)\\\)/g, (_, tex) => renderFormula(tex, false))
-        .replace(/(^|[^\\$])\$([^$\n]+?)\$(?!\$)/g, (_, prefix, tex) => `${prefix}${renderFormula(tex, false)}`);
+      const slots: string[] = [];
+      let prefix = '\uE002';
+      while (part.includes(prefix)) prefix += '\uE002';
+      const store = (html: string) => `${prefix}${slots.push(html) - 1}\uE003`;
+      const replaced = part
+        .replace(/(^|\n)\$\$([\s\S]*?)\$\$(?=\r?\n|$)/g, (_, lead, tex: string) => `${lead}${store(`<div class="katex-block" data-tex="${escapeAttribute(tex.trim())}" data-display="block">${renderFormula(tex, true)}</div>`)}`)
+        .replace(/(^|\n)\\\[([\s\S]*?)\\\](?=\r?\n|$)/g, (_, lead, tex: string) => `${lead}${store(`<div class="katex-block" data-tex="${escapeAttribute(tex.trim())}" data-display="block">${renderFormula(tex, true)}</div>`)}`)
+        .replace(/\\\((.+?)\\\)/g, (_, tex: string) => store(renderFormula(tex, false)))
+        .replace(/(^|[^\\$])\$([^$\n]+?)\$(?!\$)/g, (_, lead, tex: string) => `${lead}${store(renderFormula(tex, false))}`);
+      return slots.length === 0
+        ? replaced
+        : replaced.replace(new RegExp(`${prefix}(\\d+)\uE003`, 'g'), (_, idx) => slots[Number(idx)] ?? '');
     }).join('');
   }).join('');
 

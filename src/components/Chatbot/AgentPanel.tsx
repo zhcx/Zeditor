@@ -56,6 +56,8 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
   const [backend, setBackend] = useState<AgentBackendId>(settings.agent.backend);
   const [prompt, setPrompt] = useState('');
   const [approvalMode, setLocalApprovalMode] = useState<AgentApprovalMode>('tiered');
+  // 绑定到会话 ID：切换会话后旧的完全访问确认自动失效，无需在 effect 中同步 setState。
+  const [dshFullAccessConfirmedFor, setDshFullAccessConfirmedFor] = useState<string | null>(null);
   const [model, setModel] = useState(settings.agent.backends[settings.agent.backend].model);
   const [profile, setProfile] = useState(settings.agent.backends[settings.agent.backend].profile);
   const [reasoningEffort, setReasoningEffort] = useState(settings.agent.backends[settings.agent.backend].reasoning_effort);
@@ -76,6 +78,8 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
   const roots = useMemo(() => readStoredStringArray('zeditor.workspace-roots'), []);
   const workspaceRoot = roots[0] || '';
   const activeSession = sessions.find((session) => session.id === activeSessionId);
+  const dshSessionKey = activeSessionId ?? 'new';
+  const dshFullAccessConfirmed = dshFullAccessConfirmedFor === dshSessionKey;
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
   const automaticContext = useMemo(() => buildAutomaticEditorContext({
     id: activeTabId,
@@ -150,18 +154,23 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
       const confirmed = window.confirm('本会话后续的命令、网络、MCP 和目录内编辑将不再逐次询问。当前目录边界和禁止 Git push 等硬性限制仍然生效。');
       if (!confirmed) return;
     }
+    const confirmedForDsh = effectiveBackend === 'dsh' && mode === 'allow_all_session';
+    setDshFullAccessConfirmedFor(confirmedForDsh ? dshSessionKey : null);
     setLocalApprovalMode(mode);
-    if (activeSession) await setApprovalMode(mode);
+    if (activeSession) await setApprovalMode(mode, confirmedForDsh);
   };
 
   const beginNewSession = () => {
+    if (loading) return;
     newSession();
     setLocalApprovalMode('tiered');
+    setDshFullAccessConfirmedFor(null);
     setEditorContext(null);
     setContextPaths([]);
   };
 
   const changeBackend = (nextBackend: AgentBackendId) => {
+    if (loading) return;
     const config = settings.agent.backends[nextBackend];
     setBackend(nextBackend);
     setModel(config.model);
@@ -170,7 +179,26 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
     beginNewSession();
   };
 
+  const selectModel = (nextModel: string) => {
+    if (isImplicitBackend) {
+      setBackend(effectiveBackend);
+      setProfile(backendConfig.profile);
+      setReasoningEffort(backendConfig.reasoning_effort);
+    }
+    setModel(nextModel);
+  };
+
+  const selectReasoningEffort = (nextEffort: string) => {
+    if (isImplicitBackend) {
+      setBackend(effectiveBackend);
+      setProfile(backendConfig.profile);
+      setModel(backendConfig.model);
+    }
+    setReasoningEffort(nextEffort);
+  };
+
   const resumeSession = (sessionId: string) => {
+    if (loading) return;
     const session = sessions.find((item) => item.id === sessionId);
     if (session && session.backend !== effectiveBackend) {
       const config = settings.agent.backends[session.backend];
@@ -211,6 +239,16 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
   const submit = async () => {
     const text = prompt.trim();
     if (!text || !workspaceRoot || loading || !backendStatus?.compatible) return;
+    let fullAccessConfirmed = dshFullAccessConfirmed;
+    if (
+      effectiveBackend === 'dsh'
+      && effectiveApprovalMode === 'allow_all_session'
+      && !fullAccessConfirmed
+    ) {
+      if (!window.confirm('DeepSeek Harness 没有实时审批通道。继续将仅本回合以完全访问权限运行；如不希望授予该权限，请取消并切回分级审批。')) return;
+      fullAccessConfirmed = true;
+      setDshFullAccessConfirmedFor(dshSessionKey);
+    }
     setPrompt('');
     try {
       await startTurn({
@@ -224,10 +262,12 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
         contextPaths,
         editorContext: editorContext || undefined,
         approvalMode: effectiveApprovalMode,
+        confirmDshFullAccess: fullAccessConfirmed,
         sessionId: activeSession?.backend === effectiveBackend ? activeSession.id : undefined,
       });
       setContextPaths([]);
       setEditorContext(null);
+      setDshFullAccessConfirmedFor(null);
     } catch {
       setPrompt(text);
       // The store exposes a stable diagnostic in the panel.
@@ -242,8 +282,8 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
       description: `${item.description}${item.is_default ? ' · CLI 默认' : ''}`,
     })) || []),
   ];
-  if (model && !modelOptions.some((item) => item.value === model)) {
-    modelOptions.unshift({ value: model, label: model, description: '自定义模型' });
+  if (effectiveModel && !modelOptions.some((item) => item.value === effectiveModel)) {
+    modelOptions.unshift({ value: effectiveModel, label: effectiveModel, description: '自定义模型' });
   }
   const supportedEfforts = selectedModel?.supported_reasoning_efforts.length
     ? selectedModel.supported_reasoning_efforts
@@ -319,7 +359,7 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
             }))}
             onChange={(value) => changeBackend(value as AgentBackendId)}
             ariaLabel="选择 Agent"
-            disabled={availableBackends.length === 0}
+            disabled={loading || availableBackends.length === 0}
           />
           <ChatSelectMenu
             className="agent-session-select"
@@ -334,6 +374,7 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
               })),
             ]}
             onChange={(value) => value ? resumeSession(value) : beginNewSession()}
+            disabled={loading}
             ariaLabel="选择 Agent 会话"
           />
           <button type="button" className="agent-new-session-button" onClick={beginNewSession} disabled={loading} title="新建 Agent 对话" aria-label="新建 Agent 对话"><AppIcon name="plus" size={16} /></button>
@@ -492,7 +533,7 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
             value={effectiveModel}
             label={modelLabel}
             options={modelOptions}
-            onChange={setModel}
+            onChange={selectModel}
             disabled={loading || modelsLoading === effectiveBackend || modelOptions.length === 0}
             ariaLabel="Agent 模型"
             placement="top"
@@ -504,7 +545,7 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
               value={effectiveReasoningEffort}
               label={EFFORT_LABELS[effectiveReasoningEffort] || effectiveReasoningEffort}
               options={effortOptions}
-              onChange={setReasoningEffort}
+              onChange={selectReasoningEffort}
               disabled={loading}
               ariaLabel="推理强度"
               placement="top"
@@ -578,16 +619,25 @@ function fileName(path: string) {
 const STREAM_RENDER_INTERVAL_MS = 80;
 
 function AgentMarkdown({ content, compact = false }: { content: string; compact?: boolean }) {
-  // 助手消息在流式输出期间每个 token 都会变化。直接对每次变化执行
-  // MarkdownIt 解析 + DOMPurify 净化，单个长回答累计是 O(n²) 开销，
-  // 且发生在渲染关键路径上，会拖慢输入与滚动。这里按固定节奏追赶最新
-  // 内容：流结束后最后一次定时器一定把内容收敛到完整文本。
+  // 固定节奏尾部节流（throttle）：持续流式输出期间每 80ms 渲染一帧，
+  // 避免防抖导致整段流式输出冻结，流结束后仍会收敛到完整文本。
   const [rendered, setRendered] = useState(content);
+  const latestRef = useRef(content);
+  const timerRef = useRef<number | null>(null);
   useEffect(() => {
-    if (rendered === content) return;
-    const handle = window.setTimeout(() => setRendered(content), STREAM_RENDER_INTERVAL_MS);
-    return () => window.clearTimeout(handle);
-  }, [content, rendered]);
+    latestRef.current = content;
+    if (timerRef.current !== null) return;
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setRendered(latestRef.current);
+    }, STREAM_RENDER_INTERVAL_MS);
+  }, [content]);
+  useEffect(() => () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
   const html = useMemo(() => sanitizeRenderedHtml(agentMarkdown.render(rendered)), [rendered]);
   return <div className={`agent-message-content agent-markdown${compact ? ' compact' : ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }

@@ -79,7 +79,7 @@ export function DatabaseView({ onOpenDocument, onCreateNote }: KnowledgeViewProp
         queryOutcome?.error ? (
           <KnowledgeError message={queryOutcome.error} />
         ) : queryOutcome && (queryOutcome.rows.length > 0 || queryOutcome.tasks.length > 0) ? (
-          <DatabaseQueryResults outcome={queryOutcome} onOpenDocument={onOpenDocument} />
+          <DatabaseQueryResults outcome={queryOutcome} onOpenDocument={openDocument} />
         ) : (
           <KnowledgeEmpty title="没有匹配的笔记" icon="database"><p>调整查询条件后再试。</p></KnowledgeEmpty>
         )

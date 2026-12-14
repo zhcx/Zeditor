@@ -32,7 +32,7 @@ export interface InlinePopupProps {
   onOpen: (url: string) => void;
   onCopy: (text: string) => void;
   onDelete: () => void;
-  onBrowse?: () => void;
+  onBrowse?: () => Promise<string | null> | string | null | void;
   onJumpToDefinition: () => void;
   onClose: () => void;
 }
@@ -99,6 +99,7 @@ export function InlinePopup({
 
   /** 输入框内 Enter 确认；Esc 在任何字段里都关闭。 */
   const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -250,7 +251,21 @@ export function InlinePopup({
         )}
         {target.kind === 'image' && (
           <>
-            {onBrowse && <button type="button" className="inline-popup-button" onClick={onBrowse}>{t('浏览', language)}</button>}
+            {onBrowse && (
+              <button
+                type="button"
+                className="inline-popup-button"
+                onClick={() => {
+                  void Promise.resolve(onBrowse()).then((picked) => {
+                    if (typeof picked === 'string' && picked) {
+                      setFields((previous) => ({ ...previous, src: picked }));
+                    }
+                  });
+                }}
+              >
+                {t('浏览', language)}
+              </button>
+            )}
             <button type="button" className="inline-popup-button" onClick={() => onCopy(fields.src ?? '')}>{t('复制', language)}</button>
             <button type="button" className="inline-popup-button danger" onClick={onDelete}>{t('删除', language)}</button>
             {applyButton}

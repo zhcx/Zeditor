@@ -49,7 +49,7 @@ export function Preview({ className, style, onScrollContainerReady, onContentRen
     openEditor: (index: number) => void;
     openMenu: (event: MouseEvent, index: number) => void;
   }>({ openEditor: () => {}, openMenu: () => {} });
-  const { content, settings, currentFile } = useAppStore(useShallow(state => ({ content: state.content, settings: state.settings, currentFile: state.currentFile })));
+  const { content, settings, currentFile, activeTabId } = useAppStore(useShallow(state => ({ content: state.content, settings: state.settings, currentFile: state.currentFile, activeTabId: state.activeTabId })));
   const workflowViewerEnabled = settings.workflow?.render_in_preview !== false;
   // Markdown parsing, sanitization and DOM replacement are comparatively
   // expensive. Deferring them keeps Monaco's keystroke updates responsive.
@@ -79,7 +79,7 @@ export function Preview({ className, style, onScrollContainerReady, onContentRen
       // Avoid reparsing the entire preview on every theme switch. A full
       // render remains necessary only when rendered Mermaid SVG needs new
       // theme colors.
-      if (/```mermaid(?:\s|$)/i.test(contentRef.current)) {
+      if (/(?:```|~~~)[ \t]*mermaid(?:\s|$)/i.test(contentRef.current)) {
         setMermaidThemeVersion((version) => version + 1);
       }
     };
@@ -305,6 +305,7 @@ export function Preview({ className, style, onScrollContainerReady, onContentRen
         <div ref={cardRef} className="preview-card preview-card-workflow">
           <Suspense fallback={<div className="workflow-viewer-loading">正在加载工作流查看器…</div>}>
             <WorkflowViewer
+              key={activeTabId ?? currentFile ?? 'workflow'}
               source={content}
               editable
               title={currentFile ?? undefined}

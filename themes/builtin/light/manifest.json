@@ -8,6 +8,5 @@
     "light"
   ],
   "partner": "dark",
-  "light": "light.css",
-  "export": "export.css"
+  "light": "light.css"
 }

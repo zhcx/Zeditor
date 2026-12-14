@@ -5,7 +5,7 @@ interface TextDocument { content: string; encoding: string; fileVersion?: { size
 interface CheckedSave { status: 'saved' | 'conflict'; fileVersion?: { size: number; sha256: string } | null; current?: TextDocument | null }
 type Invoker = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
-export async function toggleMarkdownTask(path: string, lineNumber: number, done: boolean, invoker: Invoker = invoke as Invoker): Promise<{ content: string }> {
+export async function toggleMarkdownTask(path: string, lineNumber: number, done: boolean, invoker: Invoker = invoke as Invoker): Promise<{ content: string; fileVersion?: { size: number; sha256: string } | null }> {
   const document = await invoker<TextDocument>('read_text_document', { path });
   const lines = document.content.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const index = lineNumber - 1;
@@ -21,7 +21,7 @@ export async function toggleMarkdownTask(path: string, lineNumber: number, done:
   });
   if (result.status !== 'saved') throw new Error('文件已被外部修改，任务未保存。请刷新后重试。');
   knowledgeIndexService.upsert(path, content);
-  return { content };
+  return { content, fileVersion: result.fileVersion ?? null };
 }
 
 export async function createKnowledgeNote(root: string, title: string, invoker: Invoker = invoke as Invoker): Promise<{ path: string; created: boolean }> {

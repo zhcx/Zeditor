@@ -86,8 +86,9 @@ export function WorkflowViewer({
   const stepIndex = stepSelection && selectedJobId && stepSelection.jobId === selectedJobId
     ? stepSelection.index
     : null;
-  const selectStep = (index: number | null) => {
-    setStepSelection(index === null || !selectedJobId ? null : { jobId: selectedJobId, index });
+  const selectStep = (index: number | null, jobId?: string) => {
+    const targetJobId = jobId ?? selectedJobId;
+    setStepSelection(index === null || !targetJobId ? null : { jobId: targetJobId, index });
   };
 
   const jumpToLine = useCallback((line: number) => {

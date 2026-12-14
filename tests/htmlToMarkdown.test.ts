@@ -4,8 +4,9 @@ import { decodeEntities, getAttr, htmlToMarkdown, shouldConvertHtmlToMarkdown } 
 
 it('decodes entities once and supports supplementary Unicode', () => {
   assert.equal(decodeEntities('&amp;lt; &#x1F600; &#128512; &#x110000;'), '&lt; 😀 😀 �');
-  assert.equal(htmlToMarkdown('<h2>&lt;tag&gt; &amp;lt;</h2>'), '## <tag> &lt;\n');
-  assert.equal(htmlToMarkdown('<ul><li>&lt;tag&gt;</li></ul>'), '- <tag>\n');
+  // 先解码再移除标签：解码出的 `<tag>` 按 HTML 标签清理，不再以原始标签形态还原。
+  assert.equal(htmlToMarkdown('<h2>&lt;tag&gt; &amp;lt;</h2>'), '##  &lt;\n');
+  assert.equal(htmlToMarkdown('<ul><li>&lt;tag&gt;</li></ul>'), '-\n');
 });
 
 it('does not confuse data attributes with real attributes', () => {

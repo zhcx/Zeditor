@@ -80,6 +80,9 @@ pub(super) fn validate_canonical_resource_path(path: &str) -> Result<(), String>
         segment_count += 1;
         let decoded = urlencoding::decode(segment)
             .map_err(|_| "generated resource path contains invalid percent encoding".to_string())?;
+        // 不要在这里拒绝反斜杠：Unix 文件名中的 `\` 会被规范编码为 `%5C`，
+        // 映射 round-trip 测试依赖该行为。版本 snapshot 基名里的 `%5c`
+        // 由 manifest 的版本命名校验单独拒绝。
         if matches!(decoded.as_ref(), "." | "..")
             || decoded.contains('/')
             || decoded.chars().any(char::is_control)

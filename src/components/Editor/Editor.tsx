@@ -467,6 +467,10 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
   const pluginSlashCommands = useMemo(() => createPluginSlashCommands(plugins.flatMap(record => record.enabled
     ? record.manifest.contributions.slash.map(item => ({ ...item, pluginId: record.manifest.id }))
     : [])), [plugins]);
+  const pluginSlashCommandsRef = useRef(pluginSlashCommands);
+  useEffect(() => {
+    pluginSlashCommandsRef.current = pluginSlashCommands;
+  }, [pluginSlashCommands]);
   const slashCommands = useMemo(() => filterSlashCommands(slashMenu?.query || '', pluginSlashCommands), [slashMenu?.query, pluginSlashCommands]);
   const language = normalizeLanguage(settings.appearance.language);
 
@@ -1202,7 +1206,8 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
         }
       }
       if (menu) {
-        const commands = filterSlashCommands(menu.query, pluginSlashCommands);
+        if (browserEvent.isComposing || browserEvent.keyCode === 229) return;
+        const commands = filterSlashCommands(menu.query, pluginSlashCommandsRef.current);
         if (key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
@@ -1469,7 +1474,6 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
             dataBase64: dataUrl.split(',')[1],
             extension,
             service: store.settings.image_hosting.active_service,
-            settings: store.settings,
           });
         }
         const markdown = `![粘贴的图片](${url})`;
@@ -1578,7 +1582,7 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
       // 清理可能晚于另一个表面的发布；只移除仍属于自己的 controller。
       if (ownsController && useAppStore.getState().editorView === controller) setEditorView(null);
     };
-  }, [onActiveLineChange, onActiveLineReveal, updateTabContent, setEditorView, closeInlinePopup, openInlinePopupAt, pluginSlashCommands]);
+  }, [onActiveLineChange, onActiveLineReveal, updateTabContent, setEditorView, closeInlinePopup, openInlinePopupAt]);
 
   useEffect(() => { activateTabRef.current(activeTabId); }, [activeTabId]);
 
@@ -1766,7 +1770,11 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
           className="selection-toolbar"
           data-placement={selectionToolbar.placement}
           style={{ left: selectionToolbar.left, top: selectionToolbar.top, width: selectionToolbar.width }}
-          onMouseDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => {
+            // 只阻止工具条自身的默认聚焦行为。React portal 的合成事件仍会冒泡到这里，
+            // 不能把模态框内 input 的聚焦也一并 preventDefault。
+            if (event.target instanceof Node && event.currentTarget.contains(event.target)) event.preventDefault();
+          }}
         >
           <Toolbar variant="floating" />
         </div>
@@ -1810,6 +1818,7 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
             rows={3}
             onChange={(event) => setSlashPromptValue(event.target.value)}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
               if (event.key === 'Escape') {
                 event.preventDefault();
                 closeSlashPrompt();
@@ -1830,6 +1839,7 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
       )}
       {inlinePopup && (
         <InlinePopup
+          key={`${inlinePopup.target.kind}:${inlinePopup.target.from}:${inlinePopup.target.to}:${inlinePopup.target.raw}`}
           target={inlinePopup.target}
           anchor={inlinePopup.anchor}
           autoFocus={inlinePopup.autoFocus}

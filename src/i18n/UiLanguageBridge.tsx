@@ -13,7 +13,26 @@ function preserveWhitespace(source: string, translated: string) {
   return `${leading}${translated}${trailing}`;
 }
 
+const SKIPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'PRE', 'CODE', 'SVG', 'MATH', 'NOSCRIPT']);
+const SKIPPED_SELECTOR = '[contenteditable="true"], [contenteditable=""], [data-i18n-ignore], .monaco-editor, .cm-editor, .wysiwyg-editor, .markdown-preview, .preview-document, .chatbot-messages, .agent-timeline, .agent-markdown';
+
+function isSkippedElement(element: Element): boolean {
+  if (SKIPPED_TAGS.has(element.tagName.toUpperCase())) return true;
+  if (element.matches(SKIPPED_SELECTOR)) return true;
+  return false;
+}
+
+function isInsideSkippedSubtree(node: Node): boolean {
+  let current: Node | null = node instanceof Element ? node : node.parentElement;
+  while (current && current instanceof Element) {
+    if (isSkippedElement(current)) return true;
+    current = current.parentElement;
+  }
+  return false;
+}
+
 function localizeTree(root: Node, language: ReturnType<typeof normalizeLanguage>) {
+  if (isInsideSkippedSubtree(root)) return;
   const visit = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
       const textNode = node as Text;
@@ -27,6 +46,7 @@ function localizeTree(root: Node, language: ReturnType<typeof normalizeLanguage>
     }
 
     if (!(node instanceof Element)) return;
+    if (isSkippedElement(node)) return;
     let sources = attributeSources.get(node);
     if (!sources) {
       sources = new Map();
@@ -60,17 +80,24 @@ export function UiLanguageBridge() {
     // 原文，重复访问同一节点是幂等的）。
     const pendingRoots = new Set<Node>();
     let scheduled = false;
+    let disposed = false;
     const observe = () => {
+      if (disposed) return;
       observer.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [...LOCALIZED_ATTRIBUTES] });
     };
     const flush = () => {
       scheduled = false;
+      if (disposed) {
+        pendingRoots.clear();
+        return;
+      }
       observer.disconnect();
       for (const node of pendingRoots) localizeTree(node, language);
       pendingRoots.clear();
       observe();
     };
     const schedule = (node: Node) => {
+      if (disposed) return;
       pendingRoots.add(node);
       if (scheduled) return;
       scheduled = true;
@@ -84,7 +111,11 @@ export function UiLanguageBridge() {
     });
     localizeTree(root, language);
     observe();
-    return () => observer.disconnect();
+    return () => {
+      disposed = true;
+      pendingRoots.clear();
+      observer.disconnect();
+    };
   }, [language]);
 
   return null;

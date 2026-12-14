@@ -31,9 +31,39 @@ function trimLines(text: string): string {
 
 /** 提取 HTML 标签的属性值 */
 export function getAttr(tag: string, attr: string): string {
-  const re = new RegExp(`(?:^|\\s)${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
+  const safeAttr = attr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(?:^|\\s)${safeAttr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
   const m = tag.match(re);
   return m ? (m[1] ?? m[2] ?? m[3] ?? '') : '';
+}
+
+function sanitizeMarkdownUrl(raw: string): string {
+  const trimmed = decodeEntities(raw).trim();
+  if (!trimmed) return '';
+  // 拦截危险脚本协议与本地特权协议（允许 http/https/mailto/tel/相对路径/图片 data URI）
+  const normalized = [...trimmed]
+    .filter((ch) => ch.charCodeAt(0) > 0x1f && !/\s/.test(ch))
+    .join('')
+    .toLowerCase();
+  if (/^(?:javascript|vbscript|file|asset):/.test(normalized)) return '';
+  if (normalized.startsWith('data:') && !/^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|avif);/i.test(normalized)) {
+    return '';
+  }
+  return trimmed;
+}
+
+function maxBacktickRun(text: string, minValue: number): number {
+  let max = minValue;
+  let run = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '`') {
+      run += 1;
+      if (run + 1 > max) max = run + 1;
+    } else {
+      run = 0;
+    }
+  }
+  return max;
 }
 
 // ─── 主转换逻辑 ─────────────────────────────────────────────
@@ -53,11 +83,11 @@ export function htmlToMarkdown(html: string): string {
   let slotPrefix = '\uE000';
   while (md.includes(slotPrefix)) slotPrefix += '\uE000';
   const storeCode = (markdown: string) => `${slotPrefix}${codeSlots.push(markdown) - 1}\uE001`;
-  const fenceFor = (code: string) => '`'.repeat(Math.max(3, ...Array.from(code.matchAll(/`+/g), m => m[0].length + 1)));
+  const fenceFor = (code: string) => '`'.repeat(maxBacktickRun(code, 3));
 
-  // 移除 script / style 标签及其内容
-  md = md.replace(/<script[\s\S]*?<\/script>/gi, '');
-  md = md.replace(/<style[\s\S]*?<\/style>/gi, '');
+  // 移除 script / style 标签及其内容（兼容闭合标签空白与未闭合截断）
+  md = md.replace(/<script\b[\s\S]*?(?:<\/script\s*>|$)/gi, '');
+  md = md.replace(/<style\b[\s\S]*?(?:<\/style\s*>|$)/gi, '');
 
   // 移除 HTML 注释
   md = md.replace(/<!--[\s\S]*?-->/g, '');
@@ -82,7 +112,7 @@ export function htmlToMarkdown(html: string): string {
   // 内联 <code>
   md = md.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_, code) => {
     const decoded = decodeEntities(code.replace(/<br\s*\/?>/gi, '\n').replace(/<[a-zA-Z/!][^>]*>/g, '')).replace(/\n/g, ' ');
-    const delimiter = '`'.repeat(Math.max(1, ...Array.from(decoded.matchAll(/`+/g), m => m[0].length + 1)));
+    const delimiter = '`'.repeat(maxBacktickRun(decoded, 1));
     const pad = /^`|`$/.test(decoded) || (/^ .* $/.test(decoded) && decoded.trim()) ? ' ' : '';
     return storeCode(`${delimiter}${pad}${decoded}${pad}${delimiter}`);
   });
@@ -93,28 +123,53 @@ export function htmlToMarkdown(html: string): string {
   // <hr> → ---
   md = md.replace(/<hr\s*\/?>/gi, '\n\n---\n\n');
 
-  // 粗体: <strong>, <b>
-  md = md.replace(/<(?:strong|b)(?:\s[^>]*)?>(\s*)([\s\S]*?)(\s*)<\/(?:strong|b)>/gi,
-    (_, pre, content, post) => `${pre}**${content.trim()}**${post}`);
+  const wrapInline = (raw: string, marker: string) => {
+    const leading = raw.match(/^\s*/)?.[0] ?? '';
+    const trailing = raw.match(/\s*$/)?.[0] ?? '';
+    const core = raw.trim();
+    return core ? `${leading}${marker}${core}${marker}${trailing}` : raw;
+  };
 
-  // 斜体: <em>, <i>
-  md = md.replace(/<(?:em|i)(?:\s[^>]*)?>(\s*)([\s\S]*?)(\s*)<\/(?:em|i)>/gi,
-    (_, pre, content, post) => `${pre}*${content.trim()}*${post}`);
+  const convertInlineFormat = (input: string, tagNames: string, marker: string): string => {
+    const token = new RegExp(`<\\/?(?:${tagNames})(?:\\s[^>]*)?>`, 'gi');
+    const out: string[] = [];
+    const stack: { index: number; open: string }[] = [];
+    let cursor = 0;
+    let match: RegExpExecArray | null;
+    while ((match = token.exec(input)) !== null) {
+      out.push(input.slice(cursor, match.index));
+      cursor = token.lastIndex;
+      if (match[0][1] !== '/') {
+        stack.push({ index: out.length, open: match[0] });
+        out.push(match[0]);
+      } else if (stack.length) {
+        const frame = stack.pop()!;
+        const content = out.splice(frame.index).join('');
+        out.push(wrapInline(content.slice(frame.open.length), marker));
+      } else {
+        out.push(match[0]);
+      }
+    }
+    out.push(input.slice(cursor));
+    return out.join('');
+  };
 
-  // 删除线: <del>, <s>, <strike>
-  md = md.replace(/<(?:del|s|strike)(?:\s[^>]*)?>(\s*)([\s\S]*?)(\s*)<\/(?:del|s|strike)>/gi,
-    (_, pre, content, post) => `${pre}~~${content.trim()}~~${post}`);
+  // 粗体 / 斜体 / 删除线：线性扫描配对同名标签，替代惰性正则（未闭合的 <strong>
+  // 会让正则对每个起点回溯到串尾，8000 字约 131ms）。
+  md = convertInlineFormat(md, 'strong|b', '**');
+  md = convertInlineFormat(md, 'em|i', '*');
+  md = convertInlineFormat(md, 'del|s|strike', '~~');
 
   // 图片 (在链接之前处理，防止嵌套图片链接被错误匹配)
   md = md.replace(/<img\s+([^>]*)>/gi, (_, attrs) => {
     const alt = getAttr(attrs, 'alt');
-    const src = getAttr(attrs, 'src');
-    return `![${alt}](${src})`;
+    const src = sanitizeMarkdownUrl(getAttr(attrs, 'src'));
+    return src ? `![${alt}](${src})` : alt;
   });
 
   // 链接
   md = md.replace(/<a\s+([^>]*)>([\s\S]*?)<\/a>/gi, (_, attrs, inner) => {
-    const href = getAttr(attrs, 'href');
+    const href = sanitizeMarkdownUrl(getAttr(attrs, 'href'));
     const text = inner.replace(/<[a-zA-Z/!][^>]*>/g, '').trim();
     return href ? `[${text}](${href})` : text;
   });
@@ -155,11 +210,15 @@ export function htmlToMarkdown(html: string): string {
   // <div> / <section> / <article> 等块级元素，当作段落处理
   md = md.replace(/<\/?(div|section|article|header|footer|main|aside|nav|figure|figcaption)[^>]*>/gi, '\n');
 
+  // 先解码实体，再移除所有剩余 HTML 标签：否则 `&lt;img …&gt;` 解码后又会还原成
+  // 原始 HTML 标签（剪贴板里一段转义后的代码即可绕过标签清理）。
+  // 表格单元格的换行占位 &lt;br&gt; 要原样还原成 <br>，先换成私用区哨兵。
+  md = md.replace(/&lt;br&gt;/g, '\uE010');
+  md = decodeEntities(md);
+
   // 移除所有剩余 HTML 标签（仅匹配真正的标签，避免吃掉正文里的 "<"）
   md = md.replace(/<[a-zA-Z/!][^>]*>/g, '');
-
-  // 解码实体
-  md = decodeEntities(md);
+  md = md.replace(/\uE010/g, '<br>');
 
   // 先清理外围空行，再还原代码，保留代码内部空白。
   md = md.replace(/\n{3,}/g, '\n\n').trim();
@@ -233,8 +292,8 @@ function convertListItems(html: string, listType: 'ul' | 'ol'): string {
       content = content.replace(checkboxMatch[0], '').trim();
     }
 
-    // 处理嵌套列表：检测内容中是否有子列表，将其缩进
-    const nestedListMatch = content.match(/\n((?:[ \t]*(?:-|\d+\.) .*\n?)+)$/);
+    // 处理嵌套列表：使用线性逐行切分代替嵌套量词正则，消除 O(2^N) ReDoS。
+    const nestedListMatch = content.match(/\n([ \t]*(?:-|\d+\.) [^\n]*(?:\n[ \t]*(?:-|\d+\.) [^\n]*)*)$/);
     let mainText = content.replace(/<[a-zA-Z/!][^>]*>/g, '').trim();
     let nestedText = '';
 

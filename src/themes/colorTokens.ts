@@ -33,7 +33,10 @@ export function contrastRatio(first: Rgb, second: Rgb): number {
 export function mixColors(first: string, second: string, amount: number): string {
   const a = parseHex(first);
   const b = parseHex(second);
-  if (!a || !b) return first;
+  if (!a || !b) {
+    console.warn(`[theme] mixColors 收到非 hex 颜色，已回退为第一个颜色：${first} / ${second}`);
+    return first;
+  }
   const ratio = Math.max(0, Math.min(1, amount));
   return toHex([
     a[0] + (b[0] - a[0]) * ratio,

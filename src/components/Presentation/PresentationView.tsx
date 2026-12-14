@@ -105,6 +105,7 @@ export function PresentationView({ onExit }: PresentationViewProps) {
     if (!deckElement) return;
 
     let cancelled = false;
+    let initialized = false;
 
     // 判断暗色主题
     const theme = document.documentElement.dataset.theme || '';
@@ -137,7 +138,10 @@ export function PresentationView({ onExit }: PresentationViewProps) {
 
     revealRef.current = deck;
 
-    deck.initialize().then(() => {
+    // 记录初始化 Promise：未初始化完成就 destroy() 会抛错，cleanup 需等它落地。
+    const initPromise = deck.initialize();
+    initPromise.then(() => {
+      initialized = true;
       if (cancelled) return;
 
       // SVG 图形围栏：与预览一致做校验 + 净化渲染（演示中不挂交互控件）。
@@ -216,12 +220,19 @@ export function PresentationView({ onExit }: PresentationViewProps) {
 
     return () => {
       cancelled = true;
-      try {
-        deck.destroy();
-      } catch {
-        // Reveal.js destroy can throw if not fully initialized
-      }
-      revealRef.current = null;
+      const teardown = () => {
+        try {
+          deck.destroy();
+        } catch {
+          // Reveal.js destroy can throw if not fully initialized
+        }
+        // Reveal 会把全页类挂到 html/body 上，退出后必须摘掉，避免影响编辑器布局。
+        document.documentElement.classList.remove('reveal-full-page');
+        document.body.classList.remove('reveal-viewport');
+        revealRef.current = null;
+      };
+      if (initialized) teardown();
+      else void initPromise.then(teardown, teardown);
     };
   }, [content]);
 

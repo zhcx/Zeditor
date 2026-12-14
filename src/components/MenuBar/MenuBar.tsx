@@ -10,7 +10,7 @@ import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-shell';
 import MarkdownIt from 'markdown-it';
 import hljs from '../../utils/highlight';
-import { applyExportTemplate, loadExportTemplate } from '../Export/exportTemplates';
+import { applyExportTemplate, buildThemeExportCss, loadExportTemplate } from '../Export/exportTemplates';
 import { sanitizeRenderedHtml } from '../../utils/safeHtml';
 import { resolveSaveBaseName } from '../../utils/saveName';
 import { formatShortcut } from '../../utils/platformShortcuts';
@@ -79,6 +79,7 @@ interface UpdateInfo {
   asset_download_url: string;
   asset_name: string;
   asset_size: number;
+  asset_digest?: string | null;
   auto_install_supported: boolean;
   release_notes: string;
   published_at: string;
@@ -107,7 +108,8 @@ interface HelpModalProps {
 }
 
 const md = new MarkdownIt({
-  html: true,
+  // 远端 Release Notes / 帮助文案禁用原始 HTML，防止远端内容注入 SVG/iframe/style。
+  html: false,
   linkify: true,
   typographer: true,
   breaks: true,
@@ -299,13 +301,14 @@ https://github.com/zhcx/zeditor
   const { title } = content[type];
 
   useEffect(() => {
-    if (type !== 'about') return undefined;
-    const links = document.querySelectorAll<HTMLAnchorElement>('.help-content a');
+    if (type !== 'about' && type !== 'update') return undefined;
+    const links = document.querySelectorAll<HTMLAnchorElement>('.help-content a, .update-notes-content a');
     const handleLinkClick = (event: Event) => {
       const link = event.currentTarget as HTMLAnchorElement;
       const url = link.href;
       if (!url) return;
       event.preventDefault();
+      if (!/^https?:|^mailto:/i.test(url)) return;
       if ('__TAURI_INTERNALS__' in window) {
         void open(url).catch(() => window.open(url, '_blank', 'noopener,noreferrer'));
       } else {
@@ -314,7 +317,7 @@ https://github.com/zhcx/zeditor
     };
     links.forEach((link) => link.addEventListener('click', handleLinkClick));
     return () => links.forEach((link) => link.removeEventListener('click', handleLinkClick));
-  }, [type]);
+  }, [type, updateInfo]);
 
   const formatDate = (dateStr: string) => {
     if (!dateStr) return '';
@@ -480,15 +483,22 @@ https://github.com/zhcx/zeditor
 export function MenuBar() {
   const {
     settings,
-    setSettings,
+    saveSettings,
     setSettingsOpen,
     addTab,
     openFile,
     convertDocument,
     saveTab
-  } = useAppStore(useShallow(state => ({ activeTabId: state.activeTabId, settings: state.settings, setSettings: state.setSettings, setSettingsOpen: state.setSettingsOpen, addTab: state.addTab, openFile: state.openFile, convertDocument: state.convertDocument, saveTab: state.saveTab })));
+  } = useAppStore(useShallow(state => ({ settings: state.settings, saveSettings: state.saveSettings, setSettingsOpen: state.setSettingsOpen, addTab: state.addTab, openFile: state.openFile, convertDocument: state.convertDocument, saveTab: state.saveTab })));
   const mode = useAppStore((state) => state.mode);
+  const [themeRevision, setThemeRevision] = useState(0);
+  useEffect(() => {
+    const onThemeChange = () => setThemeRevision(v => v + 1);
+    window.addEventListener('zeditor-theme-change', onThemeChange);
+    return () => window.removeEventListener('zeditor-theme-change', onThemeChange);
+  }, []);
   // 主题偏好解析与 themes/apply 的 resolveThemePreference 同规则，用于菜单当前态勾选。
+  void themeRevision;
   const resolvedTheme = resolveThemePreference(settings.appearance.theme);
   const language = settings.appearance.language;
 
@@ -549,6 +559,8 @@ export function MenuBar() {
     setUpdateInfo(null);
     setUpdateError(null);
     setDownloadError(null);
+    setDownloadProgress(null);
+    setDownloadDone(false);
     try {
       const info = await invoke<UpdateInfo>('check_for_updates');
       setUpdateInfo(info);
@@ -564,12 +576,11 @@ export function MenuBar() {
     setDownloadProgress({ downloaded: 0, total: updateInfo.asset_size, progress: 0 });
     setDownloadDone(false);
 
-    // Set up progress listener
-    const unlistenProgress = await listen<DownloadProgress>('update-download-progress', (event) => {
-      setDownloadProgress(event.payload);
-    });
-
+    let unlistenProgress: (() => void) | null = null;
     try {
+      unlistenProgress = await listen<DownloadProgress>('update-download-progress', (event) => {
+        setDownloadProgress(event.payload);
+      });
       const installerPath = await invoke<string>('download_and_install_update', {
         downloadUrl: updateInfo.asset_download_url,
         fileName: updateInfo.asset_name,
@@ -582,7 +593,7 @@ export function MenuBar() {
       setDownloadError(`下载或启动安装程序失败：${String(error)}`);
       setDownloadProgress(null);
     } finally {
-      unlistenProgress();
+      unlistenProgress?.();
     }
   };
 
@@ -774,14 +785,20 @@ export function MenuBar() {
       let htmlBody = '';
       let diagramWarnings: string[] = [];
       if (format !== 'word') {
+        const useCurrentTheme = Boolean(settings.export.use_current_theme);
+        const activeThemeId = resolveThemePreference(settings.appearance.theme);
+        const activeTheme = THEMES.find((item) => item.id === activeThemeId);
+        const diagramTheme = useCurrentTheme && activeTheme?.mode === 'dark' ? 'dark' : 'light';
+        const themeCss = useCurrentTheme
+          ? (buildThemeExportCss(activeThemeId, settings.appearance.theme_overrides?.[activeThemeId]) ?? '')
+          : '';
         const enhanced = await enhanceExportHtml(renderMarkdown(snapshot.content), {
           mode: 'svg',
-          // HTML / PDF 模板是浅色页面：图表固定用浅色，避免暗色主题下浅字落在白底上。
-          theme: 'light',
+          theme: diagramTheme,
           workflowViewerEnabled: settings.workflow?.render_in_preview !== false,
         });
         diagramWarnings = enhanced.warnings;
-        htmlBody = applyExportTemplate(enhanced.html, documentTitle, template);
+        htmlBody = applyExportTemplate(enhanced.html, documentTitle, template, themeCss);
       }
 
       if (format === 'html') {
@@ -1011,13 +1028,24 @@ export function MenuBar() {
         { divider: true, label: '' },
         {
           label: t('主题', language),
-          children: THEMES.map((theme) => ({
-            label: `${theme.label}（${theme.labelEn}）`,
-            checked: resolvedTheme === theme.id,
-            action: () => {
-              setSettings({ ...settings, appearance: { ...settings.appearance, theme: theme.id } });
+          children: [
+            {
+              label: t('跟随系统', language),
+              checked: settings.appearance.theme === 'system',
+              action: () => {
+                const latest = useAppStore.getState().settings;
+                void saveSettings({ ...latest, appearance: { ...latest.appearance, theme: 'system' } });
+              },
             },
-          })),
+            ...THEMES.map((theme) => ({
+              label: `${theme.label}（${theme.labelEn}）`,
+              checked: resolvedTheme === theme.id,
+              action: () => {
+                const latest = useAppStore.getState().settings;
+                void saveSettings({ ...latest, appearance: { ...latest.appearance, theme: theme.id } });
+              },
+            })),
+          ],
         },
         {
           label: t('语言', language),
@@ -1025,7 +1053,8 @@ export function MenuBar() {
             label: option.nativeLabel,
             checked: language === option.value,
             action: () => {
-              setSettings({ ...settings, appearance: { ...settings.appearance, language: option.value } });
+              const latest = useAppStore.getState().settings;
+              void saveSettings({ ...latest, appearance: { ...latest.appearance, language: option.value } });
             },
           })),
         },

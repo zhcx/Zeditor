@@ -245,7 +245,7 @@ export function WysiwygChrome({ session, surface, version, pinned }: Props) {
     {tableBar && <TableToolbar {...tableBar} onAction={runTableAction} onClose={() => setTableBar(null)} />}
     {slash && <SlashCommandMenu anchor={slash.anchor} commands={commands} selectedIndex={Math.min(selectedIndex, Math.max(0, commands.length - 1))} query={slash.query} onSelect={selectCommand} onSelectedIndexChange={setSelectedIndex} onClose={closeSlash} />}
     {prompt && <form className="slash-ai-prompt" style={{ left: Math.max(12, Math.min(prompt.anchor.left, window.innerWidth - 392)), top: Math.min(prompt.anchor.bottom + 8, window.innerHeight - 180) }} onSubmit={event => { event.preventDefault(); runAI(prompt.command, promptValue); setPrompt(null); }}>
-      <strong>{prompt.command.title}</strong><textarea autoFocus aria-label="AI 指令" value={promptValue} onChange={event => setPromptValue(event.target.value)} /><button type="submit">执行</button><button type="button" onClick={() => setPrompt(null)}>取消</button>
+      <strong>{prompt.command.title}</strong><textarea autoFocus aria-label="AI 指令" value={promptValue} onChange={event => setPromptValue(event.target.value)} onKeyDown={event => { if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return; if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setPrompt(null); } else if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); runAI(prompt.command, promptValue); setPrompt(null); } }} /><button type="submit">执行</button><button type="button" onClick={() => setPrompt(null)}>取消</button>
     </form>}
   </>, document.body);
 }

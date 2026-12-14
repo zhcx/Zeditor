@@ -146,6 +146,8 @@ export interface Settings {
   export: {
     pdf_margin: number;
     html_template: string;
+    /** HTML / PDF 导出是否跟随当前主题与自定义配色（默认关闭，保持浅色打印）。 */
+    use_current_theme?: boolean;
   };
   web_search: WebSearchSettings;
   webdav: {
@@ -507,6 +509,7 @@ const defaultSettings: Settings = {
   export: {
     pdf_margin: 20,
     html_template: 'default',
+    use_current_theme: false,
   },
   web_search: {
     enabled: false,
@@ -694,6 +697,17 @@ const initialTab: Tab = {
   content: '',
   modified: false,
 };
+
+function sameDocumentPath(left: string | null | undefined, right: string | null | undefined): boolean {
+  if (!left || !right) return left === right;
+  const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '');
+  const a = normalize(left);
+  const b = normalize(right);
+  // Windows 盘符路径大小写不敏感；POSIX 路径保持区分大小写。
+  return /^[a-z]:\//i.test(a) || /^[a-z]:\//i.test(b)
+    ? a.toLowerCase() === b.toLowerCase()
+    : a === b;
+}
 
 export const useAppStore = create<AppState>((set, get) => ({
   content: '',
@@ -924,7 +938,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   openFile: async (path, encoding, cancelled) => {
     get().editorView?.flushPendingEdits?.();
     const requestVersion = ++fileOpenSequence;
-    const opened = get().tabs.find(tab => tab.path === path);
+    const opened = get().tabs.find(tab => sameDocumentPath(tab.path, path));
     if (opened) {
       get().setActiveTab(opened.id);
       return;
@@ -946,7 +960,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const performance = assessDocumentPerformance(fileContent, loaded.fileVersion?.size);
       get().editorView?.flushPendingEdits?.();
       const { tabs, activeTabId } = get();
-      const existingTab = tabs.find(t => t.path === path);
+      const existingTab = tabs.find(t => sameDocumentPath(t.path, path));
 
       // 慢请求完成时只添加后台标签；最近一次打开或切换操作决定当前文档。
       if (requestVersion !== fileOpenSequence) {
@@ -972,13 +986,24 @@ export const useAppStore = create<AppState>((set, get) => ({
         const activeTab = tabs.find(t => t.id === activeTabId);
         const codeFile = isCodeFile(path);
         const forceSource = Boolean(performance?.lightweight) || codeFile;
-        if (activeTab && !activeTab.modified && !activeTab.path) {
+        if (activeTab && !activeTab.modified && !activeTab.path && !activeTab.content) {
           documentHistory.get(activeTab.id).clear();
           editorViewMemory.delete(activeTab.id);
-          if ((!forceSource || get().mode !== 'wysiwyg') && get().editorView?.getValue() === activeTab.content) get().editorView?.resetValue?.(fileContent);
           const newTabs = tabs.map(t =>
             t.id === activeTabId
-              ? { ...t, content: fileContent, path, title: path.split(/[\\/]/).pop() || path, encoding: loaded.encoding, modified: false, fileVersion: loaded.fileVersion || undefined, performance }
+              ? {
+                ...t,
+                content: fileContent,
+                path,
+                title: path.split(/[\\/]/).pop() || path,
+                encoding: loaded.encoding,
+                modified: false,
+                fileVersion: loaded.fileVersion || undefined,
+                performance,
+                recoveryId: undefined,
+                externalChangePending: false,
+                saveAsFromPath: undefined,
+              }
               : t
           );
           set({
@@ -988,6 +1013,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             activeTabId,
             mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(performance?.lightweight), codeFile),
           });
+          if ((!forceSource || get().mode !== 'wysiwyg') && get().editorView?.getValue() === activeTab.content) get().editorView?.resetValue?.(fileContent);
         } else {
           rememberEditorPosition(activeTabId, get().mode, get().editorView);
           const newTab: Tab = {
@@ -1245,8 +1271,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const performance = assessDocumentPerformance(current.content, current.fileVersion?.size, latest.performance);
     const forceSource = Boolean(performance?.lightweight) || isCodeFile(latest.path);
-    documentHistory.get(conflict.tabId).clear();
-    if ((!forceSource || get().mode !== 'wysiwyg') && get().activeTabId === conflict.tabId && get().editorView?.getValue() === latest.content) {
+    // 若编辑器里仍有未同步的改动，直接载入磁盘版本会静默丢失并清空撤销历史：先拒绝并提示。
+    if (get().activeTabId === conflict.tabId && get().editorView && get().editorView!.getValue() !== latest.content) {
+      get().setUploadStatus('error', 0, '编辑器中仍有未保存修改，无法安全载入磁盘版本，请先保存或手动合并。');
+      return;
+    }
+    if (get().activeTabId === conflict.tabId) documentHistory.get(conflict.tabId).clear();
+    if (get().activeTabId === conflict.tabId && (!forceSource || get().mode !== 'wysiwyg')) {
       get().editorView?.resetValue?.(current.content);
     }
     set(state => ({
@@ -1282,11 +1313,22 @@ export const useAppStore = create<AppState>((set, get) => ({
       modified: false,
       fileVersion: conflict.diskFileVersion || undefined,
     });
-    set({ fileConflict: null });
+    set(state => ({
+      fileConflict: null,
+      tabs: state.tabs.map(item => (item.id === conflict.tabId ? { ...item, externalChangePending: false } : item)),
+    }));
     return id;
   },
 
-  dismissFileConflict: () => set({ fileConflict: null }),
+  dismissFileConflict: () => set(state => {
+    const conflictTabId = state.fileConflict?.tabId;
+    return {
+      fileConflict: null,
+      tabs: conflictTabId
+        ? state.tabs.map(item => (item.id === conflictTabId ? { ...item, externalChangePending: false } : item))
+        : state.tabs,
+    };
+  }),
 
   saveTab: async (tabId, path, expectedVersionOverride) => {
     if (get().activeTabId === tabId) get().editorView?.flushPendingEdits?.();
@@ -1301,7 +1343,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         const encoding = tab.encoding || 'utf-8';
         const expectedVersion = expectedVersionOverride !== undefined
           ? expectedVersionOverride
-          : (tab.path === path ? tab.fileVersion || null : null);
+          : (sameDocumentPath(tab.path, path) ? tab.fileVersion || null : null);
         const outcome = await invoke<CheckedSaveResult>('save_file_content_checked', {
           path,
           content: tab.content,
@@ -1458,6 +1500,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextTimeline = { ...timeline };
     delete nextTimeline[id];
 
+    const clearOverlays = (state: AppState) => ({
+      ...(state.fileConflict?.tabId === id ? { fileConflict: null } : {}),
+      ...(state.encodingDialog?.tabId === id ? { encodingDialog: null } : {}),
+    });
+
     if (newTabs.length === 0) {
       const newTab: Tab = {
         id: generateId(),
@@ -1466,20 +1513,21 @@ export const useAppStore = create<AppState>((set, get) => ({
         content: '',
         modified: false,
       };
-      set({ tabs: [newTab], activeTabId: newTab.id, content: '', currentFile: null, timeline: nextTimeline, mode: modeForDocument(get().mode, get().settings.editor.mode, false) });
+      set(state => ({ ...clearOverlays(state), tabs: [newTab], activeTabId: newTab.id, content: '', currentFile: null, timeline: nextTimeline, mode: modeForDocument(get().mode, get().settings.editor.mode, false) }));
     } else if (id === activeTabId) {
       const newActiveIndex = Math.min(tabIndex, newTabs.length - 1);
       const newActiveTab = newTabs[newActiveIndex];
-      set({
+      set(state => ({
+        ...clearOverlays(state),
         tabs: newTabs,
         activeTabId: newActiveTab.id,
         content: newActiveTab.content,
         currentFile: newActiveTab.path,
         mode: modeForDocument(get().mode, get().settings.editor.mode, Boolean(newActiveTab.performance?.lightweight), isCodeFile(newActiveTab.path)),
         timeline: nextTimeline,
-      });
+      }));
     } else {
-      set({ tabs: newTabs, timeline: nextTimeline });
+      set(state => ({ ...clearOverlays(state), tabs: newTabs, timeline: nextTimeline }));
     }
     get().updateWordCount();
   },

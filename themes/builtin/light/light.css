@@ -1,20 +1,20 @@
 /* 明亮主题 Clean Paper 色板镜像（规范产物）。由 scripts/generate-theme-data.mjs 生成，
    themeTokens.test.ts 校验其与 src/themes/index.ts 注册表一致；请勿手改。 */
 :root {
-  --bg-app: #F5F7FA;
-  --bg-shell: #F3F5F8;
-  --bg-panel: #F8FAFC;
+  --bg-app: #F6F7F9;
+  --bg-shell: #F2F4F7;
+  --bg-panel: #F8F9FB;
   --bg-document: #FFFFFF;
   --bg-elevated: #FFFFFF;
-  --bg-tertiary: #EEF2F7;
+  --bg-tertiary: #ECEFF4;
   --surface-raised: #FFFFFF;
-  --surface-subtle: #F8FAFC;
-  --surface-muted: #EDF1F6;
+  --surface-subtle: #F8F9FB;
+  --surface-muted: #ECEFF4;
   --text-primary: #1E293B;
   --text-secondary: #475569;
-  --text-muted: #64748B;
-  --border: #DCE3EC;
-  --border-strong: #B8C4D3;
+  --text-muted: #5B6B80;
+  --border: #DFE4EC;
+  --border-strong: #B8C3D2;
   --brand-color: #1D4ED8;
   --accent-color: #2563EB;
   --accent-hover: #1D4ED8;
@@ -22,15 +22,15 @@
   --warning-color: #B66A16;
   --danger-color: #C24150;
   --info-color: #2563EB;
-  --code-bg: #EEF2F7;
+  --code-bg: #F1F4F8;
   --code-text: #1E293B;
   --code-title: #1D4ED8;
   --overlay-bg: rgba(15, 23, 42, .28);
   --text-color: #1E293B;
-  --toolbar-bg: #F3F5F8;
-  --menubar-bg: #F3F5F8;
-  --tab-bg: #F3F5F8;
-  --statusbar-bg: #F3F5F8;
+  --toolbar-bg: #F2F4F7;
+  --menubar-bg: #F2F4F7;
+  --tab-bg: #F2F4F7;
+  --statusbar-bg: #F2F4F7;
   --tab-active-bg: #FFFFFF;
   --border-soft: rgba(30, 41, 59, 0.06);
   --hover: rgba(30, 41, 59, 0.045);
@@ -64,7 +64,7 @@
   --on-danger: #ffffff;
   --accent-text: #2563EB;
   --secondary-text: #475569;
-  --muted-text: #64748B;
+  --muted-text: #5B6B80;
   --success-text: #16803C;
   --warning-text: #a76114;
   --danger-text: #C24150;

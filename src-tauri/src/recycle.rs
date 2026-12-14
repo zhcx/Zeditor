@@ -64,13 +64,16 @@ impl RecycleStore {
         // cannot panic the command thread.
         let parent = path.parent().ok_or_else(invalid_path)?;
         let file_name = path.file_name().ok_or_else(invalid_path)?;
-        let metadata = fs::symlink_metadata(path).map_err(io_error)?;
-        // Never canonicalize the leaf: doing so could recycle a link's target.
+        let canonical_parent = ordinary_path(&fs::canonicalize(parent).map_err(io_error)?);
+        let source = canonical_parent.join(file_name);
+        // lstat the normalized leaf (no trailing separator): on Unix `lstat("link/")`
+        // follows the link because of the trailing slash, which would let a symlink
+        // to a directory be treated with the wrong error or recycled after target
+        // resolution. Never canonicalize the leaf itself either.
+        let metadata = fs::symlink_metadata(&source).map_err(io_error)?;
         if is_link(&metadata) {
             return Err("为保护链接指向的内容，暂不支持回收符号链接或目录联接".into());
         }
-        let canonical_parent = ordinary_path(&fs::canonicalize(parent).map_err(io_error)?);
-        let source = canonical_parent.join(file_name);
         let id = uuid::Uuid::new_v4().to_string();
         let operation_dir = self.root.join(&id);
         fs::create_dir_all(&self.root).map_err(io_error)?;
@@ -380,8 +383,9 @@ fn reject_existing(path: &Path) -> Result<(), String> {
 fn is_link(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_attributes() & 0x400 != 0
+        use std::os::windows::fs::FileTypeExt;
+        let file_type = metadata.file_type();
+        file_type.is_symlink_dir() || file_type.is_symlink_file()
     }
     #[cfg(not(windows))]
     {
@@ -397,8 +401,11 @@ fn copy_exclusive(source: &Path, target: &Path) -> Result<(), String> {
         std::os::unix::fs::symlink(link_target, target).map_err(io_error)?;
         #[cfg(windows)]
         {
-            use std::os::windows::fs::{symlink_dir, symlink_file};
-            if source.is_dir() {
+            use std::os::windows::fs::{symlink_dir, symlink_file, FileTypeExt};
+            // 用重解析标记判断链接方向，而不是 `source.is_dir()`：后者会跟随
+            // 链接，断链会被误判成文件链接（或目录链接）。同时 `is_link` 只认
+            // 符号链接/挂载点，不再把云盘占位符等普通重解析点当作链接。
+            if metadata.file_type().is_symlink_dir() {
                 symlink_dir(link_target, target).map_err(io_error)?;
             } else {
                 symlink_file(link_target, target).map_err(io_error)?;

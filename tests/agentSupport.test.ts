@@ -89,8 +89,8 @@ test('Agent backend select only lists installed and compatible CLIs', () => {
   assert.match(panel, /options=\{availableBackends\.map\(\(id\) => \(\{/);
   // 选中的后端不可用时回退到第一个可用项（派生值，无额外渲染副作用）。
   assert.match(panel, /const effectiveBackend = availableBackends\.includes\(backend\)/);
-  // 一个可用后端都没有时禁用下拉并给出说明，而不是呈现空菜单。
-  assert.match(panel, /disabled=\{availableBackends\.length === 0\}/);
+  // 一个可用后端都没有或运行中时禁用下拉并给出说明，而不是呈现空菜单。
+  assert.match(panel, /disabled=\{(?:loading \|\| )?availableBackends\.length === 0\}/);
   assert.match(panel, /未检测到可用的 Agent/);
 });
 

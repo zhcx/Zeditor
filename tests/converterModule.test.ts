@@ -24,8 +24,8 @@ test('converter manager verifies metadata and hashes before activation', () => {
   assert.match(manager, /starts_with\("\/zhcx\/zeditor\/releases\/download\/"\)/)
   assert.match(manager, /health_check\(&staged_executable/)
   assert.match(manager, /converter_module_missing/)
-  // Ed25519 签名验证可选：有公钥时验证，无公钥时跳过
-  assert.match(manager, /public_key\(\)\.is_some\(\)/)
+  // Ed25519 签名验证：离线导入强制 Fail-Closed，在线安装按公钥策略校验
+  assert.match(manager, /verify_signature_strict/)
 })
 
 test('converter protocol is versioned and keeps large Markdown out of stdout', () => {

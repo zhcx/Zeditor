@@ -17,6 +17,11 @@ import type {
 
 const isTauriRuntime = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 let eventUnlisten: UnlistenFn | null = null;
+// initialize 的 in-flight 去重与 selectSession/loadModels 的序列守卫：
+// 面板可能重复挂载或快速切换会话，旧请求晚到会覆盖新状态。
+let initializePromise: Promise<void> | null = null;
+let selectSessionSeq = 0;
+const loadModelsSeq = new Map<AgentBackendId, number>();
 
 interface StartAgentTurnInput {
   backend: AgentBackendId;
@@ -29,6 +34,7 @@ interface StartAgentTurnInput {
   contextPaths?: string[];
   editorContext?: AgentEditorContext;
   approvalMode: AgentApprovalMode;
+  confirmDshFullAccess?: boolean;
   sessionId?: string;
 }
 
@@ -49,7 +55,7 @@ interface AgentState {
   startTurn: (input: StartAgentTurnInput) => Promise<void>;
   cancelTurn: () => Promise<void>;
   respondApproval: (decision: AgentApprovalDecision) => Promise<void>;
-  setApprovalMode: (mode: AgentApprovalMode) => Promise<void>;
+  setApprovalMode: (mode: AgentApprovalMode, confirmDshFullAccess?: boolean) => Promise<void>;
   refreshChanges: () => Promise<void>;
   applyChanges: (paths?: string[]) => Promise<void>;
   discardSession: () => Promise<void>;
@@ -166,13 +172,22 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       set({ diagnostic: 'Agent 仅在桌面版中可用。' });
       return;
     }
-    if (!eventUnlisten) {
-      eventUnlisten = await listen<AgentEvent>('agent-event', ({ payload }) => {
-        enqueueAgentEvent(payload);
-      });
+    if (initializePromise) return initializePromise;
+    const run = (async () => {
+      if (!eventUnlisten) {
+        eventUnlisten = await listen<AgentEvent>('agent-event', ({ payload }) => {
+          enqueueAgentEvent(payload);
+        });
+      }
+      const sessions = await invoke<AgentSession[]>('agent_list_sessions');
+      set({ sessions });
+    })();
+    initializePromise = run;
+    try {
+      await run;
+    } finally {
+      if (initializePromise === run) initializePromise = null;
     }
-    const sessions = await invoke<AgentSession[]>('agent_list_sessions');
-    set({ sessions });
   },
 
   detectBackends: async (overrides = {}) => {
@@ -183,6 +198,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   loadModels: async (backend, executablePath, profile, workspaceRoot) => {
     if (!isTauriRuntime()) return;
+    const token = (loadModelsSeq.get(backend) || 0) + 1;
+    loadModelsSeq.set(backend, token);
     set({ modelsLoading: backend });
     try {
       const catalog = await invoke<AgentModelCatalog>('agent_list_models', {
@@ -191,11 +208,13 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         profile: profile || null,
         workspaceRoot: workspaceRoot || null,
       });
+      if (loadModelsSeq.get(backend) !== token) return;
       set((state) => ({
         modelCatalogs: { ...state.modelCatalogs, [backend]: catalog },
         modelsLoading: state.modelsLoading === backend ? null : state.modelsLoading,
       }));
     } catch (error) {
+      if (loadModelsSeq.get(backend) !== token) return;
       set((state) => ({
         modelCatalogs: {
           ...state.modelCatalogs,
@@ -239,6 +258,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         context_paths: input.contextPaths || [],
         editor_context: input.editorContext || null,
         approval_mode: input.approvalMode,
+        confirm_dsh_full_access: input.confirmDshFullAccess === true,
         session_id: input.sessionId || null,
       } });
       set((state) => ({
@@ -280,10 +300,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }));
   },
 
-  setApprovalMode: async (mode) => {
+  setApprovalMode: async (mode, confirmDshFullAccess = false) => {
     const sessionId = get().activeSessionId;
     if (!sessionId) return;
-    await invoke('agent_set_approval_mode', { sessionId, mode });
+    await invoke('agent_set_approval_mode', { sessionId, mode, confirmDshFullAccess });
     set((state) => ({
       sessions: state.sessions.map((session) => session.id === sessionId ? { ...session, approval_mode: mode } : session),
     }));
@@ -293,6 +313,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const sessionId = get().activeSessionId;
     if (!sessionId) return;
     const changes = await invoke<AgentChangeSet>('agent_get_changes', { sessionId });
+    // 会话已切走时丢弃迟到的变更集，避免旧会话数据覆盖当前会话。
+    if (get().activeSessionId !== sessionId) return;
     set({ changes });
   },
 
@@ -318,7 +340,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   selectSession: async (sessionId) => {
+    const token = ++selectSessionSeq;
     const events = await invoke<AgentEvent[]>('agent_get_session_events', { sessionId });
+    if (token !== selectSessionSeq) return;
     const session = get().sessions.find((item) => item.id === sessionId);
     set({
       activeSessionId: sessionId,
@@ -331,5 +355,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     await get().refreshChanges();
   },
 
-  newSession: () => set({ activeSessionId: null, timeline: [], pendingApproval: null, changes: null, diagnostic: '', loading: false }),
+  newSession: () => {
+    // 回合进行中不允许无提示地清空当前会话，否则事件流会失去归属。
+    if (get().loading) return;
+    set({ activeSessionId: null, timeline: [], pendingApproval: null, changes: null, diagnostic: '', loading: false });
+  },
 }));

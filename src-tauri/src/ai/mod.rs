@@ -225,7 +225,7 @@ pub async fn fetch_ai_models(
         return Err("API端点不能为空".to_string());
     }
 
-    client::fetch_models(&api_key, &api_endpoint).await
+    client::fetch_models(&api_key, &api_endpoint, provider.as_deref()).await
 }
 
 #[derive(Debug, Clone, serde::Serialize)]

@@ -34,6 +34,11 @@ test('path scope rejects paths outside roots and lookalike prefixes', () => {
   assert.equal(isPathWithinScope('', roots), false);
   // 盘符根：C:\ 范围内的文件允许。
   assert.equal(isPathWithinScope('C:\\Windows\\x.md', roots), true);
+  // 对抗性路径穿越：含 `..` 逃逸出工作区根必须拒绝。
+  assert.equal(isPathWithinScope('D:\\notes\\..\\secret.txt', roots), false);
+  assert.equal(isPathWithinScope('D:/notes/sub/../../Windows/win.ini', roots), false);
+  assert.equal(isPathWithinScope('D:\\notes\\sub\\..\\ok.md', roots), true);
+  assert.equal(isPathWithinScope('\\\\evil\\share\\a.md', roots), false);
 });
 
 test('mcpError builds a structured domain error envelope', () => {

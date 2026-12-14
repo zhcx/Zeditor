@@ -273,7 +273,9 @@ test('window lifecycle follows macOS conventions', () => {
   assert.match(main, /tauri::RunEvent::Opened \{ urls \}/);
   assert.match(main, /zeditor-quit-requested/);
   // 退出闸门：只有前端确认后才放行，避免 app.exit 被自己的守卫拦住。
-  assert.match(main, /struct ExitState\(AtomicBool\)/);
+  assert.match(main, /struct ExitState\s*\{/);
+  assert.match(main, /frontend_ready: AtomicBool/);
+  assert.match(main, /acknowledge_exit_request/);
   assert.match(main, /api\.prevent_exit\(\)/);
   // 窗口底色按 Rust 命令的真实参数名（value）调用，并兼容旧的 color 键。
   assert.match(app, /invoke\('plugin:window\|set_background_color', \{ label: null, value: color, color \}\)/);

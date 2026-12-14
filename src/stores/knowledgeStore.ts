@@ -6,7 +6,7 @@ export type KnowledgeTab = 'database' | 'tasks' | 'calendar' | 'graph' | 'proper
 export const KNOWLEDGE_ROOTS_KEY = 'zeditor.knowledge-roots.v1';
 
 type KnowledgeIndex = Pick<KnowledgeIndexService,
-  'all' | 'get' | 'query' | 'tasks' | 'calendar' | 'graph' | 'upsert' | 'scan'> & { cancel?: () => void };
+  'all' | 'get' | 'query' | 'tasks' | 'calendar' | 'graph' | 'upsert' | 'scan'> & { cancel?: () => void; clear?: () => void };
 
 export interface KnowledgeState {
   roots: string[];
@@ -83,7 +83,13 @@ export function createKnowledgeStore(index: KnowledgeIndex = knowledgeIndexServi
       writeRoots(remaining);
       const wasActive = get().activeRoot === normalized;
       const nextActive = wasActive ? (remaining[0] || '') : get().activeRoot;
-      set(state => ({ roots: remaining, activeRoot: nextActive, error: null, revision: state.revision + 1 }));
+      if (wasActive) {
+        scanGeneration += 1;
+        index.cancel?.();
+        // 切换/移除活动根目录时必须清空旧索引；否则残留的旧根条目会混入下一次扫描结果。
+        index.clear?.();
+      }
+      set(state => ({ roots: remaining, activeRoot: nextActive, scanning: wasActive && !nextActive ? false : state.scanning, error: null, revision: state.revision + 1 }));
       if (wasActive && nextActive) void get().scan(nextActive);
     },
     scan: async requestedRoot => {

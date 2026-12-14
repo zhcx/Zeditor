@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useModalFocus } from '../../hooks/useModalFocus';
 import { AppIcon } from '../Icons/AppIcon.tsx';
 import { useAppStore } from '../../stores/appStore.ts';
@@ -13,17 +13,33 @@ export function LocalHistoryPanel({ style }: { style?: React.CSSProperties }) {
   const tab = tabs.find(item => item.id === activeTabId);
   const documentId = useMemo(() => currentFile ? documentIdForPath(currentFile) : null, [currentFile]);
   const [entries, setEntries] = useState<LocalHistoryEntry[]>([]);
-  const [preview, setPreview] = useState<{ entry: LocalHistoryEntry; content: string } | null>(null);
+  const [previewState, setPreview] = useState<{ documentId: string; entry: LocalHistoryEntry; content: string } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState('');
+  const [messageState, setMessageState] = useState<{ documentId: string | null; text: string }>({ documentId: null, text: '' });
+  const loadSeqRef = useRef(0);
+  const previewSeqRef = useRef(0);
+  // 按当前 documentId 派生有效预览与消息：切换文档时自动失效，无需在 effect 中同步 setState。
+  const preview = previewState && previewState.documentId === documentId ? previewState : null;
+  const message = messageState.documentId === documentId ? messageState.text : '';
+  const setMessage = useCallback((text: string) => setMessageState({ documentId, text }), [documentId]);
   const previewRef = useModalFocus<HTMLDivElement>(Boolean(preview), () => setPreview(null));
 
   const load = useCallback(async () => {
-    if (!documentId) { setEntries([]); return; }
+    const seq = ++loadSeqRef.current;
+    if (!documentId) { setEntries([]); setLoading(false); return; }
     setLoading(true);
-    try { setEntries(await localHistoryService.list(documentId)); }
-    catch (error) { setMessage(`读取历史失败：${String(error)}`); }
-    finally { setLoading(false); }
+    try {
+      const list = await localHistoryService.list(documentId);
+      if (loadSeqRef.current === seq) setEntries(list);
+    } catch (error) {
+      if (loadSeqRef.current === seq) setMessage(`读取历史失败：${String(error)}`);
+    } finally {
+      if (loadSeqRef.current === seq) setLoading(false);
+    }
+  }, [documentId, setMessage]);
+
+  useEffect(() => {
+    previewSeqRef.current += 1;
   }, [documentId]);
 
   useEffect(() => {
@@ -33,16 +49,31 @@ export function LocalHistoryPanel({ style }: { style?: React.CSSProperties }) {
 
   const showPreview = async (entry: LocalHistoryEntry) => {
     if (!documentId) return;
+    const targetDocId = documentId;
+    const seq = ++previewSeqRef.current;
     try {
-      const result = await localHistoryService.read(documentId, entry.versionId);
-      setPreview({ entry: result.entry, content: result.content });
-    } catch (error) { setMessage(`预览失败：${String(error)}`); }
+      const result = await localHistoryService.read(targetDocId, entry.versionId);
+      if (previewSeqRef.current !== seq) return;
+      setPreview({ documentId: targetDocId, entry: result.entry, content: result.content });
+    } catch (error) {
+      if (previewSeqRef.current === seq) setMessage(`预览失败：${String(error)}`);
+    }
   };
 
   const restore = async () => {
-    if (!preview || !tab) return;
-    const latest = useAppStore.getState().tabs.find(item => item.id === tab.id);
-    if (!latest || latest.path !== currentFile) { setMessage('文档已切换，请重新选择历史版本。'); return; }
+    if (!preview || !tab || !documentId) return;
+    const state = useAppStore.getState();
+    const latest = state.tabs.find(item => item.id === tab.id);
+    if (
+      !latest
+      || state.activeTabId !== tab.id
+      || latest.path !== currentFile
+      || preview.documentId !== documentId
+    ) {
+      setMessage('文档已切换，请重新选择历史版本。');
+      setPreview(null);
+      return;
+    }
     updateTabContent(tab.id, preview.content, 'external');
     setMessage('历史内容已载入编辑器并标记为修改；请审阅后手动保存，不会直接覆盖磁盘。');
     setPreview(null);
@@ -60,7 +91,10 @@ export function LocalHistoryPanel({ style }: { style?: React.CSSProperties }) {
     const label = window.prompt('版本说明', '手动版本')?.trim();
     if (!label) return;
     try {
-      await localHistoryService.record(documentId, tab.path, tab.content, tab.encoding || 'utf-8', label);
+      useAppStore.getState().editorView?.flushPendingEdits?.();
+      const latestTab = useAppStore.getState().tabs.find(item => item.id === tab.id);
+      if (!latestTab?.path) return;
+      await localHistoryService.record(documentId, latestTab.path, latestTab.content, latestTab.encoding || 'utf-8', label);
       setMessage('已创建本地版本。');
       await load();
     } catch (error) { setMessage(`创建失败：${String(error)}`); }

@@ -176,10 +176,13 @@ function protectedCharacters(source: string): Uint8Array {
       const tagEnd = htmlTagEnd(source, i);
       if (tagEnd > 0) {
         const tag = source.slice(i, tagEnd);
-        const name = /^<\/?([A-Za-z][A-Za-z0-9-]*)/.exec(tag)?.[1].toLowerCase();
+        // 仅对开标签进入代码容器扫描，避免孤立闭合标签（如 </a>）把正文一直保护到 EOF。
+        const name = /^<([A-Za-z][A-Za-z0-9-]*)/.exec(tag)?.[1].toLowerCase();
         if (name && CODE_CONTAINER_TAGS.has(name) && !tag.endsWith('/>')) {
-          const close = new RegExp(`</${name}\\s*>`, 'i').exec(source.slice(tagEnd));
-          const finish = close ? tagEnd + close.index + close[0].length : source.length;
+          const closeRe = new RegExp(`</${name}\\s*>`, 'gi');
+          closeRe.lastIndex = tagEnd;
+          const close = closeRe.exec(source);
+          const finish = close ? close.index + close[0].length : source.length;
           mark(i, finish); i = finish; continue;
         }
         mark(i, tagEnd); i = tagEnd; continue;
@@ -230,7 +233,7 @@ function protectedCharacters(source: string): Uint8Array {
 function formatText(text: string, rules: TypographyRules): string {
   let output = text;
   if (rules.width) output = output.replace(/[Ａ-Ｚａ-ｚ０-９]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
-  if (rules.quotes) output = output.replace(/"([^"\r\n]*[\p{Script=Han}][^"\r\n]*)"/gu, '“$1”');
+  if (rules.quotes) output = output.replace(/"([^"\r\n]+)"/g, (match, inner: string) => (/\p{Script=Han}/u.test(inner) ? `“${inner}”` : match));
   if (rules.punctuation) {
     const symbols: Record<string, string> = { ',': '，', '!': '！', '?': '？', ':': '：', ';': '；' };
     output = output.replace(/(?<=\p{Script=Han})[,!?:;]|(?<![A-Za-z0-9])[,!?:;](?=\p{Script=Han})/gu, char => symbols[char]);

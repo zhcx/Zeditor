@@ -47,6 +47,9 @@ async fn list_pi_models(
     let mut child = command
         .spawn()
         .map_err(|error| format!("启动 Pi 失败：{error}"))?;
+    let _job = child
+        .id()
+        .and_then(super::process::ProcessJobGuard::attach_pid);
     let mut stdin = child.stdin.take().ok_or("无法写入 Pi")?;
     let stdout = child.stdout.take().ok_or("无法读取 Pi 输出")?;
     stdin
@@ -77,10 +80,12 @@ async fn list_pi_models(
         }
         Err("Pi 没有返回模型列表".into())
     })
-    .await
-    .map_err(|_| "读取 Pi 模型列表超时".to_string())?;
+    .await;
+    // 超时/失败路径也必须杀掉并回收临时子进程（及其进程树），不能因 `?`
+    // 提前返回而把子进程留在后台。
     let _ = child.kill().await;
-    result
+    let _ = child.wait().await;
+    result.map_err(|_| "读取 Pi 模型列表超时".to_string())?
 }
 
 fn parse_pi_catalog(models: &Value) -> Result<AgentModelCatalog, String> {
@@ -161,6 +166,9 @@ async fn list_codex_models(
     let mut child = command
         .spawn()
         .map_err(|error| format!("启动 Codex 模型服务失败：{error}"))?;
+    let _job = child
+        .id()
+        .and_then(super::process::ProcessJobGuard::attach_pid);
     let mut stdin = child.stdin.take().ok_or("无法写入 Codex 模型服务")?;
     let stdout = child.stdout.take().ok_or("无法读取 Codex 模型服务")?;
     stdin
@@ -210,10 +218,11 @@ async fn list_codex_models(
         }
         Err("Codex 模型服务已提前退出".into())
     })
-    .await
-    .map_err(|_| "读取 Codex 模型列表超时".to_string())?;
+    .await;
+    // 超时/失败路径也必须杀掉并回收临时子进程（及其进程树）。
     let _ = child.kill().await;
-    result
+    let _ = child.wait().await;
+    result.map_err(|_| "读取 Codex 模型列表超时".to_string())?
 }
 
 fn parse_codex_catalog(result: &Value) -> Result<AgentModelCatalog, String> {
@@ -396,10 +405,26 @@ async fn run_output(
     if let Some(root) = workspace_root.filter(|root| root.is_dir()) {
         command.current_dir(root);
     }
-    tokio::time::timeout(Duration::from_secs(15), command.output())
-        .await
-        .map_err(|_| format!("{} 模型查询超时", executable.display()))?
-        .map_err(|error| error.to_string())
+    let child = command.spawn().map_err(|error| error.to_string())?;
+    let job = child
+        .id()
+        .and_then(super::process::ProcessJobGuard::attach_pid);
+    let mut task = tokio::spawn(async move {
+        let _job = job;
+        child.wait_with_output().await
+    });
+    match tokio::time::timeout(Duration::from_secs(15), &mut task).await {
+        Ok(Ok(Ok(output))) => Ok(output),
+        Ok(Ok(Err(error))) => Err(error.to_string()),
+        Ok(Err(error)) => Err(error.to_string()),
+        Err(_) => {
+            // abort 会 drop 任务里的 Child 与 JobGuard：前者 kill+wait，后者
+            // 清理整个进程组，避免只杀顶层进程而遗留孙进程。
+            task.abort();
+            let _ = task.await;
+            Err(format!("{} 模型查询超时", executable.display()))
+        }
+    }
 }
 
 fn configured_model(backend: AgentBackendId, workspace_root: Option<&Path>) -> Option<String> {

@@ -88,9 +88,13 @@ const exactNameIcons: Record<string, FileIconDescriptor> = {
   'tsconfig.json': { kind: 'typescript', shape: 'config' }, 'vite.config.js': { kind: 'vite', shape: 'config' }, 'vite.config.ts': { kind: 'vite', shape: 'config' }, 'yarn.lock': { kind: 'yarn', shape: 'lock' },
 };
 
+function ownIcon(record: Record<string, FileIconDescriptor>, key: string): FileIconDescriptor | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
 export function resolveFileIcon(filename: string): FileIconDescriptor {
   const name = filename.split(/[\\/]/).pop()?.toLowerCase() || filename.toLowerCase();
-  const exact = exactNameIcons[name];
+  const exact = ownIcon(exactNameIcons, name);
   if (exact) return exact;
   if (/^readme(?:\.|$)/.test(name)) return { kind: 'readme', shape: 'book' };
   if (/^(?:\.git|git)/.test(name)) return { kind: 'git', shape: 'git' };
@@ -99,5 +103,5 @@ export function resolveFileIcon(filename: string): FileIconDescriptor {
   if (/^compose\.(?:yaml|yml)$/.test(name)) return { kind: 'docker', shape: 'docker' };
   if (/^(?:package|pnpm-workspace)\.(?:json|yaml|yml)$/.test(name)) return { kind: 'npm', shape: 'package' };
   const extension = name.includes('.') ? name.split('.').pop() || '' : '';
-  return languageIcons[extension] || extensionIcons[extension] || { kind: 'document', shape: 'document' };
+  return ownIcon(languageIcons, extension) || ownIcon(extensionIcons, extension) || { kind: 'document', shape: 'document' };
 }

@@ -38,11 +38,14 @@ fn bridge_cwd() -> PathBuf {
 /// 会话内后端记忆：记下最近一次成功的后端优先复用，跳过已知失败的后端，
 /// 免得每次桥接都重走「候选依次失败」的链路拉长等待。
 static LAST_GOOD_BACKEND: OnceLock<Mutex<Option<AgentBackendId>>> = OnceLock::new();
-static BAD_BACKENDS: OnceLock<Mutex<Vec<AgentBackendId>>> = OnceLock::new();
+/// 临时拉黑列表（带 TTL，避免一次抖动让后端在进程生命周期内永久不可用）。
+const BAD_BACKEND_TTL: Duration = Duration::from_secs(5 * 60);
+type BadBackendList = Mutex<Vec<(AgentBackendId, std::time::Instant)>>;
+static BAD_BACKENDS: OnceLock<BadBackendList> = OnceLock::new();
 
 fn backend_memory() -> (
     &'static Mutex<Option<AgentBackendId>>,
-    &'static Mutex<Vec<AgentBackendId>>,
+    &'static BadBackendList,
 ) {
     (
         LAST_GOOD_BACKEND.get_or_init(|| Mutex::new(None)),
@@ -287,7 +290,8 @@ fn build_quick_turn(
                 "--permission-mode",
                 "plan",
             ]);
-            command.arg(prompt);
+            // `--` 终止选项解析：以 `-` 开头的用户文本不能被误当作 CLI 参数。
+            command.arg("--").arg(prompt);
             (
                 adapters::AdapterProtocol::ClaudeJson,
                 PromptChannel::Argument,
@@ -309,7 +313,7 @@ fn build_quick_turn(
                 return Ok(None);
             }
             command.args(["run", "--format", "json"]);
-            command.arg(prompt);
+            command.arg("--").arg(prompt);
             command.env(
                 "OPENCODE_CONFIG_CONTENT",
                 adapters::opencode_permissions(AgentApprovalMode::Tiered, true).to_string(),
@@ -350,7 +354,7 @@ fn build_quick_turn(
                 "never",
                 "--json",
             ]);
-            command.arg(prompt);
+            command.arg("--").arg(prompt);
             (
                 adapters::AdapterProtocol::DshJson,
                 PromptChannel::Argument,
@@ -389,8 +393,10 @@ pub async fn complete(prompt: &str) -> Result<String, String> {
             candidates.sort_by_key(|(backend, _)| *backend != preferred);
         }
     }
-    if let Ok(guard) = bad_list.lock() {
-        candidates.retain(|(backend, _)| !guard.contains(backend));
+    if let Ok(mut guard) = bad_list.lock() {
+        let now = std::time::Instant::now();
+        guard.retain(|(_, marked_at)| now.duration_since(*marked_at) < BAD_BACKEND_TTL);
+        candidates.retain(|(backend, _)| !guard.iter().any(|(bad, _)| bad == backend));
     }
     if candidates.is_empty() {
         return Err("本机的 Agent CLI 均不可用（此前调用失败）。请检查各 CLI 的登录与模型配置，或改用 AI 助手".into());
@@ -422,8 +428,8 @@ pub async fn complete(prompt: &str) -> Result<String, String> {
         let mut turn = match build_quick_turn(backend, &path, prompt) {
             Ok(Some(turn)) => turn,
             Ok(None) => {
+                // 提示词超长与后端健康无关，不得拉黑该后端。
                 last_error = format!("提示词超出 {} 命令行长度限制", backend.label());
-                mark_bad_backend(backend);
                 continue;
             }
             Err(error) => {
@@ -439,8 +445,12 @@ pub async fn complete(prompt: &str) -> Result<String, String> {
                 }
                 return Ok(text);
             }
-            Ok(Err(error)) => last_error = error,
+            Ok(Err(error)) => {
+                last_error = error;
+                mark_bad_backend(backend);
+            }
             Err(_) => {
+                // 单次超时可能是偶发网络抖动，不拉黑后端。
                 last_error = format!(
                     "{} 桥接任务超时（{} 秒）",
                     backend.label(),
@@ -448,15 +458,17 @@ pub async fn complete(prompt: &str) -> Result<String, String> {
                 );
             }
         }
-        mark_bad_backend(backend);
     }
     Err(last_error)
 }
 
 fn mark_bad_backend(backend: AgentBackendId) {
     if let Ok(mut guard) = backend_memory().1.lock() {
-        if !guard.contains(&backend) {
-            guard.push(backend);
+        let now = std::time::Instant::now();
+        if let Some(existing) = guard.iter_mut().find(|(item, _)| *item == backend) {
+            existing.1 = now;
+        } else {
+            guard.push((backend, now));
         }
     }
 }
@@ -466,6 +478,9 @@ async fn run_quick_turn(turn: &mut QuickTurn, prompt: &str) -> Result<String, St
         .command
         .spawn()
         .map_err(|error| format!("启动 {} 失败：{error}", turn.backend.label()))?;
+    let _job = child
+        .id()
+        .and_then(super::process::ProcessJobGuard::attach_pid);
     let stdout = child.stdout.take().ok_or("无法读取 Agent 输出")?;
     // Argument 通道的后端（Claude / OpenCode）stdin 为 null，这里拿到 None。
     let mut stdin: Option<ChildStdin> = child.stdin.take();

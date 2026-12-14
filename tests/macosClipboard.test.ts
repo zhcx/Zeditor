@@ -78,7 +78,7 @@ test('Rust 端提供 read_clipboard_text 命令并完成注册', async () => {
   const commandsSource = await read('../src-tauri/src/commands.rs');
   const mainSource = await read('../src-tauri/src/main.rs');
 
-  assert.match(commandsSource, /pub fn read_clipboard_text\(\)\s*->\s*Result<String, String>/);
+  assert.match(commandsSource, /pub async fn read_clipboard_text\(\)\s*->\s*Result<String, String>/);
   assert.match(commandsSource, /"pbpaste"/);
   assert.match(mainSource, /commands::read_clipboard_text,/);
 });

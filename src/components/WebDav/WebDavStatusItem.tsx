@@ -36,18 +36,19 @@ export function WebDavStatusItem({
   const [globalHistoryProvider, setGlobalHistoryProvider] = useState<'webdav' | 's3' | null>(null);
 
   const enabled = settings.enabled || s3Settings.enabled;
-  const anyError = webdavState.phase === 'error' || s3State.phase === 'error';
-  const anySyncing = webdavState.phase === 'syncing' || s3State.phase === 'syncing';
+  const anyError = (settings.enabled && webdavState.phase === 'error') || (s3Settings.enabled && s3State.phase === 'error');
+  const anySyncing = (settings.enabled && webdavState.phase === 'syncing') || (s3Settings.enabled && s3State.phase === 'syncing');
+  const isPanelVisible = enabled && panelOpen;
 
   // Esc 关闭面板
   useEffect(() => {
-    if (!panelOpen) return;
+    if (!isPanelVisible) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setPanelOpen(false);
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [panelOpen]);
+  }, [isPanelVisible]);
 
   if (!enabled) {
     return (
@@ -89,13 +90,17 @@ export function WebDavStatusItem({
       onOpenSettings();
       return;
     }
+    if (!next) {
+      const otherEnabled = provider === 'webdav' ? s3Settings.enabled : settings.enabled;
+      if (!otherEnabled) setPanelOpen(false);
+    }
     onToggleProvider(provider, next);
   };
 
   const summaryText = (): string => {
     const bothOff = !settings.enabled && !s3Settings.enabled;
     if (bothOff) return '未启用';
-    const hasError = webdavState.phase === 'error' || s3State.phase === 'error';
+    const hasError = (settings.enabled && webdavState.phase === 'error') || (s3Settings.enabled && s3State.phase === 'error');
     const allSynced =
       (!settings.enabled || webdavState.phase === 'success') &&
       (!s3Settings.enabled || s3State.phase === 'success');

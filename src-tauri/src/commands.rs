@@ -4,9 +4,10 @@ use font_kit::source::SystemSource;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_fs::FsExt;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -48,7 +49,14 @@ pub fn reveal_in_file_manager(path: String) -> Result<(), String> {
 /// 的「粘贴」会因此拿不到内容。这里调用各平台自带的命令行工具，作为前端剪贴板
 /// 降级链的最后一环（Chromium/WebKit Clipboard API → execCommand → 本命令）。
 #[tauri::command]
-pub fn read_clipboard_text() -> Result<String, String> {
+pub async fn read_clipboard_text() -> Result<String, String> {
+    // 子进程调用可能耗时（PowerShell 启动/工具无响应），不能阻塞 Tauri 主线程。
+    tokio::task::spawn_blocking(read_clipboard_text_blocking)
+        .await
+        .map_err(|error| format!("读取剪贴板任务异常：{error}"))?
+}
+
+fn read_clipboard_text_blocking() -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
         let output = std::process::Command::new("pbpaste")
@@ -64,16 +72,27 @@ pub fn read_clipboard_text() -> Result<String, String> {
     }
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let output = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", "Get-Clipboard -Raw"])
+            .args([
+                "-NoProfile",
+                "-Command",
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Clipboard -Raw",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|error| format!("无法读取剪贴板：{error}"))?;
         if !output.status.success() {
             return Err("无法读取剪贴板：Get-Clipboard 执行失败".into());
         }
-        return Ok(String::from_utf8_lossy(&output.stdout)
-            .trim_end_matches(['\r', '\n'])
-            .to_string());
+        let text = String::from_utf8_lossy(&output.stdout);
+        // 仅剥离 PowerShell 输出自带的单次末尾换行，保留剪贴板原本尾部的空行。
+        let trimmed = text
+            .strip_suffix("\r\n")
+            .or_else(|| text.strip_suffix('\n'))
+            .unwrap_or(&text);
+        return Ok(trimmed.to_string());
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -111,6 +130,8 @@ pub struct UpdateInfo {
     pub asset_download_url: String,
     pub asset_name: String,
     pub asset_size: u64,
+    #[serde(default)]
+    pub asset_digest: Option<String>,
     pub auto_install_supported: bool,
     pub release_notes: String,
     pub published_at: String,
@@ -353,6 +374,18 @@ pub struct EditorSettings {
     /// 状态栏视图状态按钮。
     #[serde(default = "default_true")]
     pub show_view_state_button: bool,
+    /// 自动编号标题。
+    #[serde(default)]
+    pub auto_number_headings: bool,
+    /// 悬停链接预览。
+    #[serde(default = "default_true")]
+    pub link_preview: bool,
+    /// 打字机居中模式。
+    #[serde(default)]
+    pub typewriter: bool,
+    /// 顶部阅读进度条。
+    #[serde(default)]
+    pub reading_progress: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -376,6 +409,8 @@ pub struct ImageHostingSettings {
 pub struct ExportSettings {
     pub pdf_margin: f32,
     pub html_template: String,
+    #[serde(default)]
+    pub use_current_theme: bool,
 }
 
 fn default_true() -> bool {
@@ -491,6 +526,10 @@ impl Default for Settings {
                 fold_indentation: true,
                 indent_guides: true,
                 show_view_state_button: true,
+                auto_number_headings: false,
+                link_preview: true,
+                typewriter: false,
+                reading_progress: false,
             },
             image_hosting: ImageHostingSettings {
                 active_service: "local".into(),
@@ -523,6 +562,7 @@ impl Default for Settings {
             export: ExportSettings {
                 pdf_margin: 20.0,
                 html_template: "default".into(),
+                use_current_theme: false,
             },
             ai: AISettings {
                 enabled: false,
@@ -656,10 +696,12 @@ fn save_settings_inner(app: &AppHandle, settings: &Settings) -> Result<(), Strin
 
 #[tauri::command]
 pub async fn upload_image(
+    app: AppHandle,
     file_path: String,
     service: String,
-    settings: Settings,
 ) -> Result<String, String> {
+    // 图床配置（含 API key / CLI 路径）以磁盘中的持久化设置为准，不信任渲染进程传入的整份 settings。
+    let settings = load_settings_for_startup(&app);
     let image_service = match service.as_str() {
         "cloudinary" => ImageService::Cloudinary(settings.image_hosting.cloudinary),
         "picgo" => ImageService::PicGo(settings.image_hosting.picgo),
@@ -674,10 +716,10 @@ pub async fn upload_image(
 
 #[tauri::command]
 pub async fn upload_image_bytes(
+    app: AppHandle,
     data_base64: String,
     extension: String,
     service: String,
-    settings: Settings,
 ) -> Result<String, String> {
     const MAX_CLIPBOARD_IMAGE_BYTES: usize = 20 * 1024 * 1024;
     let safe_extension = match extension.to_ascii_lowercase().as_str() {
@@ -708,7 +750,7 @@ pub async fn upload_image_bytes(
         .await
         .map_err(|error| format!("Failed to prepare clipboard image: {error}"))?;
 
-    let result = upload_image(temp_path.to_string_lossy().into_owned(), service, settings).await;
+    let result = upload_image(app, temp_path.to_string_lossy().into_owned(), service).await;
     let _ = tokio::fs::remove_file(&temp_path).await;
     result
 }
@@ -896,6 +938,12 @@ async fn write_utf8_text_file(path: &str, content: &str) -> Result<(), String> {
 }
 
 pub(crate) async fn write_file_bytes_atomic(path: &str, content: &[u8]) -> Result<(), String> {
+    write_file_bytes_atomic_inner(Path::new(path), content, None)
+        .await
+        .map(|_| ())
+}
+
+pub(crate) async fn write_file_bytes_atomic_path(path: &Path, content: &[u8]) -> Result<(), String> {
     write_file_bytes_atomic_inner(path, content, None)
         .await
         .map(|_| ())
@@ -906,7 +954,7 @@ pub(crate) async fn write_file_bytes_atomic_if_unchanged(
     content: &[u8],
     expected: &crate::file_version::FileVersion,
 ) -> Result<bool, String> {
-    write_file_bytes_atomic_inner(path, content, Some(expected)).await
+    write_file_bytes_atomic_inner(Path::new(path), content, Some(expected)).await
 }
 
 // Keep compare-and-replace ordered for writers in this process. Weak entries avoid
@@ -944,12 +992,12 @@ async fn document_save_lock(target: &Path, exists: bool) -> std::io::Result<Docu
 }
 
 async fn write_file_bytes_atomic_inner(
-    path: &str,
+    path: &Path,
     content: &[u8],
     expected: Option<&crate::file_version::FileVersion>,
 ) -> Result<bool, String> {
     use tokio::io::AsyncWriteExt;
-    let mut target = PathBuf::from(path);
+    let mut target = path.to_path_buf();
     // 保留已有符号链接的语义，替换实际文档而不是链接本身。
     let metadata = match tokio::fs::symlink_metadata(&target).await {
         Ok(meta) => {
@@ -1036,6 +1084,7 @@ pub async fn read_text_document(
     path: String,
     encoding: Option<String>,
 ) -> Result<crate::text_encoding::TextDocument, String> {
+    ensure_fs_authorized(&path, "读取")?;
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|error| error.to_string())?;
@@ -1064,6 +1113,7 @@ pub async fn decode_text_document(
 
 #[tauri::command]
 pub async fn save_file_bytes(path: String, data_base64: String) -> Result<(), String> {
+    ensure_fs_authorized(&path, "写入文件")?;
     let bytes = general_purpose::STANDARD
         .decode(data_base64)
         .map_err(|_| "文件数据不是有效的 Base64".to_string())?;
@@ -1102,6 +1152,7 @@ pub async fn save_file_content(
     content: String,
     encoding: Option<String>,
 ) -> Result<(), String> {
+    ensure_fs_authorized(&path, "写入文件")?;
     if encoding.as_deref().unwrap_or("utf-8") == "utf-8" {
         return write_utf8_text_file(&path, &content).await;
     }
@@ -1129,6 +1180,7 @@ pub async fn save_file_content_checked(
     encoding: Option<String>,
     expected_version: Option<crate::file_version::FileVersion>,
 ) -> Result<CheckedSaveResult, String> {
+    ensure_fs_authorized(&path, "保存文件")?;
     let encoding_name = encoding.as_deref().unwrap_or("utf-8");
     let bytes = crate::text_encoding::encode_text(&content, encoding_name)?;
 
@@ -1404,6 +1456,16 @@ fn read_folder_nodes(path: String) -> Result<Vec<FileNode>, String> {
 pub async fn read_folder(path: String) -> Result<Vec<FileNode>, String> {
     // 打开的文件夹注册为授权根：后续删除/重命名/复制等破坏性命令
     // 仅允许作用于授权根内部（见 ensure_fs_authorized）。
+    // 不允许把磁盘根目录（C:\、/、UNC 共享根）或文件注册为工作区根：
+    // 那样会让 ensure_fs_authorized 对整个磁盘放行，等同于任意路径授权。
+    let canonical = std::fs::canonicalize(&path).map_err(|e| format!("无法访问文件夹：{e}"))?;
+    let meta = std::fs::metadata(&canonical).map_err(|e| format!("无法访问文件夹：{e}"))?;
+    if !meta.is_dir() {
+        return Err("只能作为工作区打开文件夹".to_string());
+    }
+    if canonical.parent().is_none() {
+        return Err("出于安全考虑，不能直接把磁盘根目录作为工作区打开".to_string());
+    }
     register_authorized_root(&path);
     tokio::task::spawn_blocking(move || read_folder_nodes(path))
         .await
@@ -1423,6 +1485,19 @@ pub async fn read_folder_readonly(path: String) -> Result<Vec<FileNode>, String>
 /// 用户明确打开过的工作区文件夹，无法任意删除/改写系统文件。
 static AUTHORIZED_FS_ROOTS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+/// 运行期 AppHandle。用于向 Tauri FS 作用域查询“用户是否通过系统文件对话框
+/// 选中过这个路径”（dialog 插件会把用户选中的文件/保存目标自动加入作用域）。
+static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+
+/// 记录运行期 AppHandle（由 `main` 的 setup 调用一次）。
+pub fn init_app_handle(handle: AppHandle) {
+    let _ = APP_HANDLE.set(handle);
+}
+
+/// 通过启动参数、单实例转发、macOS 打开事件或拖拽由操作系统交给我们的单个文件。
+/// 与前端 IPC 参数不同，这些路径不是可伪造的渲染层输入，因此可作为单文件授权来源。
+static AUTHORIZED_FS_FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 fn lock_authorized_roots() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
     AUTHORIZED_FS_ROOTS
         .lock()
@@ -1432,21 +1507,49 @@ fn lock_authorized_roots() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
 fn register_authorized_root(path: &str) {
     if let Ok(canonical) = std::fs::canonicalize(path) {
         let mut roots = lock_authorized_roots();
-        if !roots.contains(&canonical) {
-            roots.push(canonical);
-            // 防御性上限，防止长期运行累积。
-            if roots.len() > 16 {
-                roots.remove(0);
+        // 已被既有祖先目录涵盖时不重复占槽，避免展开 >16 个子目录把工作区根驱逐出去。
+        if roots.iter().any(|root| canonical.starts_with(root)) {
+            return;
+        }
+        // 新注册的是更高层祖先目录时，移除被它涵盖的子目录以节省槽位。
+        roots.retain(|existing| !existing.starts_with(&canonical));
+        roots.push(canonical);
+        // 防御性上限，防止长期运行累积。
+        if roots.len() > 16 {
+            roots.remove(0);
+        }
+    }
+}
+
+fn register_authorized_file(path: &str) {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        if !canonical.is_file() {
+            return;
+        }
+        let mut files = AUTHORIZED_FS_FILES
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !files.contains(&canonical) {
+            files.push(canonical);
+            if files.len() > 64 {
+                files.remove(0);
             }
         }
     }
+}
+
+/// 登记操作系统交给前端的单个文件（启动 argv、单实例传参、拖拽等）。
+pub fn authorize_os_opened_file(path: &str) {
+    register_authorized_file(path);
 }
 
 /// 目标路径不存在时（如重命名/新建的目标），规范化其父目录再拼接文件名。
 fn canonicalize_or_parent(path: &str) -> Result<PathBuf, String> {
     let mut existing = PathBuf::from(path);
     let mut remaining = Vec::new();
-    while !existing.exists() {
+    // 用 symlink_metadata 判断存在性：exists() 会跟随符号链接，悬空链接会被
+    // 当成“不存在”弹出，使其父目录通过授权、随后写操作跟随链接越出授权根。
+    while std::fs::symlink_metadata(&existing).is_err() {
         let name = existing
             .file_name()
             .ok_or_else(|| "无效路径".to_string())?
@@ -1468,12 +1571,27 @@ fn ensure_fs_authorized(path: &str, operation: &str) -> Result<(), String> {
     let canonical = canonicalize_or_parent(path)?;
     let roots = lock_authorized_roots();
     if roots.iter().any(|root| canonical.starts_with(root)) {
-        Ok(())
-    } else {
-        Err(format!(
-            "出于安全考虑，{operation} 仅允许作用于已通过资源管理器打开的文件夹内部"
-        ))
+        return Ok(());
     }
+    let files = AUTHORIZED_FS_FILES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if files.contains(&canonical) {
+        return Ok(());
+    }
+    // 用户通过系统文件对话框（打开 / 保存）选中的路径会被 dialog 插件加入
+    // Tauri FS scope。这里查询作用域而不是轻信渲染层传入的路径，从而在不放弃
+    // “仅用户主动选择过才可访问”的前提下，兼容单文件打开与另存为。
+    if APP_HANDLE
+        .get()
+        .and_then(|handle| handle.try_fs_scope())
+        .is_some_and(|scope| scope.is_allowed(&canonical))
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "出于安全考虑，{operation} 仅允许作用于已打开的工作区、用户选择的文件或操作系统传入的文件"
+    ))
 }
 
 #[tauri::command]
@@ -1485,14 +1603,29 @@ pub async fn create_file(path: String, content: Option<String>) -> Result<(), St
     tokio::fs::create_dir_all(parent)
         .await
         .map_err(|e| format!("创建父目录失败：{e}"))?;
-    if let Some(text) = content {
-        tokio::fs::write(&path, text.as_bytes())
-            .await
-            .map_err(|e| format!("创建文件失败：{e}"))?;
-    } else {
-        tokio::fs::write(&path, [])
-            .await
-            .map_err(|e| format!("创建文件失败：{e}"))?;
+    // 排他创建：同名文件已存在时拒绝，绝不截断覆盖已有文档。
+    let mut file = match tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .await
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err("同名文件已存在，未覆盖原文件。".to_string());
+        }
+        Err(error) => return Err(format!("创建文件失败：{error}")),
+    };
+    let bytes = content.unwrap_or_default();
+    let written = async {
+        tokio::io::AsyncWriteExt::write_all(&mut file, bytes.as_bytes()).await?;
+        file.sync_all().await
+    }
+    .await;
+    if let Err(error) = written {
+        drop(file);
+        let _ = tokio::fs::remove_file(&path).await;
+        return Err(format!("创建文件失败：{error}"));
     }
     Ok(())
 }
@@ -1640,9 +1773,21 @@ pub async fn restore_recycled_item(app: AppHandle, id: String) -> Result<String,
 pub async fn rename_fs_item(old_path: String, new_path: String) -> Result<(), String> {
     ensure_fs_authorized(&old_path, "重命名")?;
     ensure_fs_authorized(&new_path, "重命名")?;
+    // rename 在 POSIX 与 Windows 上都会静默替换已存在的目标；仅允许“同一文件仅改大小写”。
+    if tokio::fs::symlink_metadata(&new_path).await.is_ok() && !is_same_existing_file(&old_path, &new_path) {
+        return Err("目标位置已存在同名文件或文件夹，未覆盖。".to_string());
+    }
     tokio::fs::rename(&old_path, &new_path)
         .await
         .map_err(|e| format!("重命名失败：{e}"))
+}
+
+/// 两个路径是否指向同一个已存在的文件系统对象（用于大小写不敏感卷上的仅改大小写重命名）。
+fn is_same_existing_file(a: &str, b: &str) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
 }
 
 /// 允许写入 `.assets` 的媒体扩展名，与前端 `MEDIA_FILE_EXTENSIONS` 保持一致。
@@ -1740,19 +1885,60 @@ fn assets_target_dir(
     } else {
         folder
     };
-    if folder.contains("..") || Path::new(&folder).is_absolute() {
+    if folder.contains("..")
+        || folder.contains('/')
+        || folder.contains('\\')
+        || Path::new(&folder).is_absolute()
+        || is_unc_path(&folder)
+        || is_drive_relative_path(&folder)
+    {
+        return Err(format!("{label}资源目录名称不合法"));
+    }
+    let mut components = Path::new(&folder).components();
+    if !matches!(
+        (components.next(), components.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    ) {
         return Err(format!("{label}资源目录名称不合法"));
     }
     Ok((document_dir.join(&folder), folder))
 }
 
-/// 在目标目录里挑一个不冲突的文件名；同名同大小视为同一素材直接复用，避免重复导入产生副本。
+fn sha256_of(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
+}
+
+async fn sha256_file_prefixed(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncReadExt;
+    let mut file = tokio::fs::File::open(path)
+        .await
+        .map_err(|error| format!("无法读取资源文件：{error}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .await
+            .map_err(|error| format!("读取资源文件失败：{error}"))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// 在目标目录里挑一个不冲突的文件名。
+/// 只有「内容 SHA-256 相同」的既有文件才复用（避免同名同大小覆盖不同内容）；
+/// 返回值第二项标记是否复用既有文件（复用时调用方不得再次写入/覆盖）。
 async fn reserve_asset_name(
     target_dir: &Path,
     safe_name: &str,
-    source_len: u64,
+    source_sha256: &str,
     label: &str,
-) -> Result<String, String> {
+) -> Result<(String, bool), String> {
     let (stem, extension) = match safe_name.rfind('.') {
         Some(index) if index > 0 => (
             safe_name[..index].to_string(),
@@ -1765,19 +1951,28 @@ async fn reserve_asset_name(
     let mut counter = 1u32;
     loop {
         let target = target_dir.join(&candidate);
-        match tokio::fs::metadata(&target).await {
-            Ok(existing) if existing.is_file() && existing.len() == source_len => break,
-            Ok(_) => {
+        match tokio::fs::symlink_metadata(&target).await {
+            Ok(existing) if existing.file_type().is_file() => {
+                if let Ok(existing_hash) = sha256_file_prefixed(&target).await {
+                    if existing_hash.eq_ignore_ascii_case(source_sha256) {
+                        return Ok((candidate, true));
+                    }
+                }
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok((candidate, false));
+            }
+            Err(_) => {}
+        }
+        {
                 candidate = format!("{stem}-{counter}{extension}");
                 counter += 1;
                 if counter > 999 {
                     return Err(format!("同名{label}文件过多，请重命名后再导入"));
                 }
-            }
-            Err(_) => break,
         }
     }
-    Ok(candidate)
 }
 
 /// 把外部媒体文件复制到文档同级的 `.assets` 目录，返回可直接引用的相对路径。
@@ -1787,6 +1982,7 @@ pub async fn import_media_asset(
     document_path: String,
     assets_dir: Option<String>,
 ) -> Result<MediaAssetImport, String> {
+    ensure_fs_authorized(&document_path, "导入媒体资源")?;
     let source = PathBuf::from(&source_path);
     if !is_media_extension(&source) {
         return Err("仅支持导入视频或音频文件".to_string());
@@ -1808,22 +2004,35 @@ pub async fn import_media_asset(
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_default();
     let safe_name = sanitize_media_file_name(&original_name);
-    let candidate = reserve_asset_name(&target_dir, &safe_name, source_meta.len(), "媒体").await?;
+    let source_hash = sha256_file_prefixed(&source).await?;
+    let (candidate, reused) =
+        reserve_asset_name(&target_dir, &safe_name, &source_hash, "媒体").await?;
 
     tokio::fs::create_dir_all(&target_dir)
         .await
         .map_err(|e| format!("创建媒体资源目录失败：{e}"))?;
     let target_path = target_dir.join(&candidate);
-    let same_file = tokio::fs::canonicalize(&source)
-        .await
-        .ok()
-        .zip(tokio::fs::canonicalize(&target_path).await.ok())
-        .map(|(left, right)| left == right)
-        .unwrap_or(false);
-    if !same_file {
-        tokio::fs::copy(&source, &target_path)
+    if !reused {
+        // 排他创建：即便与并发导入竞态，也绝不覆盖既有文件。
+        let mut source_file = tokio::fs::File::open(&source)
             .await
-            .map_err(|e| format!("复制媒体文件失败：{e}"))?;
+            .map_err(|e| format!("无法打开媒体文件：{e}"))?;
+        let mut target_file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target_path)
+            .await
+            .map_err(|e| format!("创建媒体资源文件失败（可能已被并发导入）：{e}"))?;
+        let copied = tokio::io::copy(&mut source_file, &mut target_file).await;
+        if let Err(error) = copied {
+            drop(target_file);
+            let _ = tokio::fs::remove_file(&target_path).await;
+            return Err(format!("复制媒体文件失败：{error}"));
+        }
+        target_file
+            .sync_all()
+            .await
+            .map_err(|e| format!("保存媒体文件失败：{e}"))?;
     }
 
     Ok(MediaAssetImport {
@@ -1850,6 +2059,11 @@ pub async fn resolve_media_sources(
             resolved.push(None);
             continue;
         }
+        // 无论是否视为绝对路径，先拦截 UNC 与驱动器相对路径，避免 Windows 对 \\host\share 触发外发 SMB。
+        if is_unc_path(trimmed) || is_drive_relative_path(trimmed) {
+            resolved.push(None);
+            continue;
+        }
         // Custom media directives store literal filenames. Only DOM image URLs
         // undergo URI decoding, otherwise '#' and '%20' change the target file.
         let absolute = Path::new(trimmed).is_absolute();
@@ -1866,12 +2080,11 @@ pub async fn resolve_media_sources(
             }
         };
         let trimmed = decoded.as_ref();
-        if !absolute
-            && (trimmed.is_empty()
-                || is_remote_media_source(trimmed)
-                || is_unc_path(trimmed)
-                || is_drive_relative_path(trimmed)
-                || Path::new(trimmed).is_absolute())
+        if trimmed.is_empty()
+            || is_remote_media_source(trimmed)
+            || is_unc_path(trimmed)
+            || is_drive_relative_path(trimmed)
+            || (!absolute && Path::new(trimmed).is_absolute())
         {
             resolved.push(None);
             continue;
@@ -1899,7 +2112,10 @@ pub async fn resolve_media_sources(
 }
 
 fn is_unc_path(value: &str) -> bool {
-    value.starts_with("\\\\") || value.starts_with("//")
+    let bytes = value.as_bytes();
+    bytes.len() >= 2
+        && matches!(bytes[0], b'\\' | b'/')
+        && matches!(bytes[1], b'\\' | b'/')
 }
 
 /// 驱动器相对路径（`C:file.md`）：相对应用工作目录而非文档位置，语义不明。
@@ -1996,6 +2212,7 @@ pub async fn import_image_asset(
     document_path: String,
     assets_dir: Option<String>,
 ) -> Result<MediaAssetImport, String> {
+    ensure_fs_authorized(&document_path, "导入图片资源")?;
     let source = PathBuf::from(&source_path);
     if !is_image_extension(&source) {
         return Err("仅支持导入图片文件".to_string());
@@ -2016,22 +2233,34 @@ pub async fn import_image_asset(
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_default();
     let safe_name = sanitize_media_file_name(&original_name);
-    let candidate = reserve_asset_name(&target_dir, &safe_name, source_meta.len(), "图片").await?;
+    let source_hash = sha256_file_prefixed(&source).await?;
+    let (candidate, reused) =
+        reserve_asset_name(&target_dir, &safe_name, &source_hash, "图片").await?;
 
     tokio::fs::create_dir_all(&target_dir)
         .await
         .map_err(|e| format!("创建图片资源目录失败：{e}"))?;
     let target_path = target_dir.join(&candidate);
-    let same_file = tokio::fs::canonicalize(&source)
-        .await
-        .ok()
-        .zip(tokio::fs::canonicalize(&target_path).await.ok())
-        .map(|(left, right)| left == right)
-        .unwrap_or(false);
-    if !same_file {
-        tokio::fs::copy(&source, &target_path)
+    if !reused {
+        let mut source_file = tokio::fs::File::open(&source)
             .await
-            .map_err(|e| format!("复制图片文件失败：{e}"))?;
+            .map_err(|e| format!("无法打开图片文件：{e}"))?;
+        let mut target_file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target_path)
+            .await
+            .map_err(|e| format!("创建图片资源文件失败（可能已被并发导入）：{e}"))?;
+        let copied = tokio::io::copy(&mut source_file, &mut target_file).await;
+        if let Err(error) = copied {
+            drop(target_file);
+            let _ = tokio::fs::remove_file(&target_path).await;
+            return Err(format!("复制图片文件失败：{error}"));
+        }
+        target_file
+            .sync_all()
+            .await
+            .map_err(|e| format!("保存图片文件失败：{e}"))?;
     }
 
     Ok(MediaAssetImport {
@@ -2050,6 +2279,7 @@ pub async fn import_image_bytes(
     document_path: String,
     assets_dir: Option<String>,
 ) -> Result<MediaAssetImport, String> {
+    ensure_fs_authorized(&document_path, "导入剪贴板图片")?;
     let extension = extension
         .trim()
         .trim_start_matches('.')
@@ -2068,17 +2298,38 @@ pub async fn import_image_bytes(
     }
 
     let (target_dir, folder) = assets_target_dir(&document_path, assets_dir, "图片")?;
-    let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let safe_name = sanitize_media_file_name(&format!("粘贴图片-{timestamp}.{extension}"));
-    let candidate = reserve_asset_name(&target_dir, &safe_name, bytes.len() as u64, "图片").await?;
+    let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f");
+    let unique = uuid::Uuid::new_v4().simple().to_string();
+    let safe_name = sanitize_media_file_name(&format!(
+        "粘贴图片-{timestamp}-{}.{extension}",
+        &unique[..8]
+    ));
+    let source_hash = sha256_of(&bytes);
+    let (candidate, reused) =
+        reserve_asset_name(&target_dir, &safe_name, &source_hash, "图片").await?;
 
     tokio::fs::create_dir_all(&target_dir)
         .await
         .map_err(|e| format!("创建图片资源目录失败：{e}"))?;
     let target_path = target_dir.join(&candidate);
-    tokio::fs::write(&target_path, &bytes)
-        .await
-        .map_err(|e| format!("写入图片文件失败：{e}"))?;
+    if !reused {
+        let mut target_file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target_path)
+            .await
+            .map_err(|e| format!("创建图片文件失败（可能已被并发导入）：{e}"))?;
+        use tokio::io::AsyncWriteExt;
+        if let Err(error) = target_file.write_all(&bytes).await {
+            drop(target_file);
+            let _ = tokio::fs::remove_file(&target_path).await;
+            return Err(format!("写入图片文件失败：{error}"));
+        }
+        target_file
+            .sync_all()
+            .await
+            .map_err(|e| format!("保存图片文件失败：{e}"))?;
+    }
 
     Ok(MediaAssetImport {
         file_name: candidate.clone(),
@@ -2159,10 +2410,10 @@ pub async fn delete_image_asset(
 ) -> Result<(), String> {
     ensure_fs_authorized(&document_path, "删除")?;
     let (target_dir, _folder) = assets_target_dir(&document_path, assets_dir, "图片")?;
-    let safe_name = sanitize_media_file_name(&asset_name);
-    if safe_name.is_empty() {
+    if asset_name.trim().is_empty() {
         return Err("图片资源名称不合法".to_string());
     }
+    let safe_name = sanitize_media_file_name(&asset_name);
     let target_path = target_dir.join(&safe_name);
     let canonical_dir = tokio::fs::canonicalize(&target_dir)
         .await
@@ -2173,6 +2424,10 @@ pub async fn delete_image_asset(
     if !canonical_target.starts_with(&canonical_dir) {
         return Err("图片资源路径越界，已拒绝删除".to_string());
     }
+    if !is_image_extension(&canonical_target) {
+        return Err("仅允许删除图片资源文件".to_string());
+    }
+    ensure_fs_authorized(&canonical_target.to_string_lossy(), "删除图片资源")?;
     tokio::fs::remove_file(&canonical_target)
         .await
         .map_err(|error| format!("删除图片资源失败：{error}"))?;
@@ -2205,6 +2460,45 @@ pub struct ImageOptimizeResult {
     pub saved_bytes: i64,
 }
 
+/// 原子写入 WebP：临时文件独占创建并同步后改名替换，拒绝覆盖符号链接或目录。
+fn write_webp_atomically(webp_path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write as _;
+    if let Ok(metadata) = std::fs::symlink_metadata(webp_path) {
+        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+            return Err("WebP 目标路径不是普通文件，已拒绝写入".to_string());
+        }
+    }
+    let parent = webp_path
+        .parent()
+        .ok_or_else(|| "WebP 目标目录无效".to_string())?;
+    let file_name = webp_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "WebP 目标文件名无效".to_string())?;
+    let temp_path = parent.join(format!(
+        ".{file_name}.{}.tmp",
+        uuid::Uuid::new_v4()
+    ));
+    let result = (|| -> Result<(), String> {
+        let mut temp = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+            .map_err(|error| format!("WebP 临时文件创建失败：{error}"))?;
+        temp.write_all(bytes)
+            .map_err(|error| format!("WebP 临时文件写入失败：{error}"))?;
+        temp.sync_all()
+            .map_err(|error| format!("WebP 临时文件同步失败：{error}"))?;
+        drop(temp);
+        std::fs::rename(&temp_path, webp_path)
+            .map_err(|error| format!("WebP 资源替换失败：{error}"))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp_path);
+    }
+    result
+}
+
 /// 将 `.assets` 中的图片资源转为无损 WebP（VP8L），另存为 `<stem>.webp` 并保留原文件。
 /// 文件名先净化、再规范化校验仍位于资源目录内，防止路径穿越与符号链接越界；
 /// 解码/编码为 CPU 密集，放 spawn_blocking 避免阻塞异步运行时。
@@ -2216,10 +2510,10 @@ pub async fn optimize_image_asset(
 ) -> Result<ImageOptimizeResult, String> {
     ensure_fs_authorized(&document_path, "优化")?;
     let (target_dir, _folder) = assets_target_dir(&document_path, assets_dir, "图片")?;
-    let safe_name = sanitize_media_file_name(&asset_name);
-    if safe_name.is_empty() {
+    if asset_name.trim().is_empty() {
         return Err("图片资源名称不合法".to_string());
     }
+    let safe_name = sanitize_media_file_name(&asset_name);
     if safe_name.to_ascii_lowercase().ends_with(".webp") {
         return Err("图片已是 WebP 格式，无需优化".to_string());
     }
@@ -2233,6 +2527,10 @@ pub async fn optimize_image_asset(
     if !canonical_target.starts_with(&canonical_dir) {
         return Err("图片资源路径越界，已拒绝优化".to_string());
     }
+    if !is_image_extension(&canonical_target) {
+        return Err("仅允许优化图片资源文件".to_string());
+    }
+    ensure_fs_authorized(&canonical_target.to_string_lossy(), "优化图片资源")?;
     let stem = canonical_target
         .file_stem()
         .map(|name| name.to_string_lossy().to_string())
@@ -2249,8 +2547,7 @@ pub async fn optimize_image_asset(
         let original_size = std::fs::metadata(&canonical_target)
             .map(|meta| meta.len())
             .unwrap_or(0);
-        std::fs::write(&webp_path, &webp_bytes)
-            .map_err(|error| format!("WebP 资源写入失败：{error}"))?;
+        write_webp_atomically(&webp_path, &webp_bytes)?;
         Ok::<(u64, u64), String>((original_size, webp_bytes.len() as u64))
     })
     .await
@@ -2328,6 +2625,30 @@ mod image_asset_tests {
         )
         .await;
         assert!(result.is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn optimize_image_asset_rejects_non_regular_webp_target() {
+        let root = setup_authorized_dir("imgoptsafe");
+        let assets = root.join(".assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        let doc = root.join("note.md");
+        std::fs::write(&doc, b"# note").unwrap();
+        let png_path = assets.join("pic.png");
+        ::image::DynamicImage::new_rgba8(8, 8)
+            .save(&png_path)
+            .unwrap();
+        // 在目标位置放一个目录，模拟被不可信内容占用的 <stem>.webp。
+        std::fs::create_dir_all(assets.join("pic.webp")).unwrap();
+        let result = optimize_image_asset(
+            doc.to_str().unwrap().to_string(),
+            "pic.png".to_string(),
+            None,
+        )
+        .await;
+        assert!(result.is_err(), "非普通文件的 WebP 目标必须被拒绝覆盖");
+        assert!(png_path.exists());
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -2415,43 +2736,117 @@ mod image_asset_tests {
 pub async fn copy_fs_item(source: String, destination: String) -> Result<(), String> {
     ensure_fs_authorized(&source, "复制")?;
     ensure_fs_authorized(&destination, "复制")?;
-    let src_meta = tokio::fs::metadata(&source)
+    let src_meta = tokio::fs::symlink_metadata(&source)
         .await
         .map_err(|e| format!("无法读取源文件信息：{e}"))?;
+    if src_meta.file_type().is_symlink() {
+        return Err("不支持复制符号链接，请复制其指向的实际文件或文件夹。".to_string());
+    }
+    if !src_meta.is_dir() && !src_meta.is_file() {
+        return Err("仅支持复制普通文件或文件夹。".to_string());
+    }
+    // 目标已存在时拒绝：同路径复制会以截断方式打开目标，把源文件清空。
+    if tokio::fs::symlink_metadata(&destination).await.is_ok() {
+        return Err("目标位置已存在同名文件或文件夹，未覆盖。".to_string());
+    }
     if src_meta.is_dir() {
+        // 复制到自身或子目录会无限递归生成嵌套目录。
+        let canonical_source = tokio::fs::canonicalize(&source)
+            .await
+            .map_err(|e| format!("无法解析源路径：{e}"))?;
+        let destination_parent = canonicalize_or_parent(&destination)?;
+        if destination_parent.starts_with(&canonical_source) {
+            return Err("不能把文件夹复制到它自身或其子文件夹中。".to_string());
+        }
         copy_dir_recursive(Path::new(&source), Path::new(&destination)).await
     } else {
-        tokio::fs::copy(&source, &destination)
-            .await
-            .map_err(|e| format!("复制文件失败：{e}"))?;
-        Ok(())
+        copy_file_exclusive(Path::new(&source), Path::new(&destination)).await
     }
 }
 
-async fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    tokio::fs::create_dir_all(dst)
+/// 复制单个普通文件，目标用 `create_new` 创建以拒绝覆盖，并在失败时清理半成品。
+async fn copy_file_exclusive(src: &Path, dst: &Path) -> Result<(), String> {
+    let mut source = tokio::fs::File::open(src)
         .await
-        .map_err(|e| format!("创建目标目录失败：{e}"))?;
+        .map_err(|e| format!("打开源文件失败：{e}"))?;
+    let mut target = match tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dst)
+        .await
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err("目标位置已存在同名文件或文件夹，未覆盖。".to_string());
+        }
+        Err(error) => return Err(format!("创建目标文件失败：{error}")),
+    };
+    let copied = tokio::io::copy(&mut source, &mut target).await;
+    if let Err(error) = copied {
+        drop(target);
+        let _ = tokio::fs::remove_file(dst).await;
+        return Err(format!("复制文件失败：{error}"));
+    }
+    if let Err(error) = target.sync_all().await {
+        drop(target);
+        let _ = tokio::fs::remove_file(dst).await;
+        return Err(format!("刷新目标文件失败：{error}"));
+    }
+    Ok(())
+}
+
+const COPY_MAX_DEPTH: usize = 64;
+const COPY_MAX_ENTRIES: u64 = 20_000;
+
+async fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    let mut copied_entries = 0u64;
+    copy_dir_recursive_inner(src, dst, 0, &mut copied_entries).await
+}
+
+async fn copy_dir_recursive_inner(
+    src: &Path,
+    dst: &Path,
+    depth: usize,
+    copied_entries: &mut u64,
+) -> Result<(), String> {
+    if depth > COPY_MAX_DEPTH {
+        return Err(format!("文件夹层级超过 {COPY_MAX_DEPTH} 层，已停止复制。"));
+    }
+    // create_new 语义：目标目录已存在时直接失败，避免与并发写入混用。
+    tokio::fs::create_dir(dst)
+        .await
+        .map_err(|e| format!("创建目标目录失败（可能已存在）：{e}"))?;
     let mut entries = tokio::fs::read_dir(src)
         .await
         .map_err(|e| format!("读取源目录失败：{e}"))?;
     while let Some(entry) = entries.next_entry().await.map_err(|e| e.to_string())? {
-        let meta = entry.metadata().await.map_err(|e| e.to_string())?;
+        let src_path = entry.path();
+        // 必须用 symlink_metadata / file_type：DirEntry::metadata() 会跟随符号链接，
+        // 使原先的 is_symlink() 判断永远为 false。
+        let file_type = entry.file_type().await.map_err(|e| e.to_string())?;
         // 跳过符号链接：跟随复制可能造成目录循环或越过授权根复制。
-        if meta.is_symlink() {
+        if file_type.is_symlink() {
             continue;
         }
-        // 使用 Path::join 而非字符串拼接：拼接在 Windows 尾部反斜杠的
-        // 目录上会产生 "\\"，且无法处理非 ASCII 分隔符场景。
-        let src_path = src.join(entry.file_name());
         let dst_path = dst.join(entry.file_name());
-        if meta.is_dir() {
-            Box::pin(copy_dir_recursive(&src_path, &dst_path)).await?;
-        } else {
-            tokio::fs::copy(&src_path, &dst_path).await.map_err(|e| {
+        if file_type.is_dir() {
+            Box::pin(copy_dir_recursive_inner(
+                &src_path,
+                &dst_path,
+                depth + 1,
+                copied_entries,
+            ))
+            .await?;
+        } else if file_type.is_file() {
+            *copied_entries += 1;
+            if *copied_entries > COPY_MAX_ENTRIES {
+                return Err(format!("复制条目超过 {COPY_MAX_ENTRIES} 个，已停止复制。"));
+            }
+            copy_file_exclusive(&src_path, &dst_path).await.map_err(|e| {
                 format!("复制文件 {} 失败：{e}", entry.file_name().to_string_lossy())
             })?;
         }
+        // FIFO、socket、设备文件等特殊文件类型直接跳过，绝不复制。
     }
     Ok(())
 }
@@ -2665,6 +3060,7 @@ struct WorkspaceFileCache {
     key: String,
     entries: Vec<WorkspaceFileEntry>,
     built: Instant,
+    truncated: bool,
 }
 
 static WORKSPACE_FILE_CACHE: Mutex<Option<WorkspaceFileCache>> = Mutex::new(None);
@@ -2702,13 +3098,17 @@ fn collect_workspace_files(
     extensions: &[String],
     ignored: &std::collections::HashSet<String>,
     generation: u64,
-) -> Option<Vec<WorkspaceFileEntry>> {
+) -> Option<(Vec<WorkspaceFileEntry>, bool)> {
     let mut pending: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
     let mut files = Vec::new();
+    let mut seen_dirs = std::collections::HashSet::new();
+    let mut seen_files = std::collections::HashSet::new();
     let mut visited = 0usize;
+    let mut truncated = false;
     while let Some(path) = pending.pop() {
         visited += 1;
         if visited > WORKSPACE_WALK_LIMIT {
+            truncated = true;
             break;
         }
         // 每遍历 512 个节点检查一次代数，避免旧遍历继续占用磁盘。
@@ -2725,6 +3125,20 @@ fn collect_workspace_files(
             continue;
         }
         if metadata.is_dir() {
+            // 多个根或重叠根（如父目录 + 子目录）时，每个目录只遍历一次。
+            let dir_key = {
+                #[cfg(windows)]
+                {
+                    path.to_string_lossy().to_ascii_lowercase()
+                }
+                #[cfg(not(windows))]
+                {
+                    path.to_string_lossy().into_owned()
+                }
+            };
+            if !seen_dirs.insert(dir_key) {
+                continue;
+            }
             if path
                 .file_name()
                 .and_then(|value| value.to_str())
@@ -2744,12 +3158,25 @@ fn collect_workspace_files(
         {
             continue;
         }
+        let file_key = {
+            #[cfg(windows)]
+            {
+                path.to_string_lossy().to_ascii_lowercase()
+            }
+            #[cfg(not(windows))]
+            {
+                path.to_string_lossy().into_owned()
+            }
+        };
+        if !seen_files.insert(file_key) {
+            continue;
+        }
         files.push(WorkspaceFileEntry {
             path,
             modified: metadata.modified().unwrap_or(std::time::UNIX_EPOCH),
         });
     }
-    Some(files)
+    Some((files, truncated))
 }
 
 /// 命中缓存则复用，否则重新遍历；返回候选文件与是否为缓存命中。
@@ -2757,42 +3184,49 @@ fn workspace_candidate_files(
     options: &WorkspaceSearchOptions,
     ignored: &std::collections::HashSet<String>,
     generation: u64,
-) -> Result<(Vec<WorkspaceFileEntry>, bool), String> {
+) -> Result<(Vec<WorkspaceFileEntry>, bool, bool), String> {
     let key = workspace_file_cache_key(&options.roots, &options.extensions, &options.ignore_dirs);
-    if let Ok(guard) = WORKSPACE_FILE_CACHE.lock() {
-        if let Some(cache) = guard.as_ref() {
-            if cache.key == key && cache.built.elapsed() < WORKSPACE_FILE_CACHE_TTL {
-                let entries = cache
-                    .entries
+    // 批量替换绝不能复用旧清单：10 秒内新建/删除/重命名的文件若不在旧清单里，
+    // 会导致部分文件被静默跳过。只读搜索仍可使用缓存加速。
+    if !options.apply_replace {
+        if let Ok(guard) = WORKSPACE_FILE_CACHE.lock() {
+            if let Some(cache) = guard.as_ref() {
+                if cache.key == key && cache.built.elapsed() < WORKSPACE_FILE_CACHE_TTL {
+                    let entries = cache
+                        .entries
+                        .iter()
+                        .map(|entry| WorkspaceFileEntry {
+                            path: entry.path.clone(),
+                            modified: entry.modified,
+                        })
+                        .collect();
+                    return Ok((entries, true, cache.truncated));
+                }
+            }
+        }
+    }
+    let (entries, truncated) =
+        match collect_workspace_files(&options.roots, &options.extensions, ignored, generation) {
+            Some(value) => value,
+            None => return Err("搜索已取消".into()),
+        };
+    if !options.apply_replace {
+        if let Ok(mut guard) = WORKSPACE_FILE_CACHE.lock() {
+            *guard = Some(WorkspaceFileCache {
+                key,
+                entries: entries
                     .iter()
                     .map(|entry| WorkspaceFileEntry {
                         path: entry.path.clone(),
                         modified: entry.modified,
                     })
-                    .collect();
-                return Ok((entries, true));
-            }
+                    .collect(),
+                built: Instant::now(),
+                truncated,
+            });
         }
     }
-    let entries =
-        match collect_workspace_files(&options.roots, &options.extensions, ignored, generation) {
-            Some(value) => value,
-            None => return Err("搜索已取消".into()),
-        };
-    if let Ok(mut guard) = WORKSPACE_FILE_CACHE.lock() {
-        *guard = Some(WorkspaceFileCache {
-            key,
-            entries: entries
-                .iter()
-                .map(|entry| WorkspaceFileEntry {
-                    path: entry.path.clone(),
-                    modified: entry.modified,
-                })
-                .collect(),
-            built: Instant::now(),
-        });
-    }
-    Ok((entries, false))
+    Ok((entries, false, truncated))
 }
 
 fn short_workspace_diff(before: &str, after: &str, path: &Path) -> String {
@@ -2840,6 +3274,15 @@ fn replace_workspace_matches(
     }
 }
 
+/// 批量替换中途失败时的尽力回滚：按逆序把已写入文件恢复为替换前内容。
+/// 回滚本身失败时无法再恢复，只能由调用方报告原始错误。
+fn rollback_applied_replacements(applied: &[(PathBuf, String)]) {
+    let handle = tokio::runtime::Handle::current();
+    for (path, original) in applied.iter().rev() {
+        let _ = handle.block_on(write_file_bytes_atomic_path(path, original.as_bytes()));
+    }
+}
+
 #[tauri::command]
 pub async fn workspace_search(
     options: WorkspaceSearchOptions,
@@ -2854,6 +3297,9 @@ pub async fn workspace_search(
         if options.roots.is_empty() {
             return Err("请先在资源管理器中打开一个文件夹".into());
         }
+        for root in &options.roots {
+            ensure_fs_authorized(root, if options.apply_replace { "批量替换" } else { "工作区搜索" })?;
+        }
         let pattern = if options.use_regex {
             query
         } else {
@@ -2861,11 +3307,19 @@ pub async fn workspace_search(
         };
         let matcher = regex::RegexBuilder::new(&pattern)
             .case_insensitive(!options.case_sensitive)
+            .multi_line(true)
             .build()
             .map_err(|error| format!("正则表达式无效：{error}"))?;
         let ignored = workspace_ignored_dirs(&options.ignore_dirs);
         // 候选清单（命中缓存时纯内存）：文件名匹配与内容检索排序都基于它。
-        let (candidates, _cache_hit) = workspace_candidate_files(&options, &ignored, generation)?;
+        let (candidates, _cache_hit, walk_truncated) =
+            workspace_candidate_files(&options, &ignored, generation)?;
+        if options.apply_replace && walk_truncated {
+            return Err(
+                "工作区目录项数量超过安全上限，无法保证批量替换覆盖全部文件，已取消本次替换。"
+                    .to_string(),
+            );
+        }
         // 文件名/路径命中：内存匹配，不读磁盘，因此输入即时就能出结果。
         let mut files = Vec::new();
         for entry in &candidates {
@@ -2892,12 +3346,17 @@ pub async fn workspace_search(
         let mut matches = Vec::new();
         let mut diffs = Vec::new();
         let mut scanned_files = 0usize;
-        let mut truncated = false;
+        let mut truncated = walk_truncated;
+        // 记录已经落盘的原内容；任一步失败时尽力回滚先前写入，避免半替换状态。
+        let mut applied_originals: Vec<(PathBuf, String)> = Vec::new();
         // 读盘阶段单独计时：文件清单遍历/缓存构建不应吃掉内容检索的预算。
         let content_started = Instant::now();
         for (_, entry) in ordered {
             // 已被更新的检索取代：立即放弃本次扫描（过期响应会被前端丢弃）。
-            if WORKSPACE_SEARCH_GENERATION.load(Ordering::Relaxed) != generation {
+            // 批量写盘替换（apply_replace）绝不能中途取消，避免留下半替换工作区。
+            if !options.apply_replace
+                && WORKSPACE_SEARCH_GENERATION.load(Ordering::Relaxed) != generation
+            {
                 return Err("搜索已取消".into());
             }
             // 普通检索受文件数与耗时双重上限约束，超限返回部分结果；
@@ -2945,8 +3404,25 @@ pub async fn workspace_search(
                         diff: short_workspace_diff(&original, &changed, path),
                     });
                     if options.apply_replace {
-                        std::fs::write(path, changed)
-                            .map_err(|error| format!("写入 {} 失败：{error}", path.display()))?;
+                        // 写入前拒绝符号链接，避免替换工作时绕过边界写到链接目标。
+                        let is_symlink = std::fs::symlink_metadata(path)
+                            .map(|meta| meta.file_type().is_symlink())
+                            .unwrap_or(true);
+                        if is_symlink {
+                            rollback_applied_replacements(&applied_originals);
+                            return Err(format!(
+                                "{} 在替换前变成了符号链接或已不可访问，已取消本次替换。",
+                                path.display()
+                            ));
+                        }
+                        // 复用统一原子写路径：同一文档保存锁 + 保留权限 + 同目录临时文件 + sync_all + rename。
+                        let write_res = tokio::runtime::Handle::current()
+                            .block_on(write_file_bytes_atomic_path(path, changed.as_bytes()));
+                        if let Err(error) = write_res {
+                            rollback_applied_replacements(&applied_originals);
+                            return Err(format!("写入 {} 失败：{error}", path.display()));
+                        }
+                        applied_originals.push((path.clone(), original));
                     }
                 }
             }
@@ -2955,6 +3431,12 @@ pub async fn workspace_search(
             // only an arbitrary prefix of the workspace.
             if truncated && options.replace_with.is_none() {
                 break;
+            }
+        }
+        if options.apply_replace {
+            // 批量替换后旧文件清单（mtime/存在性）已失效，清掉 10 秒缓存。
+            if let Ok(mut guard) = WORKSPACE_FILE_CACHE.lock() {
+                *guard = None;
             }
         }
         Ok(WorkspaceSearchResponse {
@@ -3137,6 +3619,9 @@ pub async fn check_for_updates() -> Result<UpdateInfo, String> {
         .build()
         .map_err(|e| format!("HTTP: {}", e))?;
     let current = VERSION.to_string();
+    if let Ok(mut slot) = UPDATE_DOWNLOAD_EXPECTATION.lock() {
+        *slot = None;
+    }
     let resp = match client
         .get("https://api.github.com/repos/zhcx/zeditor/releases/latest")
         .header("User-Agent", "Zeditor")
@@ -3180,6 +3665,18 @@ pub async fn check_for_updates() -> Result<UpdateInfo, String> {
     let asset_size = selected_asset
         .and_then(|asset| asset["size"].as_u64())
         .unwrap_or(0);
+    let asset_digest = selected_asset
+        .and_then(|asset| asset["digest"].as_str())
+        .map(ToString::to_string);
+    if let Some(digest) = asset_digest
+        .as_deref()
+        .and_then(parse_sha256_digest)
+        .filter(|_| !asset_download_url.is_empty())
+    {
+        if let Ok(mut slot) = UPDATE_DOWNLOAD_EXPECTATION.lock() {
+            *slot = Some((asset_download_url.clone(), digest));
+        }
+    }
 
     Ok(UpdateInfo {
         has_update,
@@ -3192,6 +3689,7 @@ pub async fn check_for_updates() -> Result<UpdateInfo, String> {
         asset_download_url,
         asset_name,
         asset_size,
+        asset_digest,
         auto_install_supported: cfg!(target_os = "windows"),
         release_notes: rel["body"].as_str().unwrap_or("暂无更新说明").into(),
         published_at: rel["published_at"].as_str().unwrap_or("").into(),
@@ -3266,6 +3764,7 @@ async fn check_updates_from_atom(
         asset_download_url: String::new(),
         asset_name: String::new(),
         asset_size: 0,
+        asset_digest: None,
         auto_install_supported: cfg!(target_os = "windows"),
         release_notes: "GitHub API 暂时不可用，已通过 Release feed 检测到该版本。请前往 Release 页面下载安装包。".into(),
         published_at: String::new(),
@@ -3400,9 +3899,22 @@ fn resolve_wiki_path(
     roots: &[String],
     files: &[PathBuf],
 ) -> Option<PathBuf> {
-    let target = target.trim().replace('\\', "/");
-    if target.is_empty() {
+    let raw_target = target.trim();
+    if raw_target.is_empty() {
         return Some(document.to_path_buf());
+    }
+    // 拦截绝对路径、UNC 路径、驱动器相对路径与 `..` 穿越，防止 Windows 触发外发 SMB 或越出工作区。
+    if is_unc_path(raw_target)
+        || is_drive_relative_path(raw_target)
+        || Path::new(raw_target).is_absolute()
+    {
+        return None;
+    }
+    let target = raw_target.replace('\\', "/");
+    if target.starts_with('/')
+        || target.split('/').any(|segment| segment == "..")
+    {
+        return None;
     }
     let variants = wiki_target_variants(&target);
     let bases = document
@@ -3411,9 +3923,15 @@ fn resolve_wiki_path(
         .into_iter()
         .chain(roots.iter().map(PathBuf::from));
     for base in bases {
+        let canonical_base = std::fs::canonicalize(&base).ok();
         for variant in &variants {
             let candidate = base.join(variant);
             if candidate.is_file() {
+                match (&canonical_base, std::fs::canonicalize(&candidate)) {
+                    (Some(root), Ok(resolved)) if resolved.starts_with(root) => {}
+                    // canonicalize 失败或越根：fail-closed，绝不返回未经确认的候选。
+                    _ => continue,
+                }
                 return Some(candidate);
             }
         }
@@ -3431,7 +3949,7 @@ fn resolve_wiki_path(
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or_default();
-                if cfg!(windows) {
+                if cfg!(any(windows, target_os = "macos")) {
                     name.eq_ignore_ascii_case(&variant)
                 } else {
                     name == variant
@@ -3458,6 +3976,27 @@ fn resolve_wiki_path(
     None
 }
 
+/// CommonMark 行首缩进：仅统计 ASCII 空格（1 列）与 Tab（4 列），
+/// 不把中文全角空格（U+3000，3 字节）误判为 4 列缩进代码块。
+fn markdown_ascii_indent(line: &str) -> (usize, &str) {
+    let mut cols = 0usize;
+    let mut byte_idx = 0usize;
+    for byte in line.bytes() {
+        match byte {
+            b' ' => {
+                cols += 1;
+                byte_idx += 1;
+            }
+            b'\t' => {
+                cols += 4 - (cols % 4);
+                byte_idx += 1;
+            }
+            _ => break,
+        }
+    }
+    (cols, &line[byte_idx..])
+}
+
 /// 把 `[[笔记]]` 解析成绝对路径：文档目录 → 工作区根 → 按文件名递归查找。
 #[tauri::command]
 pub async fn resolve_wiki_link(
@@ -3472,6 +4011,11 @@ pub async fn resolve_wiki_link(
         } else {
             Some(document_path)
         });
+    }
+
+    ensure_fs_authorized(&document_path, "解析维基链接")?;
+    for root in &roots {
+        ensure_fs_authorized(root, "解析维基链接")?;
     }
 
     tokio::task::spawn_blocking(move || {
@@ -3543,8 +4087,7 @@ fn markdown_wiki_links(content: &str) -> Vec<(usize, Vec<String>)> {
         if fence.is_some_and(|(_, _, depth)| quote_depth < depth) {
             fence = None;
         }
-        let trimmed = line.trim_start();
-        let indent = line.len() - trimmed.len();
+        let (indent, trimmed) = markdown_ascii_indent(line);
         if indent <= 3
             && (trimmed.starts_with('`') || trimmed.starts_with('~'))
             && !comment
@@ -3682,6 +4225,11 @@ pub async fn find_wiki_backlinks(
     document_path: String,
     roots: Vec<String>,
 ) -> Result<Vec<WikiBacklink>, String> {
+    ensure_fs_authorized(&document_path, "查找反向链接")?;
+    for root in &roots {
+        ensure_fs_authorized(root, "查找反向链接")?;
+    }
+
     tokio::task::spawn_blocking(move || {
         let document = PathBuf::from(&document_path);
         let Some(note_name) = document
@@ -3771,18 +4319,12 @@ pub async fn find_wiki_backlinks(
     .map_err(|error| error.to_string())
 }
 
-/// Rewrite one wiki-link body (the text between `[[` and `]]`) after a rename/move.
-/// Preserves `#anchor` and `|alias`. Matching mirrors `wiki_target_matches`: the
-/// target basename, stripped of its extension and lowercased, must equal `old_note_name`.
-/// On a move (`same_dir == false`), path-form links are skipped and counted because
-/// their directory prefix would become stale.
+/// Rewrites a link body after the caller has verified — via actual path
+/// resolution, not just the basename — that it points at the renamed note.
+/// Preserves `#anchor` and `|alias`. On a move (`same_dir == false`),
+/// path-form links are skipped and counted because their prefix is stale.
 /// Returns `(replacement_text, rewritten_count, skipped_count)`.
-fn rewrite_link_body(
-    body: &str,
-    old_note_name: &str,
-    new_stem: &str,
-    same_dir: bool,
-) -> (String, usize, usize) {
+fn rewrite_matched_link_body(body: &str, new_stem: &str, same_dir: bool) -> (String, usize, usize) {
     let (target_part, alias) = match body.split_once('|') {
         Some((target, alias)) => (target, Some(alias)),
         None => (body, None),
@@ -3797,13 +4339,6 @@ fn rewrite_link_body(
         .next()
         .unwrap_or(&target_norm)
         .to_ascii_lowercase();
-    let stem = file_name
-        .strip_suffix(".markdown")
-        .or_else(|| file_name.strip_suffix(".md"))
-        .unwrap_or(&file_name);
-    if stem != old_note_name {
-        return (format!("[[{}]]", body), 0, 0);
-    }
     let has_path = target_norm.contains('/');
     if has_path && !same_dir {
         // Cross-directory move: a path-form link's prefix no longer resolves.
@@ -3842,12 +4377,32 @@ fn rewrite_link_body(
 /// fenced code, indented code, inline code, HTML comments, backslash escapes) so only
 /// *visible* links are rewritten and code/comment/escaped content is never touched.
 /// Returns `(new_content, rewritten_count, skipped_path_link_count)`.
+#[cfg(test)]
 fn rewrite_wiki_links_in_content(
     content: &str,
     old_note_name: &str,
     new_stem: &str,
     same_dir: bool,
 ) -> (String, usize, usize) {
+    if old_note_name.is_empty() {
+        return (content.to_string(), 0, 0);
+    }
+    rewrite_wiki_links_with(content, new_stem, same_dir, |body| {
+        wiki_target_matches(body, old_note_name)
+    })
+}
+
+/// Shared Markdown state machine for wiki-link rewriting. `is_target` decides
+/// whether a visible `[[body]]` points at the note being renamed.
+fn rewrite_wiki_links_with<F>(
+    content: &str,
+    new_stem: &str,
+    same_dir: bool,
+    mut is_target: F,
+) -> (String, usize, usize)
+where
+    F: FnMut(&str) -> bool,
+{
     let mut result = String::with_capacity(content.len() + 64);
     let mut fence: Option<(u8, usize, usize)> = None;
     let mut code_ticks = 0usize;
@@ -3891,8 +4446,7 @@ fn rewrite_wiki_links_in_content(
         }
 
         // Fenced-code open/close detection (mirror markdown_wiki_links).
-        let trimmed = line.trim_start();
-        let indent = line.len() - trimmed.len();
+        let (indent, trimmed) = markdown_ascii_indent(line);
         let mut fence_action = false;
         if indent <= 3
             && (trimmed.starts_with('`') || trimmed.starts_with('~'))
@@ -3973,8 +4527,11 @@ fn rewrite_wiki_links_in_content(
                             .chars()
                             .any(|c| matches!(c, '[' | ']' | '`' | '<' | '>'));
                         if clean {
-                            let (replacement, count, skip) =
-                                rewrite_link_body(body, old_note_name, new_stem, same_dir);
+                            let (replacement, count, skip) = if is_target(body) {
+                                rewrite_matched_link_body(body, new_stem, same_dir)
+                            } else {
+                                (format!("[[{}]]", body), 0, 0)
+                            };
                             result.push_str(&replacement);
                             rewritten += count;
                             skipped += skip;
@@ -4014,10 +4571,79 @@ pub struct WikiReferenceUpdate {
     pub applied: bool,
 }
 
+fn same_fs_identity(left: &Path, right: &Path) -> bool {
+    let left = std::fs::canonicalize(left).unwrap_or_else(|_| left.to_path_buf());
+    let right = std::fs::canonicalize(right).unwrap_or_else(|_| right.to_path_buf());
+    if cfg!(windows) {
+        left.to_string_lossy().to_ascii_lowercase() == right.to_string_lossy().to_ascii_lowercase()
+    } else {
+        left == right
+    }
+}
+
+/// Whether a wiki-link body actually resolves to `old_path`.
+///
+/// The rename has usually already happened when this is called, so `old_path`
+/// no longer exists: a direct path-form target that points at it must still
+/// count (it would be broken after the rename), while a same-named note in a
+/// different folder must NOT be rewritten. `files` must include `old_path` so
+/// the basename-only resolution rules can still find the pre-rename target.
+fn wiki_link_points_to_old(
+    source_file: &Path,
+    body: &str,
+    roots: &[String],
+    files: &[PathBuf],
+    old_path: &Path,
+) -> bool {
+    let target = body
+        .split('|')
+        .next()
+        .unwrap_or(body)
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if target.is_empty() {
+        return false;
+    }
+    if resolve_wiki_path(source_file, target, roots, files)
+        .is_some_and(|resolved| same_fs_identity(&resolved, old_path))
+    {
+        return true;
+    }
+
+    // The direct path branch in resolve_wiki_path requires the candidate to
+    // still exist, which is false for the renamed source. Mirror its rules and
+    // compare the candidates with the old identity.
+    let raw = target.replace('\\', "/");
+    if is_unc_path(&raw) || is_drive_relative_path(&raw) || Path::new(&raw).is_absolute() {
+        return false;
+    }
+    if raw.starts_with('/') || raw.split('/').any(|segment| segment == "..") {
+        return false;
+    }
+    let variants = wiki_target_variants(&raw);
+    let bases = source_file
+        .parent()
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(roots.iter().map(PathBuf::from));
+    for base in bases {
+        for variant in &variants {
+            let candidate = base.join(variant);
+            if same_fs_identity(&candidate, old_path) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// After renaming/moving a note, batch-rewrite `[[old]]` to `[[new]]` references across the
 /// workspace roots. With `apply == false` this only counts (for a confirmation dialog); with
-/// `apply == true` it performs atomic writes via `write_utf8_text_file`. Only visible links are
-/// rewritten (code blocks, inline code, comments and escapes are preserved verbatim).
+/// `apply == true` it performs compare-and-swap writes via `write_file_bytes_atomic_if_unchanged`.
+/// Only links that actually resolve to the renamed note are rewritten; visible links inside
+/// code blocks, inline code, comments and escapes are preserved verbatim.
 #[tauri::command]
 pub async fn update_wiki_references(
     old_path: String,
@@ -4025,30 +4651,35 @@ pub async fn update_wiki_references(
     roots: Vec<String>,
     apply: bool,
 ) -> Result<WikiReferenceUpdate, String> {
+    ensure_fs_authorized(&old_path, "更新维基引用")?;
+    ensure_fs_authorized(&new_path, "更新维基引用")?;
+    for root in &roots {
+        ensure_fs_authorized(root, "更新维基引用")?;
+    }
     let join_result = tokio::task::spawn_blocking(move || {
         let old = PathBuf::from(&old_path);
         let new = PathBuf::from(&new_path);
-        let old_stem = old
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .map(|stem| stem.to_ascii_lowercase())
-            .ok_or_else(|| "Old path has no valid file name".to_string())?;
         let new_stem = new
             .file_stem()
             .and_then(|stem| stem.to_str())
             .ok_or_else(|| "New path has no valid file name".to_string())?;
-        let same_dir = old.parent() == new.parent();
+        let same_dir = old
+            .parent()
+            .zip(new.parent())
+            .is_some_and(|(left, right)| same_fs_identity(left, right));
         let mut files = collect_wiki_files(&roots, new.parent());
         files.sort();
         files.dedup();
-        let new_identity = std::fs::canonicalize(&new).unwrap_or_else(|_| new.clone());
-        let mut changed: Vec<(PathBuf, String)> = Vec::new();
+        // The rename has already removed `old`; include it so basename-based
+        // resolution can still decide whether a `[[old]]` link pointed here.
+        let mut resolution_files = files.clone();
+        resolution_files.push(old.clone());
+        resolution_files.sort();
+        resolution_files.dedup();
+        let mut changed: Vec<(PathBuf, String, String)> = Vec::new();
         let mut updated_links = 0usize;
         let mut skipped = 0usize;
         for file in &files {
-            if std::fs::canonicalize(file).unwrap_or_else(|_| file.clone()) == new_identity {
-                continue;
-            }
             let metadata = match std::fs::metadata(file) {
                 Ok(metadata) => metadata,
                 Err(_) => continue,
@@ -4061,14 +4692,23 @@ pub async fn update_wiki_references(
                 Err(_) => continue,
             };
             let (new_content, count, skip) =
-                rewrite_wiki_links_in_content(&content, &old_stem, new_stem, same_dir);
+                rewrite_wiki_links_with(&content, new_stem, same_dir, |body| {
+                    wiki_link_points_to_old(file, body, &roots, &resolution_files, &old)
+                });
+            if new_content == content {
+                continue;
+            }
             if count > 0 {
-                changed.push((file.clone(), new_content));
+                changed.push((file.clone(), new_content, content));
                 updated_links += count;
             }
             skipped += skip;
         }
-        Ok::<(Vec<(PathBuf, String)>, usize, usize), String>((changed, updated_links, skipped))
+        Ok::<(Vec<(PathBuf, String, String)>, usize, usize), String>((
+            changed,
+            updated_links,
+            skipped,
+        ))
     })
     .await
     .map_err(|error| error.to_string())?;
@@ -4076,15 +4716,55 @@ pub async fn update_wiki_references(
 
     let mut updated_files = Vec::new();
     if apply {
-        for (path, content) in &changed {
+        // `(path, original content, written content)` for best-effort rollback.
+        let mut applied: Vec<(String, String, String)> = Vec::new();
+        for (path, content, original) in &changed {
             let path_str = path.to_string_lossy().to_string();
-            write_utf8_text_file(&path_str, content).await?;
-            updated_files.push(path_str);
+            ensure_fs_authorized(&path_str, "更新维基引用")?;
+            // Compare against the disk content we read above: `original`.
+            let expected = crate::file_version::FileVersion::from_bytes(original.as_bytes());
+            let write_result = write_file_bytes_atomic_if_unchanged(
+                &path_str,
+                content.as_bytes(),
+                &expected,
+            )
+            .await;
+            let rollback = |applied: &[(String, String, String)]| {
+                let applied = applied.to_vec();
+                async move {
+                    for (path, original, written) in applied.into_iter().rev() {
+                        let expected =
+                            crate::file_version::FileVersion::from_bytes(written.as_bytes());
+                        let _ = write_file_bytes_atomic_if_unchanged(
+                            &path,
+                            original.as_bytes(),
+                            &expected,
+                        )
+                        .await;
+                    }
+                }
+            };
+            match write_result {
+                Ok(true) => {
+                    applied.push((path_str.clone(), original.clone(), content.clone()));
+                    updated_files.push(path_str);
+                }
+                Ok(false) => {
+                    rollback(&applied).await;
+                    return Err(format!(
+                        "{path_str} 在更新期间被其他程序修改，已取消本次维基引用更新。"
+                    ));
+                }
+                Err(error) => {
+                    rollback(&applied).await;
+                    return Err(format!("写入 {path_str} 失败：{error}"));
+                }
+            }
         }
     } else {
         updated_files = changed
             .iter()
-            .map(|(path, _)| path.to_string_lossy().to_string())
+            .map(|(path, _, _)| path.to_string_lossy().to_string())
             .collect();
     }
     Ok(WikiReferenceUpdate {
@@ -4226,6 +4906,7 @@ mod wiki_link_tests {
         std::fs::create_dir_all(root.join("notes")).unwrap();
         std::fs::write(root.join("notes/目标.md"), "# 目标\n").unwrap();
         std::fs::write(root.join("current.md"), "# 当前\n\n[[目标]]\n").unwrap();
+        super::register_authorized_root(&root.to_string_lossy());
 
         let resolved = resolve_wiki_link(
             root.join("current.md").to_string_lossy().into(),
@@ -4258,6 +4939,7 @@ mod wiki_link_tests {
         std::fs::create_dir_all(root.join("notes")).unwrap();
         std::fs::write(root.join("notes/Long.markdown"), "# Long\n").unwrap();
         std::fs::write(root.join("notes/Other.md"), "# Other\n").unwrap();
+        super::register_authorized_root(&root.to_string_lossy());
         let source = root.join("current.md").to_string_lossy().into_owned();
         let roots = vec![root.to_string_lossy().into_owned()];
         let resolved = resolve_wiki_link(source.clone(), "Long".into(), roots.clone())
@@ -4284,6 +4966,7 @@ mod wiki_link_tests {
         std::fs::write(root.join("a/Note.md"), "# A\n").unwrap();
         std::fs::write(root.join("b/Note.md"), "# B\n").unwrap();
         std::fs::write(root.join("source.md"), "[[a/Note]]\n`[[b/Note]]`\n```md\n[[b/Note]]\n```\n    [[b/Note]]\n<!-- [[b/Note]] -->\n\\[[b/Note]]\n").unwrap();
+        super::register_authorized_root(&root.to_string_lossy());
         let roots = vec![root.to_string_lossy().into_owned()];
         let actual = find_wiki_backlinks(
             root.join("b/Note.md").to_string_lossy().into_owned(),
@@ -4312,6 +4995,7 @@ mod wiki_link_tests {
             std::fs::create_dir_all(root.join(dir)).unwrap();
             std::fs::write(root.join(dir).join("Note.md"), "# Note").unwrap();
         }
+        super::register_authorized_root(&root.to_string_lossy());
         let roots = vec![root.to_string_lossy().into_owned()];
         assert_eq!(
             resolve_wiki_link(
@@ -4354,6 +5038,94 @@ mod wiki_link_tests {
         assert!(files.is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    #[tokio::test]
+    async fn wiki_commands_reject_paths_outside_authorized_roots() {
+        let root =
+            std::env::temp_dir().join(format!("zeditor-wiki-unauth-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("Note.md"), "# Note\n").unwrap();
+        std::fs::write(root.join("current.md"), "[[Note]]\n").unwrap();
+
+        let error = resolve_wiki_link(
+            root.join("current.md").to_string_lossy().into_owned(),
+            "Note".into(),
+            vec![root.to_string_lossy().into_owned()],
+        )
+        .await
+        .expect_err("unauthorized wiki link resolution must be rejected");
+        assert!(error.contains("出于安全考虑"), "{error}");
+
+        let error = find_wiki_backlinks(
+            root.join("Note.md").to_string_lossy().into_owned(),
+            vec![root.to_string_lossy().into_owned()],
+        )
+        .await
+        .expect_err("unauthorized backlink scan must be rejected");
+        assert!(error.contains("出于安全考虑"), "{error}");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn wiki_reference_update_rewrites_only_links_that_resolve_to_the_renamed_note() {
+        let root = std::env::temp_dir().join(format!(
+            "zeditor-wiki-rename-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::create_dir_all(root.join("b")).unwrap();
+        std::fs::write(root.join("a/Note.md"), "# A\n").unwrap();
+        std::fs::write(root.join("b/Note.md"), "# B\n").unwrap();
+        std::fs::write(
+            root.join("source.md"),
+            "[[a/Note]] [[b/Note]] [[Note]]\n",
+        )
+        .unwrap();
+        super::register_authorized_root(&root.to_string_lossy());
+
+        let roots = vec![root.to_string_lossy().into_owned()];
+        let old = root.join("a/Note.md").to_string_lossy().into_owned();
+        let new = root.join("a/Note-renamed.md").to_string_lossy().into_owned();
+        std::fs::rename(&old, &new).unwrap();
+        // 重命名后的笔记自身也可能保留指向旧名的自引用。
+        std::fs::write(&new, "# A\n[[a/Note]]\n").unwrap();
+
+        let preview = super::update_wiki_references(
+            old.clone(),
+            new.clone(),
+            roots.clone(),
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(preview.updated_links, 2);
+        assert_eq!(preview.updated_files.len(), 2);
+        // 预览不得落盘。
+        assert_eq!(
+            std::fs::read_to_string(root.join("source.md")).unwrap(),
+            "[[a/Note]] [[b/Note]] [[Note]]\n"
+        );
+
+        let applied = super::update_wiki_references(old, new, roots, true)
+            .await
+            .unwrap();
+        assert!(applied.applied);
+        assert_eq!(applied.updated_links, 2);
+
+        let source = std::fs::read_to_string(root.join("source.md")).unwrap();
+        assert_eq!(source, "[[a/Note-renamed]] [[b/Note]] [[Note]]\n");
+        // 同名不同目录的文件，以及名字有歧义的裸链接，都不应被误改。
+        assert_eq!(
+            std::fs::read_to_string(root.join("b/Note.md")).unwrap(),
+            "# B\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("a/Note-renamed.md")).unwrap(),
+            "# A\n[[a/Note-renamed]]\n"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -4386,6 +5158,7 @@ mod update_tests {
         let temp = std::env::temp_dir();
         let root = temp.join(format!("zeditor-encoding-test-{}", uuid::Uuid::new_v4()));
         tokio::fs::create_dir(&root).await.unwrap();
+        super::register_authorized_root(&root.to_string_lossy());
         let path = root.join("note.md");
         let text = "中文 😀";
         for encoding in ["utf-8-bom", "utf-16le-bom", "utf-16be", "gb18030"] {
@@ -4660,6 +5433,7 @@ mod workspace_search_tests {
     async fn capped_results_do_not_partially_apply_workspace_replacements() {
         let root = std::env::temp_dir().join(format!("zeditor-search-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).expect("create search fixture");
+        super::register_authorized_root(&root.to_string_lossy());
         let content = "needle\n".repeat(1_100);
         let first = root.join("first.md");
         let second = root.join("second.md");
@@ -4740,6 +5514,21 @@ mod link_check_tests {
     }
 }
 
+/// 由 Rust 侧 check_for_updates 从 GitHub Release 元数据缓存的期望摘要。
+/// 渲染进程不能自行提供/绕过该摘要：只能对同一下载地址使用刚查到的 SHA-256。
+static UPDATE_DOWNLOAD_EXPECTATION: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// 最近一次下载成功、但尚未被 finalize_update_install 消费的安装包（规范化路径）。
+static PENDING_UPDATE_INSTALLER: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn parse_sha256_digest(value: &str) -> Option<String> {
+    let hex = value.trim().strip_prefix("sha256:")?.trim();
+    if hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Some(hex.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
 fn validate_update_download(download_url: &str, file_name: &str) -> Result<reqwest::Url, String> {
     let url = reqwest::Url::parse(download_url).map_err(|_| "更新下载地址无效".to_string())?;
     let valid_release = url.scheme() == "https"
@@ -4777,76 +5566,140 @@ pub async fn download_and_install_update(
 ) -> Result<String, String> {
     const MAX_UPDATE_BYTES: u64 = 1024 * 1024 * 1024;
     let download_url = validate_update_download(&download_url, &file_name)?;
+    let expected_digest = {
+        let slot = UPDATE_DOWNLOAD_EXPECTATION
+            .lock()
+            .map_err(|_| "更新校验状态已损坏，请重启应用".to_string())?;
+        match slot.as_ref() {
+            Some((url, digest)) if url == download_url.as_str() => digest.clone(),
+            _ => {
+                return Err(
+                    "未获取到该更新包的 SHA-256 校验信息，已拒绝自动安装；请重新检查更新后再试。"
+                        .into(),
+                )
+            }
+        }
+    };
     let temp_dir = std::env::temp_dir().join("zeditor_update");
     std::fs::create_dir_all(&temp_dir).map_err(|e| format!("创建临时目录失败: {}", e))?;
     let installer_path = temp_dir.join(&file_name);
+    let part_path = temp_dir.join(format!("{}.{}.part", file_name, uuid::Uuid::new_v4()));
+    if let Ok(mut slot) = PENDING_UPDATE_INSTALLER.lock() {
+        *slot = None;
+    }
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(600))
         .connect_timeout(Duration::from_secs(15))
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("更新下载重定向次数过多");
+            }
+            let url = attempt.url();
+            let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+            let allowed = matches!(
+                host.as_str(),
+                "github.com"
+                    | "objects.githubusercontent.com"
+                    | "release-assets.githubusercontent.com"
+                    | "github-releases.githubusercontent.com"
+            );
+            if url.scheme() != "https" || !allowed {
+                attempt.error("更新下载被重定向到不受信任的地址")
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()
         .map_err(|e| format!("HTTP: {}", e))?;
 
-    let resp = client
-        .get(download_url)
-        .header("User-Agent", "Zeditor")
-        .send()
-        .await
-        .map_err(|e| format!("下载请求失败: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("下载失败: HTTP {}", resp.status()));
-    }
-
-    let total_size = resp.content_length().unwrap_or(0);
-    if total_size > MAX_UPDATE_BYTES {
-        return Err("更新安装包超过 1 GiB 安全限制".into());
-    }
-
-    let mut downloaded: u64 = 0;
-    let mut file =
-        std::fs::File::create(&installer_path).map_err(|e| format!("创建文件失败: {}", e))?;
-
-    let mut stream = resp.bytes_stream();
-    use futures_util::StreamExt;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| format!("下载数据失败: {}", e))?;
-        std::io::Write::write_all(&mut file, &chunk).map_err(|e| format!("写入文件失败: {}", e))?;
-        downloaded += chunk.len() as u64;
-        if downloaded > MAX_UPDATE_BYTES {
+    // 下载到唯一临时文件，只有大小与 SHA-256 都校验通过才原子改名为最终安装包；
+    // 任一步失败都清理临时文件，避免留下未验证的 half-written 可执行文件。
+    let download_result: Result<u64, String> = async {
+        use sha2::{Digest, Sha256};
+        let resp = client
+            .get(download_url)
+            .header("User-Agent", "Zeditor")
+            .send()
+            .await
+            .map_err(|e| format!("下载请求失败: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(format!("下载失败: HTTP {}", resp.status()));
+        }
+        let total_size = resp.content_length().unwrap_or(0);
+        if total_size > MAX_UPDATE_BYTES {
             return Err("更新安装包超过 1 GiB 安全限制".into());
         }
 
-        let progress = if total_size > 0 {
-            ((downloaded as f64 / total_size as f64) * 100.0) as u32
-        } else {
-            0
-        };
-
-        app.emit(
-            "update-download-progress",
-            serde_json::json!({
-                "downloaded": downloaded,
-                "total": total_size,
-                "progress": progress,
-            }),
-        )
-        .ok();
-    }
-
-    drop(file);
-
-    // 下载完整性：与 Release 元数据声明的 asset_size 一致（如已知）。
-    if let Some(expected) = asset_size.filter(|value| *value > 0) {
-        if downloaded != expected {
-            let _ = std::fs::remove_file(&installer_path);
-            return Err(format!(
-                "更新包大小校验失败：期望 {expected} 字节，实际 {downloaded} 字节"
-            ));
+        let mut downloaded: u64 = 0;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part_path)
+            .map_err(|e| format!("创建临时文件失败: {}", e))?;
+        let mut hasher = Sha256::new();
+        let mut stream = resp.bytes_stream();
+        use futures_util::StreamExt;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| format!("下载数据失败: {}", e))?;
+            std::io::Write::write_all(&mut file, &chunk)
+                .map_err(|e| format!("写入文件失败: {}", e))?;
+            hasher.update(&chunk);
+            downloaded += chunk.len() as u64;
+            if downloaded > MAX_UPDATE_BYTES {
+                return Err("更新安装包超过 1 GiB 安全限制".into());
+            }
+            let progress = if total_size > 0 {
+                ((downloaded as f64 / total_size as f64) * 100.0) as u32
+            } else {
+                0
+            };
+            app.emit(
+                "update-download-progress",
+                serde_json::json!({
+                    "downloaded": downloaded,
+                    "total": total_size,
+                    "progress": progress,
+                }),
+            )
+            .ok();
         }
+        file.sync_all()
+            .map_err(|e| format!("保存更新包失败: {}", e))?;
+        drop(file);
+
+        // 下载完整性：与 Release 元数据声明的 asset_size 一致（如已知）。
+        if let Some(expected) = asset_size.filter(|value| *value > 0) {
+            if downloaded != expected {
+                return Err(format!(
+                    "更新包大小校验失败：期望 {expected} 字节，实际 {downloaded} 字节"
+                ));
+            }
+        }
+        let actual = hex::encode(hasher.finalize());
+        if actual != expected_digest {
+            return Err("更新包 SHA-256 校验失败，文件可能被篡改或下载不完整，已拒绝安装。".into());
+        }
+        Ok(downloaded)
     }
+    .await;
+    if let Err(error) = download_result {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(error);
+    }
+    if installer_path.exists() {
+        std::fs::remove_file(&installer_path).map_err(|e| format!("清理旧安装包失败: {}", e))?;
+    }
+    std::fs::rename(&part_path, &installer_path).map_err(|e| {
+        let _ = std::fs::remove_file(&part_path);
+        format!("保存安装包失败: {}", e)
+    })?;
 
     let installer = installer_path.to_string_lossy().to_string();
+    if let Ok(mut slot) = PENDING_UPDATE_INSTALLER.lock() {
+        *slot = std::fs::canonicalize(&installer_path).ok();
+    }
     // 只通知前端；安装与退由前端在保存未落盘内容后调用
     // finalize_update_install 触发。此前在 emit 之后立即启动安装器并
     // process::exit，事件尚未送达前端，未保存的编辑会直接丢失。
@@ -4860,7 +5713,10 @@ pub async fn download_and_install_update(
 
 /// 前端确认（保存未落盘内容）后调用：启动更新安装器并退出应用。
 #[tauri::command]
-pub async fn finalize_update_install(installer_path: String) -> Result<(), String> {
+pub async fn finalize_update_install(
+    app: AppHandle,
+    installer_path: String,
+) -> Result<(), String> {
     // 校验安装包位于受控临时目录且扩展名合法，防止任意路径执行。
     let canonical =
         std::fs::canonicalize(&installer_path).map_err(|e| format!("无法访问安装包：{e}"))?;
@@ -4868,6 +5724,16 @@ pub async fn finalize_update_install(installer_path: String) -> Result<(), Strin
     let update_dir = std::fs::canonicalize(&update_dir).unwrap_or(update_dir);
     if !canonical.starts_with(&update_dir) {
         return Err("安装包路径无效".into());
+    }
+    {
+        let mut slot = PENDING_UPDATE_INSTALLER
+            .lock()
+            .map_err(|_| "更新安装状态已损坏，请重启应用".to_string())?;
+        if slot.as_deref() != Some(canonical.as_path()) {
+            return Err("安装包不是本次应用内下载的更新文件，已拒绝执行".into());
+        }
+        // 一次性消费：完成校验后立即清空，避免被重复调用。
+        *slot = None;
     }
     let lower = canonical.to_string_lossy().to_ascii_lowercase();
     if !(lower.ends_with(".exe") || lower.ends_with(".msi")) {
@@ -4878,9 +5744,14 @@ pub async fn finalize_update_install(installer_path: String) -> Result<(), Strin
     // path contains spaces and can leave the update UI appearing unresponsive.
     #[cfg(target_os = "windows")]
     {
-        let installer = canonical.to_string_lossy().to_string();
+        // 剥离 `\\?\` 扩展前缀，避免 msiexec.exe /i 无法打开安装包（错误 1619）。
+        let installer = path_without_verbatim_prefix(&canonical);
         let mut command = if lower.ends_with(".msi") {
-            let mut command = std::process::Command::new("msiexec.exe");
+            let system_root = std::env::var_os("SystemRoot")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+            let mut command =
+                std::process::Command::new(system_root.join("System32").join("msiexec.exe"));
             command.args(["/i", &installer]);
             command
         } else {
@@ -4890,7 +5761,8 @@ pub async fn finalize_update_install(installer_path: String) -> Result<(), Strin
             .spawn()
             .map_err(|e| format!("启动安装程序失败: {}", e))?;
         // 退出应用，安装程序才能替换文件。
-        std::process::exit(0);
+        app.exit(0);
+        Ok(())
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -4909,7 +5781,14 @@ pub struct LinkPreviewInfo {
 /// 预览悬浮卡片数据：本地链接指向的文件是否存在，并读取标题 / 开头摘要。
 /// 只读取 Markdown / 文本类文件的前若干字符用于摘要，避免大文件一次性载入。
 #[tauri::command]
-pub fn link_preview(path: String) -> Result<LinkPreviewInfo, String> {
+pub async fn link_preview(path: String) -> Result<LinkPreviewInfo, String> {
+    ensure_fs_authorized(&path, "读取本地链接预览")?;
+    tokio::task::spawn_blocking(move || link_preview_blocking(path))
+        .await
+        .map_err(|error| format!("链接预览任务异常：{error}"))?
+}
+
+fn link_preview_blocking(path: String) -> Result<LinkPreviewInfo, String> {
     let target = PathBuf::from(&path);
     let default_title = target
         .file_stem()
@@ -4917,7 +5796,24 @@ pub fn link_preview(path: String) -> Result<LinkPreviewInfo, String> {
         .unwrap_or("")
         .to_string();
 
-    if !target.exists() {
+    if is_unc_path(&path) || is_drive_relative_path(&path) {
+        return Ok(LinkPreviewInfo {
+            exists: false,
+            title: default_title,
+            snippet: String::new(),
+            is_markdown: false,
+        });
+    }
+
+    let Ok(meta) = std::fs::metadata(&target) else {
+        return Ok(LinkPreviewInfo {
+            exists: false,
+            title: default_title,
+            snippet: String::new(),
+            is_markdown: false,
+        });
+    };
+    if !meta.is_file() {
         return Ok(LinkPreviewInfo {
             exists: false,
             title: default_title,
@@ -4940,35 +5836,39 @@ pub fn link_preview(path: String) -> Result<LinkPreviewInfo, String> {
     let mut snippet = String::new();
 
     if is_markdown {
-        if let Ok(bytes) = std::fs::read(&target) {
-            // 只取前 24KB，足够得到标题与开头摘要。
-            let slice = &bytes[..bytes.len().min(24_000)];
-            let content = String::from_utf8_lossy(slice);
-            let mut heading_found = false;
-            for raw in content.lines() {
-                let line = raw.trim();
-                if line.is_empty() {
-                    continue;
-                }
-                if line.starts_with('#') {
-                    if !heading_found {
-                        let text = line.trim_start_matches('#').trim();
-                        if !text.is_empty() {
-                            title = text.to_string();
-                        }
-                        heading_found = true;
+        // 使用 Read::take 严格限读前 24KB，防止大文件 OOM。
+        if let Ok(file) = std::fs::File::open(&target) {
+            use std::io::Read;
+            let mut bytes = Vec::with_capacity(24_000);
+            if file.take(24_000).read_to_end(&mut bytes).is_ok() {
+                let slice = &bytes[..bytes.len().min(24_000)];
+                let content = String::from_utf8_lossy(slice);
+                let mut heading_found = false;
+                for raw in content.lines() {
+                    let line = raw.trim();
+                    if line.is_empty() {
+                        continue;
                     }
-                    continue;
-                }
-                if line.starts_with("```") || line.starts_with("~~~") || line.starts_with('|') {
-                    continue;
-                }
-                if snippet.is_empty() {
-                    let trimmed: String = line.chars().take(180).collect();
-                    snippet = trimmed;
-                }
-                if heading_found && !snippet.is_empty() {
-                    break;
+                    if line.starts_with('#') {
+                        if !heading_found {
+                            let text = line.trim_start_matches('#').trim();
+                            if !text.is_empty() {
+                                title = text.to_string();
+                            }
+                            heading_found = true;
+                        }
+                        continue;
+                    }
+                    if line.starts_with("```") || line.starts_with("~~~") || line.starts_with('|') {
+                        continue;
+                    }
+                    if snippet.is_empty() {
+                        let trimmed: String = line.chars().take(180).collect();
+                        snippet = trimmed;
+                    }
+                    if heading_found && !snippet.is_empty() {
+                        break;
+                    }
                 }
             }
         }
@@ -4980,4 +5880,272 @@ pub fn link_preview(path: String) -> Result<LinkPreviewInfo, String> {
         snippet,
         is_markdown,
     })
+}
+
+// =============================================================================
+// 远程图片安全下载（docx 导出）：SSRF 防护下沉到 Rust 出口。
+//
+// 前端 docxImages.ts 只能挡住明显的本地字面量，无法防御 DNS rebinding 与
+// 「公网跳内网」的重定向。这里在 Rust 侧完成：解析主机 → 拒绝私网/回环/链路
+// 本地/云元数据等地址 → 将连接钉到已校验的 IP（钉住解析结果，杜绝 rebinding）
+// → 手动跟随最多 5 跳重定向且每跳重新校验 → 限制大小与类型 → 以 data URL 返回。
+// =============================================================================
+
+const MAX_REMOTE_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+
+/// 判断一个 IP 是否属于禁止访问的本地 / 内网 / 保留地址段。
+pub(crate) fn is_blocked_remote_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || octets[0] == 0
+                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+                || (octets[0] == 192 && octets[1] == 0 && octets[2] == 0)
+                || (octets[0] == 198 && (octets[1] == 18 || octets[1] == 19))
+                || (octets[0] == 198 && octets[1] == 51 && octets[2] == 100)
+                || (octets[0] == 203 && octets[1] == 0 && octets[2] == 113)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_blocked_remote_ip(IpAddr::V4(v4));
+            }
+            let segments = v6.segments();
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (segments[0] & 0xfe00) == 0xfc00 // fc00::/7 唯一本地地址
+                || (segments[0] & 0xffc0) == 0xfe80 // fe80::/10 链路本地
+        }
+    }
+}
+
+/// 校验远程图片 URL 的协议、用户信息与主机名语义（不涉及 DNS 解析）。
+fn validate_remote_image_url(raw: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(raw).map_err(|_| "远程图片地址无效。".to_string())?;
+    let scheme = url.scheme();
+    if scheme != "http" && scheme != "https" {
+        return Err("远程图片仅支持 http/https 地址。".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("远程图片地址不允许包含用户信息。".into());
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| "远程图片地址缺少主机名。".to_string())?;
+    let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if host_lower.is_empty() {
+        return Err("远程图片地址缺少主机名。".into());
+    }
+    const BLOCKED_SUFFIXES: [&str; 4] = [".localhost", ".local", ".internal", ".home.arpa"];
+    if host_lower == "localhost"
+        || BLOCKED_SUFFIXES.iter().any(|suffix| host_lower.ends_with(suffix))
+    {
+        return Err("已拒绝访问本地/内网远程图片地址。".into());
+    }
+    if let Ok(ip) = host_lower.parse::<std::net::IpAddr>() {
+        if is_blocked_remote_ip(ip) {
+            return Err("已拒绝访问本地/内网远程图片地址。".into());
+        }
+    }
+    Ok(url)
+}
+
+/// 解析主机名并确认所有解析结果均为公网地址，返回第一个可用 IP。
+async fn resolve_public_image_ip(host: &str, port: u16) -> Result<std::net::IpAddr, String> {
+    let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|_| "无法解析远程图片主机名。".to_string())?
+        .collect();
+    if addrs.is_empty() {
+        return Err("无法解析远程图片主机名。".to_string());
+    }
+    for addr in &addrs {
+        if is_blocked_remote_ip(addr.ip()) {
+            return Err("已拒绝访问本地/内网远程图片地址。".to_string());
+        }
+    }
+    Ok(addrs[0].ip())
+}
+
+enum RemoteImageOutcome {
+    Redirect(reqwest::Url),
+    Image { mime: String, bytes: Vec<u8> },
+}
+
+async fn fetch_remote_image_once(url: reqwest::Url) -> Result<RemoteImageOutcome, String> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| "远程图片地址缺少主机名。".to_string())?
+        .to_string();
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| "远程图片地址缺少端口。".to_string())?;
+    // 先解析成公网 IP，再把连接钉到该 IP，DNS rebinding 无从下手。
+    let ip = resolve_public_image_ip(&host, port).await?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve(&host, std::net::SocketAddr::new(ip, port))
+        .build()
+        .map_err(|_| "无法创建图片下载客户端。".to_string())?;
+
+    let response = client
+        .get(url.clone())
+        .header(reqwest::header::ACCEPT, "image/*,*/*;q=0.8")
+        .send()
+        .await
+        .map_err(|error| format!("远程图片下载失败：{error}"))?;
+
+    let status = response.status();
+    if status.is_redirection() {
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or_else(|| "远程图片重定向缺少地址。".to_string())?;
+        let next = url
+            .join(location)
+            .map_err(|_| "远程图片重定向地址无效。".to_string())?;
+        return Ok(RemoteImageOutcome::Redirect(next));
+    }
+    if !status.is_success() {
+        return Err(format!("远程图片下载失败（HTTP {}）。", status.as_u16()));
+    }
+
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let mime = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if !mime.starts_with("image/") {
+        return Err("远程地址返回的不是图片。".to_string());
+    }
+
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut stream = response.bytes_stream();
+    use futures_util::StreamExt;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|error| format!("读取远程图片失败：{error}"))?;
+        if bytes.len() + chunk.len() > MAX_REMOTE_IMAGE_BYTES {
+            return Err("远程图片超过 20 MiB。".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    Ok(RemoteImageOutcome::Image { mime, bytes })
+}
+
+/// 安全下载远程图片并返回 data URL，供 docx 导出内联使用。
+#[tauri::command]
+pub async fn fetch_remote_image(url: String) -> Result<String, String> {
+    let mut current = validate_remote_image_url(&url)?;
+    for _ in 0..5 {
+        match fetch_remote_image_once(current.clone()).await? {
+            RemoteImageOutcome::Image { mime, bytes } => {
+                let encoded = general_purpose::STANDARD.encode(&bytes);
+                return Ok(format!("data:{mime};base64,{encoded}"));
+            }
+            RemoteImageOutcome::Redirect(next) => {
+                current = validate_remote_image_url(next.as_str())?;
+            }
+        }
+    }
+    Err("远程图片重定向次数过多。".to_string())
+}
+
+#[cfg(test)]
+mod remote_image_ssrf_tests {
+    use super::*;
+    use std::net::IpAddr;
+
+    fn blocked(raw: &str) -> bool {
+        is_blocked_remote_ip(raw.parse::<IpAddr>().unwrap())
+    }
+
+    #[test]
+    fn blocks_loopback_private_and_metadata() {
+        for raw in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.5.4",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "255.255.255.255",
+            "224.0.0.1",
+            "::1",
+            "::",
+            "fc00::1",
+            "fe80::1",
+        ] {
+            assert!(blocked(raw), "{raw} 应被拦截");
+        }
+    }
+
+    #[test]
+    fn allows_public_addresses() {
+        for raw in ["8.8.8.8", "1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"] {
+            assert!(!blocked(raw), "{raw} 不应被拦截");
+        }
+    }
+
+    #[test]
+    fn rejects_local_and_private_urls() {
+        assert!(validate_remote_image_url("http://127.0.0.1/a.png").is_err());
+        assert!(validate_remote_image_url("http://localhost/a.png").is_err());
+        assert!(validate_remote_image_url("http://foo.internal/a.png").is_err());
+        assert!(validate_remote_image_url("ftp://example.com/a.png").is_err());
+        assert!(validate_remote_image_url("http://user:pass@example.com/a.png").is_err());
+        assert!(validate_remote_image_url("https://example.com/a.png").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod single_file_authorization_tests {
+    use super::*;
+
+    #[test]
+    fn os_opened_file_grants_exactly_that_file_only() {
+        let root = std::env::temp_dir().join(format!(
+            "zeditor-single-file-auth-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let opened = root.join("opened.md");
+        let sibling = root.join("sibling.md");
+        std::fs::write(&opened, b"# opened").unwrap();
+        std::fs::write(&sibling, b"# sibling").unwrap();
+
+        // 未登记的单个文件既不在根目录白名单，也没有被操作系统/对话框交给应用。
+        assert!(ensure_fs_authorized(opened.to_str().unwrap(), "读取").is_err());
+        assert!(ensure_fs_authorized(sibling.to_str().unwrap(), "读取").is_err());
+
+        authorize_os_opened_file(opened.to_str().unwrap());
+
+        assert!(ensure_fs_authorized(opened.to_str().unwrap(), "读取").is_ok());
+        assert!(
+            ensure_fs_authorized(sibling.to_str().unwrap(), "读取").is_err(),
+            "登记单个文件不能顺带授权同目录其他文件"
+        );
+        assert!(
+            ensure_fs_authorized(root.to_str().unwrap(), "读取").is_err(),
+            "登记单个文件不能把整个目录变成授权根"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

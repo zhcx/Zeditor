@@ -287,7 +287,8 @@ pub async fn s3_retry_pending(
 /// List all documents in the S3 backup index.
 #[tauri::command]
 pub async fn s3_list_documents(settings: S3Settings) -> Result<Vec<WebDavDocumentSummary>, String> {
-    let client = S3Client::new(&settings)?;
+    // 传入的 index_path 已含 remote_root，必须使用无前缀客户端，避免双重前缀导致读不到备份。
+    let client = S3Client::new_for_mapped_paths(&settings)?;
     let remote_root = normalize_remote_root(&settings.remote_root)?;
     let index_path = history_index_path(&remote_root);
     let Some(bytes) = client.get_optional(&index_path).await? else {
@@ -313,7 +314,7 @@ pub async fn s3_list_versions(
     document_id: String,
     settings: S3Settings,
 ) -> Result<Vec<WebDavVersion>, String> {
-    let client = S3Client::new(&settings)?;
+    let client = S3Client::new_for_mapped_paths(&settings)?;
     let remote_root = normalize_remote_root(&settings.remote_root)?;
     let manifest_path = document_manifest_path(&remote_root, &document_id);
     let Some(bytes) = client.get_optional(&manifest_path).await? else {
@@ -337,7 +338,7 @@ pub async fn s3_download_version(
     version_id: String,
     settings: S3Settings,
 ) -> Result<WebDavDownloadedVersion, String> {
-    let client = S3Client::new(&settings)?;
+    let client = S3Client::new_for_mapped_paths(&settings)?;
     let remote_root = normalize_remote_root(&settings.remote_root)?;
     let manifest_path = document_manifest_path(&remote_root, &document_id);
     let bytes = client.get(&manifest_path).await?;

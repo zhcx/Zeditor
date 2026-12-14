@@ -100,10 +100,9 @@ export function ImmersiveOutline({
   };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const searched = normalizedQuery
+  const visibleHeadings = normalizedQuery
     ? headings.filter((heading) => heading.text.toLowerCase().includes(normalizedQuery))
-    : headings;
-  const visibleHeadings = filterCollapsedHeadings(searched, collapsedLines);
+    : filterCollapsedHeadings(headings, collapsedLines);
 
   return (
     <aside

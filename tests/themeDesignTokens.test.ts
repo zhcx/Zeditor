@@ -19,23 +19,23 @@ test('注册表仅保留明亮的「明亮 / 深色」两套主题', () => {
 test('两套主题使用 Clean Paper / Midnight Slate 色板与单一强调蓝', () => {
   const light = THEMES.find(theme => theme.id === 'light')!.vars;
   const dark = THEMES.find(theme => theme.id === 'dark')!.vars;
-  assert.equal(light['bg-app'], '#F5F7FA');
-  assert.equal(light['bg-panel'], '#F8FAFC');
+  assert.equal(light['bg-app'], '#F6F7F9');
+  assert.equal(light['bg-panel'], '#F8F9FB');
   assert.equal(light['bg-document'], '#FFFFFF');
   assert.equal(light['brand-color'], '#1D4ED8');
   assert.equal(light['accent-color'], '#2563EB');
   assert.equal(light['text-primary'], '#1E293B');
   assert.equal(light['text-secondary'], '#475569');
-  assert.equal(light['text-muted'], '#64748B');
-  assert.equal(light['border'], '#DCE3EC');
-  assert.equal(dark['bg-app'], '#111827');
-  assert.equal(dark['bg-panel'], '#182233');
-  assert.equal(dark['bg-document'], '#111827');
-  assert.equal(dark['bg-elevated'], '#202D40');
+  assert.equal(light['text-muted'], '#5B6B80');
+  assert.equal(light['border'], '#DFE4EC');
+  assert.equal(dark['bg-app'], '#0F172A');
+  assert.equal(dark['bg-panel'], '#182234');
+  assert.equal(dark['bg-document'], '#151E2E');
+  assert.equal(dark['bg-elevated'], '#1F2B3F');
   assert.equal(dark['accent-color'], '#60A5FA');
-  assert.equal(dark['text-primary'], '#E5EDF7');
-  assert.equal(dark['text-secondary'], '#B5C2D3');
-  assert.equal(dark['border'], '#2C3A4F');
+  assert.equal(dark['text-primary'], '#E6EEF8');
+  assert.equal(dark['text-secondary'], '#B8C5D6');
+  assert.equal(dark['border'], '#2C3B52');
 });
 
 test('所有主题的实心强调按钮前景色达到 AA 对比度', () => {

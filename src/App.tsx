@@ -94,22 +94,29 @@ const isTauriRuntime = () => typeof window !== 'undefined' && '__TAURI_INTERNALS
  * 而 Rust 命令签名是 `value`，直接调用 API 会因缺少 value 静默失败，因此这里
  * 走 invoke，并同时带上两个键以兼容后续版本。
  */
-async function syncNativeWindowChrome() {
+let chromeSyncQueue: Promise<void> = Promise.resolve();
+async function syncNativeWindowChrome(): Promise<void> {
   if (!isMacOS() || !isTauriRuntime()) return;
-  const styles = getComputedStyle(document.documentElement);
-  const raw = styles.getPropertyValue('--bg-app').trim() || styles.getPropertyValue('--ui-bg-app').trim();
-  const hex = /^#?([\da-f]{3}|[\da-f]{6})$/i.exec(raw)?.[1];
-  if (!hex) return;
-  const expanded = hex.length === 3 ? hex.split('').map(channel => channel + channel).join('') : hex;
-  const rgb = [0, 2, 4].map(offset => Number.parseInt(expanded.slice(offset, offset + 2), 16));
-  const color = [...rgb, 255];
-  const dark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme ?? '').endsWith('-dark');
-  try {
-    await invoke('plugin:window|set_background_color', { label: null, value: color, color });
-    await invoke('plugin:window|set_theme', { label: null, value: dark ? 'dark' : 'light' });
-  } catch {
-    // 非关键装饰：权限缺失时保持系统默认底色，不影响编辑。
-  }
+  // 缩放/主题切换期间会连续触发；串行化两次 IPC，避免旧调用的底色覆盖新主题。
+  const run = async () => {
+    const styles = getComputedStyle(document.documentElement);
+    const raw = styles.getPropertyValue('--bg-app').trim() || styles.getPropertyValue('--ui-bg-app').trim();
+    const hex = /^#?([\da-f]{3}|[\da-f]{6})$/i.exec(raw)?.[1];
+    if (!hex) return;
+    const expanded = hex.length === 3 ? hex.split('').map(channel => channel + channel).join('') : hex;
+    const rgb = [0, 2, 4].map(offset => Number.parseInt(expanded.slice(offset, offset + 2), 16));
+    const color = [...rgb, 255];
+    const dark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme ?? '').endsWith('-dark');
+    try {
+      await invoke('plugin:window|set_background_color', { label: null, value: color, color });
+      await invoke('plugin:window|set_theme', { label: null, value: dark ? 'dark' : 'light' });
+    } catch {
+      // 非关键装饰：权限缺失时保持系统默认底色，不影响编辑。
+    }
+  };
+  const next = chromeSyncQueue.then(run, run);
+  chromeSyncQueue = next.catch(() => undefined);
+  await next;
 }
 
 function App() {
@@ -356,6 +363,8 @@ function App() {
     }
 
     try {
+      // 关闭/退出/安装更新前先冲刷所见即所得防抖与块源码草稿，避免挂起编辑未落入 store 导致绕过保存提示。
+      useAppStore.getState().editorView?.flushPendingEdits?.();
       const result = await guardWindowClose(useAppStore.getState().tabs, {
         promptAction: promptUnsavedChanges,
         getTabs: () => useAppStore.getState().tabs,
@@ -431,6 +440,10 @@ function App() {
       closeGuardInProgress.current = false;
       setClosePromptTabs(null);
       setCloseSaving(false);
+      if (isMacOS() && isTauriRuntime()) {
+        // 本次退出被保存/取消流程消化掉了：清掉退出闸门的 2 秒强制退出窗口。
+        void invoke('reset_exit_request').catch(() => undefined);
+      }
     }
   }, [promptUnsavedChanges]);
 
@@ -748,14 +761,23 @@ function App() {
   // macOS 生命周期：Dock 退出请求走未保存守卫；点按 Dock 图标恢复隐藏的窗口。
   useEffect(() => {
     if (!isMacOS() || !isTauriRuntime()) return undefined;
-    const quit = listen('zeditor-quit-requested', () => {
+    let active = true;
+    const quit = listen<number>('zeditor-quit-requested', event => {
+      // 先确认监听器仍在工作：原生端只有收到确认才不会在超时后强制退出，
+      // 因为此时用户可能正在处理未保存文件确认框。
+      void invoke('acknowledge_exit_request', { requestSeq: event.payload }).catch(() => undefined);
       void requestAppClose(undefined, 'quit');
     });
     const reopened = listen('zeditor-window-reopened', () => {
       const current = getCurrentWindow();
       void current.show().then(() => current.setFocus()).catch(() => undefined);
     });
+    // 两个监听都挂好之后才告诉原生端"前端就绪"。
+    void Promise.all([quit, reopened])
+      .then(() => (active ? invoke('mark_frontend_ready') : undefined))
+      .catch(() => undefined);
     return () => {
+      active = false;
       void quit.then(fn => fn());
       void reopened.then(fn => fn());
     };

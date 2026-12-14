@@ -91,11 +91,18 @@ impl WebDavClient {
             reqwest::header::HeaderValue::from_static("Zeditor-WebDAV/0.3.8"),
         );
 
-        let client = reqwest::Client::builder()
+        // 禁用跨源/降级重定向：防止 HTTPS 非默认端口降级至 HTTP 泄露 Basic Auth、
+        // PUT 文档被重定向至第三方，以及 303 See Other 把 PUT 改写为 GET 200 误判写入成功。
+        let mut builder = reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(10))
             .timeout(std::time::Duration::from_secs(45))
             .pool_idle_timeout(std::time::Duration::from_secs(30))
-            .default_headers(headers)
+            .redirect(reqwest::redirect::Policy::none())
+            .default_headers(headers);
+        if endpoint.scheme() == "https" {
+            builder = builder.https_only(true);
+        }
+        let client = builder
             .build()
             .map_err(|error| format!("Failed to build WebDAV client: {error}"))?;
 

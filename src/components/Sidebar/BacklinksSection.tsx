@@ -29,7 +29,7 @@ export function BacklinksSection({ documentPath }: { documentPath: string | null
     let cancelled = false;
     const load = async () => {
       const indexed = knowledgeIndexService.backlinks(documentPath);
-      if (indexed.length || knowledgeIndexService.get(documentPath)) {
+      if (knowledgeIndexService.hasCompletedScan()) {
         const grouped = new Map<string, WikiBacklinkEntry>();
         for (const note of indexed) {
           const existing = grouped.get(note.path);

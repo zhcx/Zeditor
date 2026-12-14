@@ -8,23 +8,23 @@
 
 | 令牌 | 值 | 用途 |
 | --- | --- | --- |
-| `primary` | `#356AE6` | 交互强调色（链接、焦点、主按钮） |
+| `primary` | `#2563EB` | 交互强调色（链接、焦点、主按钮） |
 | `on-primary` | `#FFFFFF` | 主按钮文字 |
-| `brand` | `#173E7A` | 品牌识别（仅品牌，不用于交互） |
-| `canvas` | `#F7F8FA` | 主窗口背景 |
-| `sidebar` | `#EEF1F5` | 侧栏背景 |
+| `brand` | `#1D4ED8` | 品牌识别（仅品牌，不用于交互） |
+| `canvas` | `#F6F7F9` | 主窗口背景 |
+| `sidebar` | `#F2F4F7` | 侧栏背景 |
 | `editor` / `surface` | `#FFFFFF` | 编辑区 / 卡片表面 |
-| `surface-subtle` | `#F4F6F9` | 次级表面 |
-| `ink` | `#202938` | 主文字 |
-| `ink-secondary` | `#667085` | 次级文字 |
-| `ink-muted` | `#98A2B3` | 弱化文字 |
-| `secondary-text` | `#5D6B7E` | 派生次级文字（AA） |
-| `muted-text` | `#6B7280` | 派生弱化文字（AA） |
-| `hairline` | `#E2E6ED` | 发丝边框 |
-| `focus` | `#356AE6` | 焦点环 |
-| `success` / `warning` / `danger` / `info` | `#249B68` / `#D99A24` / `#D94B55` / `#356AE6` | 状态色 |
+| `surface-subtle` | `#F8F9FB` | 次级表面 |
+| `ink` | `#1E293B` | 主文字 |
+| `ink-secondary` | `#475569` | 次级文字 |
+| `ink-muted` | `#5B6B80` | 弱化文字 |
+| `secondary-text` | `#475569` | 派生次级文字（AA） |
+| `muted-text` | `#5B6B80` | 派生弱化文字（AA） |
+| `hairline` | `#DFE4EC` | 发丝边框 |
+| `focus` | `#2563EB` | 焦点环 |
+| `success` / `warning` / `danger` / `info` | `#16803C` / `#B66A16` / `#C24150` / `#2563EB` | 状态色 |
 
-明亮主题 = `light`（`#FFFFFF`/`#F7F6F3`/`#37352F`/`#2383E2`）；深色主题 = `dark`（`#191919`/`#202020`/`#E6E6E4`/`#2383E2`）。派生文字色（`*-text`）由 `colorTokens.ts` 自动混色保证对比度 ≥ 4.5:1（`accessibleTextColor`/`accessibleSolidColor`）。
+明亮主题 = `light`（`#FFFFFF`/`#F2F4F7`/`#1E293B`/`#2563EB`）；深色主题 = `dark`（`#151E2E`/`#131C2E`/`#E6EEF8`/`#60A5FA`）。派生文字色（`*-text`）由 `colorTokens.ts` 自动混色保证对比度 ≥ 4.5:1（`accessibleTextColor`/`accessibleSolidColor`）。
 
 ## 2. 字体排印（Typography）
 

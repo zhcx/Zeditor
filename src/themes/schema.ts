@@ -303,7 +303,6 @@ export function parseThemeSettingsSchema(source: string): ThemeSettingsSchema {
   for (const raw of value.settings) {
     if (!isRecord(raw)) throw new Error('主题设置项格式无效');
     const id = typeof raw.id === 'string' ? raw.id : '';
-    if (!SETTING_CONTROLS.length) throw new Error('主题设置控件白名单为空');
     if (!/^[a-z0-9][a-z0-9._-]{0,80}$/.test(id) || seen.has(id)) {
       throw new Error(`主题设置项 id 无效或重复：${id}`);
     }

@@ -42,6 +42,9 @@ pub struct McpBridge {
     connected: AtomicIsize,
     pending: PendingMap,
     shutdown: Mutex<Option<broadcast::Sender<()>>>,
+    /// 串行化 start()/stop() 全流程，避免快速切换时两个生命周期操作交错，
+    /// 造成监听任务泄漏或 running 状态与实际 listener 不一致。
+    lifecycle: Mutex<()>,
 }
 
 impl McpBridge {
@@ -54,6 +57,7 @@ impl McpBridge {
             connected: AtomicIsize::new(0),
             pending: Arc::new(Mutex::new(HashMap::new())),
             shutdown: Mutex::new(None),
+            lifecycle: Mutex::new(()),
         }
     }
 
@@ -83,67 +87,82 @@ impl McpBridge {
     }
 
     pub async fn start(&self) -> Result<(), String> {
+        let _lifecycle = self.lifecycle.lock().await;
         if self.running.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .map_err(|e| format!("MCP 桥接绑定本地端口失败：{e}"))?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        self.port.store(port as isize, Ordering::SeqCst);
+        let result: Result<(), String> = async {
+            let listener = TcpListener::bind("127.0.0.1:0")
+                .await
+                .map_err(|e| format!("MCP 桥接绑定本地端口失败：{e}"))?;
+            let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+            self.port.store(port as isize, Ordering::SeqCst);
 
-        let info = BridgeInfo {
-            port,
-            token: self.token.clone(),
-            version: env!("CARGO_PKG_VERSION").to_string(),
-        };
-        let info_path = self.info_path()?;
-        if let Some(parent) = info_path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(
-            &info_path,
-            serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-        // S3: 桥接文件含访问令牌，Unix 上收紧为仅当前用户可读写（0600）。
-        // Windows 由 ACL 管理权限，此调用为 no-op（无副作用）。复用 clients 既有模式。
-        clients::set_new_file_permissions(&info_path);
+            let info = BridgeInfo {
+                port,
+                token: self.token.clone(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+            };
+            let info_path = self.info_path()?;
+            if let Some(parent) = info_path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(
+                &info_path,
+                serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            // S3: 桥接文件含访问令牌，Unix 上收紧为仅当前用户可读写（0600）。
+            // Windows 由 ACL 管理权限，此调用为 no-op（无副作用）。复用 clients 既有模式。
+            clients::set_new_file_permissions(&info_path);
 
-        let (shutdown_tx, _) = broadcast::channel::<()>(1);
-        *self.shutdown.lock().await = Some(shutdown_tx.clone());
-        let app = self.app.clone();
-        let pending = self.pending.clone();
-        let token = self.token.clone();
+            let (shutdown_tx, _) = broadcast::channel::<()>(1);
+            *self.shutdown.lock().await = Some(shutdown_tx.clone());
+            let app = self.app.clone();
+            let pending = self.pending.clone();
+            let token = self.token.clone();
 
-        tauri::async_runtime::spawn(async move {
-            let connected_count = Arc::new(AtomicIsize::new(0));
-            let mut shutdown_rx = shutdown_tx.subscribe();
-            loop {
-                tokio::select! {
-                    _ = shutdown_rx.recv() => break,
-                    accepted = listener.accept() => {
-                        let Ok((stream, _)) = accepted else { break };
-                        let app = app.clone();
-                        let pending = pending.clone();
-                        let token = token.clone();
-                        let count = connected_count.clone();
-                        tauri::async_runtime::spawn(handle_connection(
-                            stream, app, pending, token, count, shutdown_tx.clone(),
-                        ));
+            tauri::async_runtime::spawn(async move {
+                let connected_count = Arc::new(AtomicIsize::new(0));
+                let mut shutdown_rx = shutdown_tx.subscribe();
+                loop {
+                    tokio::select! {
+                        _ = shutdown_rx.recv() => break,
+                        accepted = listener.accept() => {
+                            let Ok((stream, _)) = accepted else { continue };
+                            let app = app.clone();
+                            let pending = pending.clone();
+                            let token = token.clone();
+                            let count = connected_count.clone();
+                            tauri::async_runtime::spawn(handle_connection(
+                                stream, app, pending, token, count, shutdown_tx.clone(),
+                            ));
+                        }
                     }
                 }
-            }
-        });
+            });
 
-        let _ = self.app.emit(
-            "mcp-event",
-            json!({ "event": "started", "data": self.status() }),
-        );
+            let _ = self.app.emit(
+                "mcp-event",
+                json!({ "event": "started", "data": self.status() }),
+            );
+            Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            // start 中途失败（绑定/写桥接文件等）时回滚 running/port，避免状态
+            // 永远停在 running 却没有监听者，后续 start 也直接返回 Ok。
+            self.running.store(false, Ordering::SeqCst);
+            self.port.store(-1, Ordering::SeqCst);
+            *self.shutdown.lock().await = None;
+            Self::cleanup_bridge_files();
+            return Err(error);
+        }
         Ok(())
     }
 
     pub async fn stop(&self) {
+        let _lifecycle = self.lifecycle.lock().await;
         if !self.running.swap(false, Ordering::SeqCst) {
             return;
         }
@@ -188,7 +207,8 @@ async fn handle_connection(
                             message: "认证失败：桥接令牌不匹配".to_string(),
                         })
                         .unwrap_or_default();
-                        let _ = write_tx.send(Message::Text(err));
+                        let _ = writer.send(Message::Text(err)).await;
+                        let _ = writer.close().await;
                         return;
                     }
                     let ok = serde_json::to_string(&BridgeFrame::HelloOk {
@@ -204,7 +224,8 @@ async fn handle_connection(
                         message: "首帧必须是 Hello 认证".to_string(),
                     })
                     .unwrap_or_default();
-                    let _ = write_tx.send(Message::Text(err));
+                    let _ = writer.send(Message::Text(err)).await;
+                    let _ = writer.close().await;
                     return;
                 }
             }

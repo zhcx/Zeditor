@@ -1,9 +1,13 @@
 import type { NoteMetadata } from './metadataIndex.ts';
 
-function searchable(value: unknown): string {
+function searchable(value: unknown, seen = new WeakSet<object>()): string {
   if (value === undefined || value === null) return '';
-  if (Array.isArray(value)) return value.map(searchable).join(' ');
-  if (typeof value === 'object') return Object.values(value).map(searchable).join(' ');
+  if (typeof value === 'object') {
+    if (seen.has(value)) return '';
+    seen.add(value);
+    if (Array.isArray(value)) return value.map(item => searchable(item, seen)).join(' ');
+    return Object.values(value).map(item => searchable(item, seen)).join(' ');
+  }
   return String(value);
 }
 

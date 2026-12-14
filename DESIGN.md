@@ -3,25 +3,25 @@ version: alpha
 name: zeditor-workbench
 description: Zeditor 的极简专业 Markdown 桌面工作台设计契约。品牌深蓝与交互强调色分离，明亮 / 深色两套主题共享语义 Token，覆盖工作台、AI、设置、弹窗与沉浸模式。
 colors:
-  primary: "#356AE6"
+  primary: "#2563EB"
   on-primary: "#FFFFFF"
-  brand: "#173E7A"
-  canvas: "#F7F8FA"
-  sidebar: "#EEF1F5"
+  brand: "#1D4ED8"
+  canvas: "#F6F7F9"
+  sidebar: "#F2F4F7"
   editor: "#FFFFFF"
   surface: "#FFFFFF"
-  surface-subtle: "#F4F6F9"
-  ink: "#202938"
-  ink-secondary: "#667085"
-  ink-muted: "#98A2B3"
-  secondary-text: "#5D6B7E"
-  muted-text: "#6B7280"
-  hairline: "#E2E6ED"
-  focus: "#356AE6"
-  success: "#249B68"
-  warning: "#D99A24"
-  danger: "#D94B55"
-  info: "#356AE6"
+  surface-subtle: "#F8F9FB"
+  ink: "#1E293B"
+  ink-secondary: "#475569"
+  ink-muted: "#5B6B80"
+  secondary-text: "#475569"
+  muted-text: "#5B6B80"
+  hairline: "#DFE4EC"
+  focus: "#2563EB"
+  success: "#16803C"
+  warning: "#B66A16"
+  danger: "#C24150"
+  info: "#2563EB"
 typography:
   ui-xs:
     fontFamily: '"Microsoft YaHei", "Segoe UI", "Noto Sans CJK SC", system-ui, sans-serif'
@@ -180,10 +180,10 @@ Zeditor 应该像一件安静、可靠的写作工具：内容优先、 chrome �
 
 旗舰浅色主题使用 frontmatter 中的字面值。旗舰深色主题覆盖为：
 
-- canvas `#171B22`，sidebar `#1D232D`，editor `#202733`；
-- primary / focus `#6EA8FE`，on-primary `#101828`，brand `#6EA8FE`；
-- ink `#E6EBF2`，ink-secondary `#A0AABA`，ink-muted `#7F8A9E`；
-- hairline `#303947`，success `#3FB982`，warning `#E5AE55`，danger `#F07178`。
+- canvas `#0F172A`，sidebar `#131C2E`，editor `#151E2E`；
+- primary / focus `#60A5FA`，on-primary `#101828`，brand `#93C5FD`；
+- ink `#E6EEF8`，ink-secondary `#B8C5D6`，ink-muted `#94A3B8`；
+- hairline `#2C3B52`，success `#4ADE80`，warning `#FBBF24`，danger `#F87171`。
 
 `brand-color` 只用于品牌识别，`accent-color` 用于交互。实心按钮使用 `accent-solid` / `accent-solid-hover`；文字链接和状态文字使用 `accent-text` / `success-text` / `warning-text` / `danger-text`。原始 `text-secondary` / `text-muted` 保留指定色值，UI 实际使用派生的 `secondary-text` / `muted-text`，避免浅色侧栏上的弱化文字低于 AA。这些派生 Token 由 `src/themes/colorTokens.ts` 自动保证对比度，深色主题使用 Notion 深色中性色板与同一强调蓝。
 

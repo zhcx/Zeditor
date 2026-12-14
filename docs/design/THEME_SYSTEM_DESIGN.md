@@ -38,10 +38,10 @@ themes/
 
 | id | 模式 | 关键色值 |
 | --- | --- | --- |
-| `light`（默认明亮） | light | 画布 `#FFFFFF`、侧栏/面板 `#F7F6F3`、正文 `#37352F`、次文本 `#6B6A67`、边框 `#E9E9E7`、强调 `#2383E2` |
-| `dark`（默认深色） | dark | 画布 `#191919`、侧栏/面板 `#202020`、浮层 `#252525`、正文 `#E6E6E4`、次文本 `#A4A4A1`、边框 `#333333`、强调 `#2383E2` |
+| `light`（默认明亮） | light | 画布 `#FFFFFF`、侧栏/面板 `#F2F4F7` / `#F8F9FB`、正文 `#1E293B`、次文本 `#475569`、边框 `#DFE4EC`、强调 `#2563EB` |
+| `dark`（默认深色） | dark | 画布 `#151E2E`、侧栏/面板 `#131C2E` / `#182234`、浮层 `#1F2B3F`、正文 `#E6EEF8`、次文本 `#B8C5D6`、边框 `#2C3B52`、强调 `#60A5FA` |
 
-两套主题参考 Notion 成熟方案：暖中性底色、低饱和边框、单一强调蓝（`#2383E2`）承载交互，语义色（成功 `#0F7B6C`/`#4DAB9A`、警告 `#CB912F`/`#FFDC49`、危险 `#D44C47`/`#FF7369`）明暗各自适配。遗留 id（ocean-blue/paper/blue-topaz → light，midnight/paper-dark/blue-topaz-dark → dark）由 `resolveUnknownTheme` 自动迁移。
+两套主题采用 Clean Paper / Midnight Slate 色板：冷调纸白与深蓝灰中性底色、低饱和边框、单一强调蓝（`#2563EB` / `#60A5FA`）承载交互，语义色（成功 `#16803C`/`#4ADE80`、警告 `#B66A16`/`#FBBF24`、危险 `#C24150`/`#F87171`）明暗各自适配。遗留 id（ocean-blue/paper/blue-topaz → light，midnight/paper-dark/blue-topaz-dark → dark）由 `resolveUnknownTheme` 自动迁移。
 
 ## 5. 主题设置面板（阶段 2）
 
@@ -57,7 +57,7 @@ themes/
 
 - 导入流程：解析 manifest → 格式/兼容性校验 → SHA-256 校验 → 写入主题目录 → 注册。
 - 禁止任意 JS、限制外部资源加载、限制危险 URL、防主题覆盖关键交互组件。
-- 校验基线：`scripts/verify-theme-engine.mjs`（10 项：文件包解析、注册表 2 套主题、文件↔注册表 token 一致、导出 CSS 无 `@import`/`javascript:`/`script`/`url`、正文对比度 AA≥4.5、明暗配对）。
+- 校验基线：`scripts/verify-theme-engine.mjs`（11 项：文件包解析、注册表 2 套主题、文件↔注册表 token 一致、导出 CSS 无 `@import`/`javascript:`/`script`/`url`、正文对比度 AA≥4.5、明暗配对）。
 
 ## 8. 风险与回滚
 

@@ -58,15 +58,27 @@ function normalizePosix(path: string): string {
 
 export function resolveLocalHref(href: string, documentPath?: string | null): string | null {
   if (!href || href.startsWith('#')) return null;
+  // 拦截协议相对路径（//server/share）与 Windows UNC 路径（\\server\share），防止触发远程 SMB/NTLM 探测。
+  if (href.startsWith('//') || href.startsWith('\\\\')) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^file:/i.test(href)) return null;
-  const noScheme = href.replace(/^file:\/\//i, '');
+  let noScheme = href.replace(/^file:\/\//i, '');
+  if (/^\/[a-zA-Z]:[\\/]/.test(noScheme)) noScheme = noScheme.slice(1);
   const [pathPart] = noScheme.split('#');
-  const clean = decodeURIComponent(pathPart.split('?')[0] ?? '');
-  if (!clean) return null;
-  if (/^[a-zA-Z]:[\\/]/.test(clean)) return clean.replace(/\\/g, '/');
-  if (clean.startsWith('/')) return clean;
+  const rawPath = pathPart.split('?')[0] ?? '';
+  let clean: string;
+  try {
+    clean = decodeURIComponent(rawPath);
+  } catch {
+    clean = rawPath;
+  }
+  if (!clean || clean.startsWith('//') || clean.startsWith('\\\\')) return null;
+  const normalizedClean = clean.replace(/\\/g, '/');
+  // 反斜杠+斜杠的 /\\server/share 归一化后会变成 //server/share，须再拦一次。
+  if (normalizedClean.startsWith('//')) return null;
+  if (/^[a-zA-Z]:\//.test(normalizedClean)) return normalizedClean;
+  if (normalizedClean.startsWith('/')) return normalizedClean;
   const base = documentPath ? dirname(documentPath) : '';
-  return normalizePosix(base ? `${base}/${clean}` : clean);
+  return normalizePosix(base ? `${base}/${normalizedClean}` : normalizedClean);
 }
 
 export function attachLinkPreview(root: HTMLElement, options: LinkPreviewOptions = {}): () => void {
@@ -152,6 +164,7 @@ export function attachLinkPreview(root: HTMLElement, options: LinkPreviewOptions
         const snippet = payload.snippet ? `<div class="zeditor-link-preview-snippet">${escapeHtml(payload.snippet)}</div>` : '';
         show(anchor, `<div class="zeditor-link-preview-title">${escapeHtml(payload.title || localPath)}</div>${snippet}<div class="zeditor-link-preview-hint">点击打开</div>`);
       } catch {
+        if (pending !== localPath) return;
         show(anchor, `<div class="zeditor-link-preview-title">${escapeHtml(localPath)}</div><div class="zeditor-link-preview-hint">本地链接（点击打开）</div>`);
       }
     }, delay);

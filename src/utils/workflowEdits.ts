@@ -88,11 +88,14 @@ function coercePatchValue(field: WorkflowPatch['kind'] | WorkflowJobField, value
   return value;
 }
 
-/** `with:` 的值最终都会转成字符串，数字 / 布尔按字面量写入以免被加引号。 */
+/** `with:` 的值：保留版本号小数（如 "3.10"）和前导零（如 "0123"）为字符串，仅对布尔与规范安全整数做字面量转换。 */
 function coerceWithValue(value: string): unknown {
   const trimmed = value.trim();
   if (/^(?:true|false)$/i.test(trimmed)) return trimmed.toLowerCase() === 'true';
-  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  if (/^-?(?:0|[1-9]\d*)$/.test(trimmed)) {
+    const parsed = Number(trimmed);
+    if (Number.isSafeInteger(parsed)) return parsed;
+  }
   return value;
 }
 

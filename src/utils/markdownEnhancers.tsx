@@ -530,7 +530,7 @@ export function enhanceRenderedMarkdown(root: HTMLElement, options: EnhanceRende
       if (!disposed && block.isConnected && pre) {
         // Mermaid 输出同样要过一遍净化：它会把节点标签渲染进 SVG。
         const wrapper = document.createElement('div');
-        wrapper.innerHTML = sanitizeRenderedHtml(`<figure class="mermaid-container"><figcaption>Mermaid 图表</figcaption>${svg}</figure>`);
+        wrapper.innerHTML = sanitizeRenderedHtml(`<figure class="mermaid-container"><figcaption>Mermaid 图表</figcaption>${svg}</figure>`, { allowSvgStyle: true });
         if (wrapper.firstElementChild) pre.replaceWith(wrapper.firstElementChild);
         notify();
       }

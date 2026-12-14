@@ -25,7 +25,9 @@ function wrapTextLeaves(root: HTMLElement) {
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
   nodes.forEach((node) => {
-    if (!node.nodeValue?.trim() || node.parentElement?.tagName === 'SCRIPT') return;
+    if (!node.nodeValue?.trim()) return;
+    const parent = node.parentElement;
+    if (!parent || parent.closest('script,style,svg,math')) return;
     const span = document.createElement('span'); span.setAttribute('leaf', ''); span.textContent = node.nodeValue; node.replaceWith(span);
   });
 }
@@ -70,13 +72,35 @@ function renderWeChatHtml(html: string, title: string, theme: WeChatTheme) {
 
 async function copyRichHtml(html: string) {
   if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
-    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([html.replace(/<[^>]+>/g, '')], { type: 'text/plain' }) })]); return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([html.replace(/<[^>]+>/g, '')], { type: 'text/plain' }) })]);
+      return;
+    } catch {
+      // 权限受限或 WebView 失焦时降级到 execCommand 富文本复制。
+    }
   }
-  const holder = document.createElement('div'); holder.contentEditable = 'true'; holder.innerHTML = html; document.body.append(holder); const range = document.createRange(); range.selectNodeContents(holder); const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(range); document.execCommand('copy'); holder.remove();
+  const holder = document.createElement('div');
+  holder.contentEditable = 'true';
+  holder.innerHTML = html;
+  document.body.append(holder);
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(holder);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    if (!document.execCommand('copy')) {
+      throw new Error('剪贴板写入被拒绝，请改用「保存 HTML」');
+    }
+  } finally {
+    holder.remove();
+  }
 }
 
 export function WeChatExportDialog({ content, title, workflowViewerEnabled, onClose }: { content: string; title: string; workflowViewerEnabled: boolean; onClose: () => void }) {
-  const [themeId, setThemeId] = useState<WeChatThemeId>('jade'); const [copied, setCopied] = useState(false);
+  const [themeId, setThemeId] = useState<WeChatThemeId>('jade');
+  const [copied, setCopied] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const theme = themes.find((item) => item.id === themeId) || themes[0];
   const source = content || '暂无内容';
   const diagramRequest = useMemo<ExportDiagramRequest>(() => ({ source, theme: 'light', workflowViewerEnabled }), [source, workflowViewerEnabled]);
@@ -86,6 +110,16 @@ export function WeChatExportDialog({ content, title, workflowViewerEnabled, onCl
   const [diagramCount, setDiagramCount] = useState(0);
   const [renderedDiagramRequest, setRenderedDiagramRequest] = useState<ExportDiagramRequest | null>(null);
   const diagramsReady = isExportDiagramRequestReady(renderedDiagramRequest, diagramRequest);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
   useEffect(() => {
     let cancelled = false;
     void enhanceExportHtml(renderMarkdownToHtml(diagramRequest.source), {
@@ -110,15 +144,35 @@ export function WeChatExportDialog({ content, title, workflowViewerEnabled, onCl
     return () => { cancelled = true; };
   }, [diagramRequest]);
   const html = useMemo(() => renderWeChatHtml(bodyHtml, title, theme), [bodyHtml, title, theme]);
-  const copy = async () => { if (!diagramsReady) return; await copyRichHtml(html); setCopied(true); window.setTimeout(() => setCopied(false), 1800); };
-  const saveHtml = async () => { if (!diagramsReady) return; const path = await save({ filters: [{ name: '公众号 HTML', extensions: ['html'] }], defaultPath: `${title}-公众号.html` }); if (path) await invoke('save_file_content', { path, content: html }); };
-  return <div className="modal-overlay" onClick={onClose}><div className="modal-content wechat-export-modal" onClick={(event) => event.stopPropagation()}>
+  const copy = async () => {
+    if (!diagramsReady) return;
+    setActionError(null);
+    try {
+      await copyRichHtml(html);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+  const saveHtml = async () => {
+    if (!diagramsReady) return;
+    setActionError(null);
+    try {
+      const path = await save({ filters: [{ name: '公众号 HTML', extensions: ['html'] }], defaultPath: `${title}-公众号.html` });
+      if (path) await invoke('save_file_content', { path, content: html });
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+  return <div className="modal-overlay" onClick={onClose}><div className="modal-content wechat-export-modal" role="dialog" aria-modal="true" aria-label="公众号排版导出" onClick={(event) => event.stopPropagation()}>
     <div className="modal-header"><div><h2>公众号排版导出</h2><p className="export-modal-subtitle">原创主题 · 内联样式 · 可直接粘贴到微信公众号编辑器</p></div><button className="modal-close" onClick={onClose} aria-label="关闭"><AppIcon name="close" size={16} /></button></div>
     <div className="modal-body"><div className="wechat-theme-grid">{themes.map((item) => <button key={item.id} className={item.id === themeId ? 'active' : ''} onClick={() => setThemeId(item.id)} style={{ '--wechat-primary': item.primary, '--wechat-pale': item.pale } as React.CSSProperties}><strong>{item.label}</strong><small>{item.description}</small></button>)}</div><div className="wechat-export-preview" dangerouslySetInnerHTML={{ __html: html }} />
-      {(diagramCount > 0 || diagramWarnings.length > 0) && <p style={{ margin: '10px 0 0', fontSize: 12, lineHeight: 1.6, color: diagramWarnings.length ? '#b45309' : 'var(--text-muted, #6b7280)' }}>
+      {(diagramCount > 0 || diagramWarnings.length > 0) && <p style={{ margin: '10px 0 0', fontSize: 12, lineHeight: 1.6, color: diagramWarnings.length ? 'var(--warning-color, #b45309)' : 'var(--text-muted, #6b7280)' }}>
         {diagramCount > 0 && `已把 ${diagramCount} 个图表转为内联图片；若粘贴到公众号后图片丢失，请先保存 HTML 或单独导出图表图片。`}
         {diagramWarnings.length > 0 && ` ${diagramWarnings.join('；')}`}
       </p>}
+      {actionError && <div className="export-error"><span>操作失败: {actionError}</span></div>}
     </div>
     <div className="form-actions"><button className="cancel-btn" onClick={onClose}>取消</button><button className="secondary-btn" disabled={!diagramsReady} onClick={() => void saveHtml()}>{diagramsReady ? '保存 HTML' : '正在准备图表...'}</button><button className="save-btn" disabled={!diagramsReady} onClick={() => void copy()}>{diagramsReady ? copied ? '已复制，可粘贴到公众号' : '复制富文本到公众号' : '正在准备图表...'}</button></div>
   </div></div>;

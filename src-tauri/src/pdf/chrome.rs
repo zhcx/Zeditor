@@ -1,3 +1,4 @@
+use headless_chrome::protocol::cdp::Emulation;
 use headless_chrome::types::PrintToPdfOptions;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -63,7 +64,7 @@ pub fn wrap_html_with_fonts(body: &str, margin_mm: f32, font_config: &FontConfig
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="script-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: file:; font-src data: file:; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'">
 <title>Zeditor Export</title><style>
 @page {{ margin: {margin}mm; }}
 * {{ box-sizing: border-box; }}
@@ -179,6 +180,12 @@ fn generate_pdf_via_chrome(
 
     // 进度: 加载内容
     emit_progress(window, "load", 30, "加载内容...");
+
+    // 导出文档来自用户内容，不允许其中任何脚本在 CDP 控制的标签页内执行。
+    // CSP 只是第一道防线；在导航前通过 DevTools 协议明确关闭脚本执行，
+    // 即使文档通过 meta 注入/覆盖 CSP 也无法重新启用脚本。
+    tab.call_method(Emulation::SetScriptExecutionDisabled { value: true })
+        .map_err(|e| PdfError::ChromeInit(format!("禁用脚本执行失败: {e}")))?;
 
     let temp_html = TempHtmlFile::new(html)?;
     let file_url = temp_html.file_url();

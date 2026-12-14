@@ -15,6 +15,11 @@ export function useTabClose() {
   useEffect(() => () => { closeEpoch.current += 1; }, []);
 
   const requestTabClose = (id: string) => {
+    // 若关闭的是当前激活标签，先冲刷所见即所得挂起输入，避免 tab.modified 滞后为 false 直接丢稿。
+    const state = useAppStore.getState();
+    if (state.activeTabId === id) {
+      state.editorView?.flushPendingEdits?.();
+    }
     const tab = useAppStore.getState().tabs.find(item => item.id === id);
     if (!tab) return;
     closeEpoch.current += 1;
@@ -43,12 +48,18 @@ export function useTabClose() {
           defaultPath: `${baseName || tab.title.replace(/\.md$/i, '')}.md`,
         });
         if (typeof path !== 'string') {
-          setPendingCloseTabId(null);
+          if (epoch === closeEpoch.current) setPendingCloseTabId(null);
           return;
         }
         if (epoch !== closeEpoch.current) return;
         await useAppStore.getState().saveTab(tab.id, path);
-        if (epoch !== closeEpoch.current || useAppStore.getState().tabs.find(item => item.id === tab.id)?.modified) return;
+        if (epoch !== closeEpoch.current) return;
+        // 触发外部文件冲突时让出关闭确认框，避免与 FileConflictDialog 重叠卡死。
+        if (useAppStore.getState().fileConflict?.tabId === tab.id) {
+          setPendingCloseTabId(null);
+          return;
+        }
+        if (useAppStore.getState().tabs.find(item => item.id === tab.id)?.modified) return;
       }
       setPendingCloseTabId(null);
       if (epoch === closeEpoch.current) useAppStore.getState().closeTab(tab.id);
@@ -58,8 +69,10 @@ export function useTabClose() {
         await message(`保存失败：${String(error)}`, { title: '无法保存文件', kind: 'error' });
       }
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      if (epoch === closeEpoch.current) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   };
   return { requestTabClose, pendingCloseTab, saving, resolveTabClose };

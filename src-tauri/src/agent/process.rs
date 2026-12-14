@@ -8,6 +8,9 @@ use std::{
 };
 
 #[cfg(windows)]
+use std::ffi::OsString;
+
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
@@ -285,6 +288,172 @@ fn official_codex_candidates_from_roots(roots: impl IntoIterator<Item = PathBuf>
         .collect()
 }
 
+/// 解析标准 npm `.cmd` shim（如 claude.cmd / opencode.cmd / dsh.cmd / pi.cmd / codex.cmd），
+/// 直接返回 `(node.exe, [script.js])`，完全绕过 `cmd.exe /C call`，消除 BatBadBut、
+/// `%VAR%` 二次展开与壳元字符注入风险。
+#[cfg(windows)]
+fn resolve_windows_npm_cmd_shim(executable: &Path) -> Option<(PathBuf, Vec<OsString>)> {
+    let meta = std::fs::metadata(executable).ok()?;
+    if !meta.is_file() || meta.len() > 32 * 1024 {
+        return None;
+    }
+    let content = std::fs::read_to_string(executable).ok()?;
+    let shim_dir = executable.parent()?;
+    // npm 生成的 shim 常见形式：
+    //   "%_prog%"  "%dp0%\node_modules\pkg\bin\cli.js" %*
+    //   endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\...\cli.js" %*
+    let script_rel = extract_npm_shim_script(&content)?;
+    let script_path = shim_dir.join(script_rel.replace('/', "\\"));
+    if !script_path.is_file() {
+        return None;
+    }
+    let node_exe = resolve_windows_node_executable(shim_dir)?;
+    Some((node_exe, vec![script_path.into_os_string()]))
+}
+
+#[cfg(any(windows, test))]
+fn extract_npm_shim_script(content: &str) -> Option<String> {
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if !trimmed.contains("%*") {
+            continue;
+        }
+        // 查找 "%dp0%\..."、"%~dp0\..." 或 "%~dp0..." 引号段（%~dp0 本身以反斜杠结尾）
+        for marker in ["\"%dp0%\\", "\"%~dp0\\", "\"%dp0%/", "\"%~dp0/", "\"%~dp0"] {
+            if let Some(pos) = trimmed.find(marker) {
+                let rest = &trimmed[pos + marker.len()..];
+                if let Some(end) = rest.find('"') {
+                    let rel = rest[..end].trim().trim_start_matches(['\\', '/']);
+                    if !rel.is_empty()
+                        && !rel.contains('%')
+                        && !rel.contains("..")
+                        && !rel.contains(':')
+                    {
+                        return Some(rel.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn resolve_windows_node_executable(shim_dir: &Path) -> Option<PathBuf> {
+    let sibling = shim_dir.join("node.exe");
+    if sibling.is_file() {
+        return Some(sibling);
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join("node.exe");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// Windows 进程树托管守卫：Drop 时由内核自动终结 Job 内全部子进程及孙进程，防止孤儿残留。
+#[cfg(windows)]
+pub struct ProcessJobGuard {
+    handle: windows::Win32::Foundation::HANDLE,
+}
+
+#[cfg(windows)]
+unsafe impl Send for ProcessJobGuard {}
+#[cfg(windows)]
+unsafe impl Sync for ProcessJobGuard {}
+
+#[cfg(windows)]
+impl ProcessJobGuard {
+    pub fn attach_pid(pid: u32) -> Option<Self> {
+        use std::ffi::c_void;
+        use std::mem::size_of;
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+        use windows::Win32::System::Threading::{
+            OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+        };
+
+        unsafe {
+            let job = CreateJobObjectW(None, None).ok()?;
+            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const c_void,
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+            .is_err()
+            {
+                let _ = CloseHandle(job);
+                return None;
+            }
+            let Ok(process) = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, false, pid) else {
+                let _ = CloseHandle(job);
+                return None;
+            };
+            let assigned = AssignProcessToJobObject(job, process);
+            let _ = CloseHandle(process);
+            if assigned.is_err() {
+                let _ = CloseHandle(job);
+                return None;
+            }
+            Some(Self { handle: job })
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ProcessJobGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.handle);
+        }
+    }
+}
+
+#[cfg(unix)]
+pub struct ProcessJobGuard {
+    pid: u32,
+}
+
+#[cfg(unix)]
+impl ProcessJobGuard {
+    /// 子进程在启动时已被放入以自身 PID 为组长的进程组（`process_group(0)`），
+    /// 这里记录组长 PID，Drop 时向整个进程组发送 SIGKILL，连同它启动的子孙进程。
+    pub fn attach_pid(pid: u32) -> Option<Self> {
+        (pid > 0).then_some(Self { pid })
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ProcessJobGuard {
+    fn drop(&mut self) {
+        // 负 PID 表示整个进程组；子孙进程各自可能有孙进程，因此必须按组清理。
+        unsafe {
+            libc::kill(-(self.pid as i32), libc::SIGKILL);
+        }
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
+pub struct ProcessJobGuard;
+
+#[cfg(not(any(windows, unix)))]
+impl ProcessJobGuard {
+    pub fn attach_pid(_pid: u32) -> Option<Self> {
+        Some(Self)
+    }
+}
+
 pub fn executable_command(executable: &Path) -> Result<Command, String> {
     #[cfg(windows)]
     let mut command = {
@@ -295,10 +464,19 @@ pub fn executable_command(executable: &Path) -> Result<Command, String> {
             .to_ascii_lowercase();
         match extension.as_str() {
             "cmd" | "bat" => {
-                let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
-                let mut command = Command::new(shell);
-                command.args(["/D", "/S", "/C", "call"]).arg(executable);
-                command
+                if let Some((node_exe, script_args)) = resolve_windows_npm_cmd_shim(executable) {
+                    let mut command = Command::new(node_exe);
+                    command.args(script_args);
+                    command
+                } else {
+                    // 非 npm 生成的 .cmd/.bat 必须经 cmd.exe 解释执行，而 cmd.exe
+                    // 会对参数做变量展开与元字符再解析，无法安全承载不可信的
+                    // Agent 参数。安全优先：要求改用 .exe，或使用标准 npm shim。
+                    return Err(format!(
+                        "无法安全地直接执行批处理文件 {}；请改用 .exe 可执行文件，或使用 npm 生成的 .cmd shim",
+                        executable.display()
+                    ));
+                }
             }
             "ps1" => {
                 return Err("Windows PowerShell 脚本不能直接作为 Agent 可执行文件；请指定 .exe、.cmd 或 .bat".into());
@@ -311,6 +489,13 @@ pub fn executable_command(executable: &Path) -> Result<Command, String> {
     let mut command = Command::new(executable);
 
     hide_console(&mut command);
+    // Unix：让子进程成为独立进程组的组长，这样 ProcessJobGuard::drop 的
+    // `kill(-pgid, SIGKILL)` 能一次清理整棵进程树（与 Windows Job Object 对齐）。
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     #[cfg(target_os = "macos")]
     extend_macos_command_environment(&mut command, Some(executable));
     Ok(command)
@@ -588,20 +773,70 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn cmd_shims_run_without_a_console_window() {
+    fn plain_cmd_without_npm_entry_is_rejected() {
         let root =
             std::env::temp_dir().join(format!("zeditor command test {}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         let shim = root.join("agent.cmd");
         fs::write(&shim, "@echo off\r\necho %1").unwrap();
 
+        let error = executable_command(&shim)
+            .expect_err("non-npm cmd shim must not be executed through cmd.exe");
+        assert!(error.contains("无法安全地直接执行批处理文件"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn extracts_npm_cmd_shim_js_entry_and_rejects_traversal() {
+        let npm_shim = "@ECHO off\r\nGOTO start\r\n:start\r\nSETLOCAL\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n";
+        assert_eq!(
+            extract_npm_shim_script(npm_shim).as_deref(),
+            Some("node_modules\\@anthropic-ai\\claude-code\\cli.js")
+        );
+
+        let direct_dp0 = "@echo off\r\nnode \"%~dp0node_modules\\pkg\\bin.js\" %*\r\n";
+        assert_eq!(
+            extract_npm_shim_script(direct_dp0).as_deref(),
+            Some("node_modules\\pkg\\bin.js")
+        );
+
+        // 对抗用例：路径穿越或环境变量注入必须被拒绝
+        let traversal = "\"%_prog%\" \"%dp0%\\..\\..\\evil.js\" %*";
+        assert_eq!(extract_npm_shim_script(traversal), None);
+        let env_inject = "\"%_prog%\" \"%dp0%\\%EVIL%\\cli.js\" %*";
+        assert_eq!(extract_npm_shim_script(env_inject), None);
+        let drive_abs = "\"%_prog%\" \"%~dp0C:\\evil.js\" %*";
+        assert_eq!(extract_npm_shim_script(drive_abs), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn npm_cmd_shim_resolves_directly_to_node_and_preserves_metacharacters() {
+        let Some(_) = resolve_windows_node_executable(&std::env::temp_dir()) else {
+            return;
+        };
+        let root = std::env::temp_dir().join(format!(
+            "zeditor-npm-shim-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let script = root.join("node_modules").join("demo").join("cli.js");
+        fs::create_dir_all(script.parent().unwrap()).unwrap();
+        fs::write(&script, "console.log(process.argv[2]);").unwrap();
+        let shim = root.join("demo.cmd");
+        fs::write(
+            &shim,
+            "@ECHO off\r\n\"%_prog%\" \"%dp0%\\node_modules\\demo\\cli.js\" %*\r\n",
+        )
+        .unwrap();
+
+        let payload = "hello & echo INJECTED %PATH%";
         let output = executable_command(&shim)
             .unwrap()
-            .arg("ready")
+            .arg(payload)
             .output()
             .unwrap();
         assert!(output.status.success());
-        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ready");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), payload);
         fs::remove_dir_all(root).unwrap();
     }
 }

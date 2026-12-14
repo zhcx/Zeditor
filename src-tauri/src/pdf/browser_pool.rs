@@ -81,16 +81,11 @@ fn request_browser_shutdown(browser: &Browser) -> Result<(), Box<dyn std::error:
 }
 
 fn launch_browser() -> PdfResult<Browser> {
-    let args: Vec<std::ffi::OsString> = vec![
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut args: Vec<std::ffi::OsString> = vec![
         std::ffi::OsString::from("--disable-gpu"),
         std::ffi::OsString::from("--disable-software-rasterizer"),
         std::ffi::OsString::from("--disable-dev-shm-usage"),
-        // 沙箱说明：Linux 无特权容器/CI 环境下默认沙箱无法启动，故保留
-        // --no-sandbox。安全上依赖 PDF 渲染前通过 CDP 禁用页面 JavaScript
-        // （见 chrome.rs generate_pdf_via_chrome），阻止文档内嵌脚本在
-        // file:// 源下执行。
-        std::ffi::OsString::from("--no-sandbox"),
-        std::ffi::OsString::from("--disable-setuid-sandbox"),
         std::ffi::OsString::from("--disable-extensions"),
         std::ffi::OsString::from("--disable-default-apps"),
         std::ffi::OsString::from("--disable-translate"),
@@ -107,11 +102,19 @@ fn launch_browser() -> PdfResult<Browser> {
         std::ffi::OsString::from("--disable-prompt-on-repost"),
         std::ffi::OsString::from("--disable-client-side-phishing-detection"),
     ];
+    // 沙箱说明：仅 Linux 无特权容器/CI 环境下需要 --no-sandbox；Windows/macOS 保持沙箱开启。
+    #[cfg(target_os = "linux")]
+    {
+        args.push(std::ffi::OsString::from("--no-sandbox"));
+        args.push(std::ffi::OsString::from("--disable-setuid-sandbox"));
+    }
     let args_ref: Vec<&std::ffi::OsStr> = args.iter().map(|s| s.as_os_str()).collect();
     let debug_port = get_ephemeral_port()?;
 
     let launch_options = LaunchOptionsBuilder::default()
         .headless(true)
+        .ignore_certificate_errors(false)
+        .idle_browser_timeout(std::time::Duration::from_secs(300))
         .port(Some(debug_port))
         .args(args_ref)
         .build()

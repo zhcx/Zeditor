@@ -6314,6 +6314,7 @@ dependencies = [
  "hex",
  "hmac",
  "image",
+ "libc",
  "pulldown-cmark",
  "regex",
  "reqwest 0.12.28",

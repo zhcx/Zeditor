@@ -57,7 +57,8 @@ export function extensionOfSource(source: string): string {
 
 export function isRemoteMediaSource(source: string): boolean {
   const value = source.trim();
-  return /^(?:https?:|data:|blob:|asset:)/i.test(value) || value.startsWith('//');
+  // 不放行 Tauri 本地文件特权协议 asset:，本地资源必须经过文档目录校验解析。
+  return /^(?:https?:\/\/|data:|blob:)/i.test(value) || value.startsWith('//');
 }
 
 /** 依据扩展名判断媒体类型，无法判断时返回 null。 */
@@ -76,6 +77,7 @@ export function youtubeVideoId(rawUrl: string): string | null {
   const isValidId = (value: string) => (/^[\w-]{6,}$/.test(value) ? value : null);
   try {
     const url = new URL(rawUrl);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     const host = url.hostname.toLowerCase().replace(/^(?:www|m)\./, '');
     if (host === 'youtu.be') return isValidId(url.pathname.slice(1).split('/')[0] || '');
     if (host !== 'youtube.com' && host !== 'youtube-nocookie.com') return null;
@@ -114,7 +116,9 @@ const PLATFORM_HOSTS = new Set([
 /** 在线视频平台的页面链接（区别于可直接播放的媒体文件直链）。 */
 export function isPlatformPageUrl(source: string): boolean {
   try {
-    const host = new URL(source).hostname.toLowerCase().replace(/^www\./, '');
+    const url = new URL(source);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
     return PLATFORM_HOSTS.has(host);
   } catch {
     return false;
@@ -124,6 +128,7 @@ export function isPlatformPageUrl(source: string): boolean {
 export function videoPlatformEmbed(rawUrl: string): PlatformEmbed | null {
   try {
     const url = new URL(rawUrl);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     const host = url.hostname.toLowerCase().replace(/^www\./, '');
     if (!PLATFORM_HOSTS.has(host)) return null;
     if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be' || host === 'youtube-nocookie.com') {

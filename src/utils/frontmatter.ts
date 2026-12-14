@@ -42,7 +42,12 @@ export function parseFrontmatter(source: string): FrontmatterParseResult {
   const document = parseDocument(yamlSource, { uniqueKeys: true, prettyErrors: true, strict: false });
   const errors = document.errors.map(error => error.message);
   if (document.contents && !isMap(document.contents)) errors.push('frontmatter 顶层必须是键值映射');
-  const value = document.toJS({ maxAliasCount: 100 });
+  let value: unknown = undefined;
+  try {
+    value = document.toJS({ maxAliasCount: 100 });
+  } catch (reason) {
+    errors.push(reason instanceof Error ? reason.message : 'frontmatter 包含过多别名引用');
+  }
   if (value !== undefined && value !== null && (typeof value !== 'object' || Array.isArray(value))) {
     errors.push('frontmatter 顶层必须是键值映射');
   }
@@ -68,7 +73,7 @@ export function updateFrontmatter(source: string, patches: Record<string, unknow
     const document = new Document();
     for (const [key, value] of entries) document.set(key, value);
     const yaml = document.toString({ lineWidth: 0 }).replace(/\n$/, '');
-    return `${bom}---${eol}${yaml.replace(/\n/g, eol)}${eol}---${eol}${source}`;
+    return `${bom}---${eol}${yaml.replace(/\n/g, eol)}${eol}---${eol}${source.slice(bom.length)}`;
   }
 
   const openingEnd = source.indexOf('\n', parsed.range.start) + 1;

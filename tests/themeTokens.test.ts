@@ -58,9 +58,9 @@ test('明亮↔深色主题复用 lightBase/darkBase 色值（vars={}）', () =>
   assert.equal(dark.mode, 'dark');
   assert.equal(light.partner, 'dark');
   assert.equal(dark.partner, 'light');
-  assert.equal(light.vars['bg-app'], '#F5F7FA');
+  assert.equal(light.vars['bg-app'], '#F6F7F9');
   assert.equal(light.vars['accent-color'], '#2563EB');
-  assert.equal(dark.vars['bg-app'], '#111827');
+  assert.equal(dark.vars['bg-app'], '#0F172A');
   assert.equal(dark.vars['accent-color'], '#60A5FA');
 });
 
@@ -98,10 +98,10 @@ test('每套主题每个模式都声明核心语义 token', () => {
   }
 });
 
-test('两套主题均提供 export.css 占位（阶段 4 导出联动预留）', () => {
+test('两套主题不声明未消费的 export 字段（导出 CSS 由 buildThemeExportCss 生成）', () => {
   for (const dir of NEW_THEME_DIRS) {
     const base = `${THEME_ROOT}/${dir}`;
-    assert.ok(existsSync(`${base}/export.css`), `${dir} 应提供 export.css`);
-    assert.equal(parseThemeFiles(readTheme(dir)).manifest.export, 'export.css');
+    assert.ok(existsSync(`${base}/export.css`), `${dir} 的占位 export.css 仍保留`);
+    assert.equal(parseThemeFiles(readTheme(dir)).manifest.export, undefined);
   }
 });

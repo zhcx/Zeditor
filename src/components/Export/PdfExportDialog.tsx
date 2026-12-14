@@ -1,12 +1,14 @@
 import { AppIcon } from '../Icons/AppIcon';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { save, message } from '@tauri-apps/plugin-dialog';
 import { renderMarkdownToHtml } from '../../utils/markdownPipeline';
 import { enhanceExportHtml } from '../../utils/exportDiagrams';
 import { useAppStore } from '../../stores/appStore';
-import { applyExportTemplate, EXPORT_TEMPLATES, loadExportTemplate, saveExportTemplate, type ExportTemplate } from './exportTemplates';
+import { getThemeById } from '../../themes/index';
+import { resolveThemePreference } from '../../themes/apply';
+import { applyExportTemplate, buildThemeExportCss, EXPORT_TEMPLATES, loadExportTemplate, saveExportTemplate, type ExportTemplate } from './exportTemplates';
 
 interface ProgressEvent {
   stage: string;
@@ -50,31 +52,56 @@ const STEPS = [
 ];
 
 export function PdfExportDialog({ content, filePath, onClose }: PdfExportDialogProps) {
-  const [options, setOptions] = useState<PdfExportOptions>(defaultOptions);
+  const settings = useAppStore(state => state.settings);
+  const initialMargin = Number.isFinite(settings.export.pdf_margin)
+    ? Math.min(50, Math.max(5, Math.round(settings.export.pdf_margin)))
+    : defaultOptions.margin_mm;
+  const [options, setOptions] = useState<PdfExportOptions>({ ...defaultOptions, margin_mm: initialMargin });
+  const [useCurrentTheme, setUseCurrentTheme] = useState<boolean>(Boolean(settings.export.use_current_theme));
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [success, setSuccess] = useState(false);
   const [template, setTemplate] = useState<ExportTemplate>(loadExportTemplate);
-  const settings = useAppStore(state => state.settings);
+  const closeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     let unlisten: (() => void) | null = null;
 
     const setupListener = async () => {
-      unlisten = await listen<ProgressEvent>('pdf-export-progress', (event) => {
+      const dispose = await listen<ProgressEvent>('pdf-export-progress', (event) => {
+        if (cancelled) return;
         setProgress(event.payload);
         if (event.payload.stage === 'complete') {
           setSuccess(true);
         }
       });
+      if (cancelled) {
+        dispose();
+      } else {
+        unlisten = dispose;
+      }
     };
 
-    setupListener();
+    void setupListener();
     return () => {
+      cancelled = true;
       if (unlisten) unlisten();
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || exporting) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [exporting, onClose]);
 
   const handleExport = async () => {
     saveExportTemplate(template);
@@ -85,13 +112,23 @@ export function PdfExportDialog({ content, filePath, onClose }: PdfExportDialogP
 
     try {
       const title = filePath?.split(/[\\/]/).pop()?.replace(/\.md$/i, '') || '文档';
+      const activeThemeId = resolveThemePreference(settings.appearance.theme);
+      const activeTheme = getThemeById(activeThemeId);
+      const diagramTheme = useCurrentTheme && activeTheme?.mode === 'dark' ? 'dark' : 'light';
+      const themeCss = useCurrentTheme
+        ? (buildThemeExportCss(activeThemeId, settings.appearance.theme_overrides?.[activeThemeId]) ?? '')
+        : '';
       const enhanced = await enhanceExportHtml(renderMarkdownToHtml(content), {
         mode: 'svg',
-        // PDF 模板是浅色页面，图表固定用浅色。
-        theme: 'light',
+        theme: diagramTheme,
         workflowViewerEnabled: settings.workflow?.render_in_preview !== false,
       });
-      const htmlBody = applyExportTemplate(enhanced.html, title, template);
+      const htmlBody = applyExportTemplate(
+        enhanced.html,
+        title,
+        { ...template, margin: options.margin_mm },
+        themeCss,
+      );
 
       const defaultFilename = filePath
         ? filePath.split(/[\\/]/).pop()?.replace(/\.md$/i, '') || 'document'
@@ -118,7 +155,7 @@ export function PdfExportDialog({ content, filePath, onClose }: PdfExportDialogP
       await invoke<string>('export_pdf_direct', {
         htmlBody,
         outputPath: selected,
-        settings: { pdf_margin: options.margin_mm, html_template: 'default' },
+        settings: { pdf_margin: options.margin_mm, html_template: 'default', use_current_theme: useCurrentTheme },
         options: backendOptions,
         filePath,
       });
@@ -127,7 +164,7 @@ export function PdfExportDialog({ content, filePath, onClose }: PdfExportDialogP
         await message(`PDF 已保存，但部分图表保留了源码：\n\n${enhanced.warnings.join('\n\n')}`, { title: '导出说明', kind: 'warning' });
       }
       // Show success briefly before closing
-      setTimeout(() => onClose(), 800);
+      closeTimerRef.current = window.setTimeout(() => onClose(), 800);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setProgress(null);
@@ -146,8 +183,8 @@ export function PdfExportDialog({ content, filePath, onClose }: PdfExportDialogP
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content pdf-export-modal" onClick={e => e.stopPropagation()}>
+    <div className="modal-overlay" onClick={() => { if (!exporting) onClose(); }}>
+      <div className="modal-content pdf-export-modal" role="dialog" aria-modal="true" aria-label="导出 PDF" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>导出 PDF</h2>
           <button className="modal-close" onClick={onClose} disabled={exporting} aria-label="关闭"><AppIcon name="close" size={16} /></button>
@@ -243,6 +280,15 @@ export function PdfExportDialog({ content, filePath, onClose }: PdfExportDialogP
                     disabled={exporting}
                   />
                   包含页眉页脚
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={useCurrentTheme}
+                    onChange={e => setUseCurrentTheme(e.target.checked)}
+                    disabled={exporting}
+                  />
+                  使用当前主题
                 </label>
               </div>
             </div>
