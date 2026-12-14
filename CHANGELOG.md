@@ -1,5 +1,37 @@
 # 更新日志
 
+## v0.7.5（2026-12-14）
+
+### 安全与权限边界
+
+- 文件系统授权校验扩展至 `read_text_document`、`save_file_bytes`、`save_file_content`、`save_file_content_checked`、`import_*`、`delete_image_asset`、`optimize_image_asset`、`link_preview` 等命令；`read_folder` 拒绝盘符、根目录与 UNC 级授权。通过打开对话框选中的文件与系统传入文件（启动参数、单实例、拖放、macOS `Opened`）自动纳入授权，修复单文件打开被拒的回归。
+- Wiki 路径解析、反向链接与文件复制等补充 canonicalize 与越界检查；目录复制限制深度 64、条目 20 000，并拒绝符号链接与特殊文件。
+- S3 endpoint 仅允许 HTTPS 并阻断内网、回环与 metadata 地址；PicGo 配置改由后端读取并校验 `server_url`；WebDAV 禁止重定向；自动更新改为 SHA-256 摘要强校验并限制重定向域名。
+- HTML 清洗的 `data-*` 属性改为 14 项白名单并移除 SVG `<style>` 泄漏；`htmlToMarkdown` 修正实体解码顺序并消除嵌套强调正则的 O(n²) 开销；新增远程图片 URL 的 SSRF 校验与 Rust 侧 `fetch_remote_image` 下载通道。
+- MCP 桥接启停生命周期串行化；Agent 子进程在 Windows 使用 Job Object、Unix 使用进程组清理；DSH headless 的 danger-full-access 需显式确认；PDF Chrome 导出禁用脚本执行并收紧 CSP。
+
+### 数据完整性与并发
+
+- 工作区批量替换改用原子写、失败时按原内容逆序回滚，扫描超限直接拒绝替换；本地历史的索引与版本写入增加 `sync_all`、Windows rename 重试与 1 GiB 总配额；回收站、文件复制与图片优化补全边界检查。
+- Wiki 引用重命名按链接实际解析到的文件匹配目标，保留自引用更新并避免同名不同目录误伤；写入使用 CAS，冲突时回滚。
+- `aiStore` 修复流式监听清理时序与 insert 分支的新鲜度判断；`agentStore` 为 initialize / selectSession / refreshChanges / loadModels 增加序列守卫；`knowledgeIndex` / `knowledgeStore` 修复并发扫描；窗口 chrome 同步改为串行队列。
+- macOS `ExitRequested` 增加前端就绪握手、请求序号确认与 2 秒超时、二次 ⌘Q 强制退出兜底；本地历史迁移改为暂存目录原子生效，失败可回滚。
+
+### 编辑器与界面
+
+- 修复选区工具栏 `onMouseDown` 误拦截模态框输入、斜杠菜单 IME 组合态误触发、`SecondaryEditor` 撤销栈丢失；WYSIWYG 修复图片宽高属性丢失、脚注内容丢失、删链接误删正文与表格内 `<br>` 被序列化为空格。
+- 修复 HTML 转 Markdown 的实体解码顺序与性能问题，修复链接预览协议判断与 `link_preview` 阻塞。
+- 主题系统：统一 Clean Paper / Midnight Slate 色板与 Design Token 文档，补齐对比度、悬停与危险色等一致性；资源管理器「回收站」与「恢复」入口移至所有分区末尾并统一分区样式；菜单栏支持「跟随系统」主题。
+- macOS 兼容：nvm 版本按数值排序并校验 Unix 可执行位，修复全局记忆目录路径穿越，三处编辑器键盘处理避让原生菜单 ⌘Z / ⌘⇧Z；macOS 构建增加 clippy 与 cargo test。
+
+### 质量与发布
+
+- 应用版本升级至 `0.7.5`，同步 npm、Cargo、Tauri 与锁文件版本；文档转换模块保持独立版本 `1.3.0`。
+- 新增 `tests/audit2026Regression.test.ts`、`tests/remoteImageSsrfGuard.test.ts` 等回归测试，覆盖本轮安全与并发修复。
+- 发布质量门执行 lint、前端测试、前端构建、Rust 格式检查、Clippy 与 Rust 测试。
+
+完整发布说明及平台安装包对照见 [`docs/releases/v0.7.5.md`](docs/releases/v0.7.5.md)。
+
 ## v0.7.4（2026-12-08）
 
 ### 主题系统深度改造
