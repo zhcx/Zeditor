@@ -34,6 +34,7 @@ function downloadBlob(blob: Blob, filename: string) {
 export function ImageExportDialog({ content, onClose }: ImageExportDialogProps) {
   const [selected, setSelected] = useState<ImageRatio>('square');
   const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [template, setTemplate] = useState<ExportTemplate>(loadExportTemplate);
   const current = formats.find((format) => format.id === selected) || formats[0];
   const settings = useAppStore(state => state.settings);
@@ -71,15 +72,28 @@ export function ImageExportDialog({ content, onClose }: ImageExportDialogProps) 
     return () => { cancelled = true; };
   }, [diagramRequest]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || exporting) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [exporting, onClose]);
+
   const handleExport = async () => {
     if (!diagramsReady || exporting) return;
     saveExportTemplate(template);
     setExporting(true);
+    setError(null);
     const scale = 2;
     const width = current.id === 'a4' ? 794 : 1200;
     const background = getComputedStyle(document.documentElement).getPropertyValue('--bg-document').trim() || '#fffdf8';
     const foreground = getComputedStyle(document.documentElement).getPropertyValue('--text-color').trim() || '#242321';
-    const themedHtml = applyExportTemplate(renderedHtml, 'Zeditor', template, buildThemeExportCss(theme) ?? '');
+    const themeCss = buildThemeExportCss(theme, settings.appearance.theme_overrides?.[theme]) ?? '';
+    const themedHtml = applyExportTemplate(renderedHtml, 'Zeditor', template, themeCss);
     // 长图（自动高度）：先在离屏测量内容真实高度，避免固定比例画布裁切长文档。
     let height = Math.round(width / current.ratio);
     if (current.autoHeight) {
@@ -97,28 +111,46 @@ export function ImageExportDialog({ content, onClose }: ImageExportDialogProps) 
     container.setAttribute('style', `box-sizing:border-box;width:100%;height:100%;padding:${Math.round(width * 0.04)}px;background:${background};color:${foreground};font-size:${Math.max(18, Math.round(width / 48))}px;overflow:hidden`);
     container.innerHTML = `<style>img{max-width:100%}</style>${themedHtml}`;
     const xhtml = new XMLSerializer().serializeToString(container);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}"><foreignObject width="100%" height="100%">${xhtml}</foreignObject></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}" viewBox="0 0 ${width} ${height}"><foreignObject width="100%" height="100%">${xhtml}</foreignObject></svg>`;
+    const safeRatioName = current.label.replace(/\s*:\s*/g, 'x').replace(/[\\/:*?"<>|\s]+/g, '');
     const image = new Image();
     image.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = width * scale;
-      canvas.height = height * scale;
-      const context = canvas.getContext('2d');
-      if (!context) return;
-      context.drawImage(image, 0, 0);
-      canvas.toBlob((blob) => {
-        if (blob) downloadBlob(blob, `zeditor-${current.label.replace(/\s/g, '')}.png`);
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = width * scale;
+        canvas.height = height * scale;
+        const context = canvas.getContext('2d');
+        if (!context) {
+          setError('无法初始化画布上下文（文档可能过长）。');
+          setExporting(false);
+          return;
+        }
+        context.drawImage(image, 0, 0);
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            setError('生成 PNG 失败，请尝试缩小比例或分段导出。');
+            setExporting(false);
+            return;
+          }
+          downloadBlob(blob, `zeditor-${safeRatioName || current.id}.png`);
+          setExporting(false);
+          onClose();
+        }, 'image/png');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '绘制导出图片失败（可能包含受限外链资源）。');
         setExporting(false);
-        onClose();
-      }, 'image/png');
+      }
     };
-    image.onerror = () => setExporting(false);
+    image.onerror = () => {
+      setError('SVG 渲染为图片失败，请检查文档内是否包含无法加载的资源。');
+      setExporting(false);
+    };
     image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   };
 
-  return <div className="modal-overlay" onClick={onClose}>
-    <div className="modal-content image-export-modal" onClick={(event) => event.stopPropagation()}>
-      <div className="modal-header"><div><h2>导出为图片</h2><p className="export-modal-subtitle">选择适合内容的画布比例</p></div><button className="modal-close" onClick={onClose} aria-label="关闭"><AppIcon name="close" size={16} /></button></div>
+  return <div className="modal-overlay" onClick={() => { if (!exporting) onClose(); }}>
+    <div className="modal-content image-export-modal" role="dialog" aria-modal="true" aria-label="导出为图片" onClick={(event) => event.stopPropagation()}>
+      <div className="modal-header"><div><h2>导出为图片</h2><p className="export-modal-subtitle">选择适合内容的画布比例</p></div><button className="modal-close" onClick={onClose} disabled={exporting} aria-label="关闭"><AppIcon name="close" size={16} /></button></div>
       <div className="modal-body image-export-body">
         <div className="option-row"><label>导出模板</label><select value={template.id} onChange={(event) => setTemplate({ ...EXPORT_TEMPLATES.find((item) => item.id === event.target.value)! })}>{EXPORT_TEMPLATES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div>
         <div className="image-format-grid">
@@ -129,8 +161,9 @@ export function ImageExportDialog({ content, onClose }: ImageExportDialogProps) 
         </div>
         <div className="image-export-preview-wrap"><span className="image-export-preview-label">预览</span><div className="image-export-preview" style={{ aspectRatio: current.ratio }}><div dangerouslySetInnerHTML={{ __html: renderedHtml }} /></div></div>
         {diagramWarnings.length > 0 && <p style={{ margin: '8px 0 0', color: 'var(--warning-color, #b45309)', fontSize: 12, lineHeight: 1.6 }}>{diagramWarnings.join('；')}</p>}
+        {error && <div className="export-error"><span>导出失败: {error}</span></div>}
       </div>
-      <div className="form-actions image-export-actions"><button className="cancel-btn" onClick={onClose}>取消</button><button className="save-btn" onClick={handleExport} disabled={exporting || !diagramsReady}>{exporting ? '正在生成...' : diagramsReady ? '导出 PNG' : '正在准备图表...'}</button></div>
+      <div className="form-actions image-export-actions"><button className="cancel-btn" onClick={onClose} disabled={exporting}>取消</button><button className="save-btn" onClick={handleExport} disabled={exporting || !diagramsReady}>{exporting ? '正在生成...' : diagramsReady ? '导出 PNG' : '正在准备图表...'}</button></div>
     </div>
   </div>;
 }

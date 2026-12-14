@@ -113,11 +113,21 @@ export function extractGenieTarget(view: EditorController, scope: GenieScope, fa
   }
 
   if (scope === 'block') {
-    // 段落 = 光标前后最近的空行之间（Markdown 块级近似）。
-    let start = fullText.lastIndexOf('\n\n', Math.max(0, head - 1));
-    start = start === -1 ? 0 : start + 2;
-    let end = fullText.indexOf('\n\n', head);
-    if (end === -1) end = docLength;
+    // 段落 = 光标前后最近的空行之间（同时兼容 LF `\n\n` 与 Windows CRLF `\r\n\r\n`）。
+    const blankRe = /\r?\n[ \t]*\r?\n/g;
+    let start = 0;
+    let end = docLength;
+    let match: RegExpExecArray | null;
+    while ((match = blankRe.exec(fullText)) !== null) {
+      const sepStart = match.index;
+      const sepEnd = sepStart + match[0].length;
+      if (sepEnd <= head) {
+        start = sepEnd;
+      } else if (sepStart >= head) {
+        end = sepStart;
+        break;
+      }
+    }
     if (start > end) start = end;
     const blockText = fullText.slice(start, end);
     if (!blockText.trim()) return null;

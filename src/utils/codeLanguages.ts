@@ -128,6 +128,10 @@ function basenameLower(path: string): string {
   return path.split(/[\\/]/).pop()?.toLowerCase() ?? path.toLowerCase();
 }
 
+function ownLookup<T>(record: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
 /**
  * 根据文件路径推断 Monaco language id。
  * 返回值保证是 CODE_LANGUAGE_IDS 中的成员（plaintext 为 Monaco 内置）。
@@ -135,14 +139,14 @@ function basenameLower(path: string): string {
 export function resolveCodeLanguage(path: string | null | undefined): CodeLanguageId {
   if (!path) return 'markdown';
   const name = basenameLower(path);
-  const exact = EXACT_NAME_LANGUAGE[name];
+  const exact = ownLookup(EXACT_NAME_LANGUAGE, name);
   if (exact) return exact;
   if (/^\.env(?:\.|$)/.test(name)) return 'ini';
   if (/^dockerfile(?:\.|$)/.test(name)) return 'dockerfile';
   if (/^makefile(?:\.|$)/.test(name)) return 'shell';
   const dot = name.lastIndexOf('.');
   if (dot < 0) return 'markdown';
-  return EXTENSION_LANGUAGE[name.slice(dot + 1)] ?? 'markdown';
+  return ownLookup(EXTENSION_LANGUAGE, name.slice(dot + 1)) ?? 'markdown';
 }
 
 /**
@@ -163,7 +167,7 @@ export function codeLanguageLabel(path: string | null | undefined): string | nul
   if (name === '.gitignore' || name === '.gitattributes') return 'Git Config';
   const dot = name.lastIndexOf('.');
   if (dot >= 0) {
-    const override = EXTENSION_LABEL_OVERRIDES[name.slice(dot + 1)];
+    const override = ownLookup(EXTENSION_LABEL_OVERRIDES, name.slice(dot + 1));
     if (override) return override;
   }
   return LANGUAGE_LABELS[resolveCodeLanguage(path)];

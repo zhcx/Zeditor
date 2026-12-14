@@ -46,11 +46,18 @@ const WORKFLOW_FENCE_LANGUAGES = new Set(['yaml', 'yml', 'github-actions-workflo
 
 const headings = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3,
   HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
+const isValidXmlCodePoint = (point: number) => (
+  point === 0x9 || point === 0xa || point === 0xd
+  || (point >= 0x20 && point <= 0xd7ff)
+  || (point >= 0xe000 && point <= 0xfffd)
+  || (point >= 0x10000 && point <= 0x10ffff)
+);
+
 const unescapeHtml = (text: string) => text.replace(/&(?:amp|quot|apos|lt|gt|#39|#(\d+)|#x([\da-f]+));/gi,
   (entity, dec, hex) => {
     if (dec || hex) {
       const point = parseInt(dec || hex, dec ? 10 : 16);
-      return point <= 0x10ffff ? String.fromCodePoint(point) : entity;
+      return isValidXmlCodePoint(point) ? String.fromCodePoint(point) : '';
     }
     return ({ '&amp;': '&', '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>', '&#39;': "'" })[entity.toLowerCase()] || entity;
   });
@@ -92,8 +99,8 @@ export async function createDocx(source: string, options: DocxExportOptions): Pr
   const mask = (formula: string) => { formulas.push(formula); return `${formulaMarker}${formulas.length - 1}END`; };
   const protectMath = (value: string) => value.split(/(`{3,}[^\n]*\n[\s\S]*?\n`{3,}[^\n]*|~{3,}[^\n]*\n[\s\S]*?\n~{3,}[^\n]*|`+[^`\n]*`+)/g).map((part, index) => {
     if (index % 2) return part;
-    return part.replace(/(^|\n)\$\$\s*[\s\S]*?\s*\$\$(?=\n|$)/g, (value, prefix) => prefix + mask(value.slice(prefix.length)))
-      .replace(/(^|\n)\\\[\s*[\s\S]*?\s*\\\](?=\n|$)/g, (value, prefix) => prefix + mask(value.slice(prefix.length)))
+    return part.replace(/(^|\n)\$\$[\s\S]*?\$\$(?=\r?\n|$)/g, (value, prefix) => prefix + mask(value.slice(prefix.length)))
+      .replace(/(^|\n)\\\[[\s\S]*?\\\](?=\r?\n|$)/g, (value, prefix) => prefix + mask(value.slice(prefix.length)))
       .replace(/\\\(.+?\\\)/g, value => mask(value))
       .replace(/(^|[^\\$])\$([^$\n]+?)\$(?!\$)/g, (value, prefix) => prefix + mask(value.slice(prefix.length)));
   }).join('');

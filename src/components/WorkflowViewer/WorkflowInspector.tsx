@@ -12,7 +12,7 @@ interface WorkflowInspectorProps {
   /** 独立工作流文件可改字段；Markdown 代码围栏内为只读。 */
   editable: boolean;
   onSelectJob: (jobId: string) => void;
-  onSelectStep: (stepIndex: number | null) => void;
+  onSelectStep: (stepIndex: number | null, jobId?: string) => void;
   onQueuePatch: (patch: WorkflowPatch) => void;
   onRemovePatch: (key: string) => void;
   onJumpToLine?: (line: number) => void;
@@ -169,7 +169,7 @@ export function WorkflowInspector({
   const step = job && stepIndex !== null ? job.steps[stepIndex] ?? null : null;
   const queuedKeys = new Set(patches.map(workflowPatchKey));
   const removedWithKeys = new Set(
-    patches.filter(patch => patch.kind === 'with.remove').map(patch => patch.key),
+    patches.filter(patch => patch.kind === 'with.remove').map(patch => `${patch.jobId}:${patch.stepIndex}:${patch.key}`),
   );
   const jobDiagnostics = job ? diagnostics.filter(item => item.jobId === job.id) : [];
 
@@ -222,7 +222,7 @@ export function WorkflowInspector({
                   onClick={() => {
                     if (diagnostic.jobId) {
                       onSelectJob(diagnostic.jobId);
-                      onSelectStep(diagnostic.stepIndex ?? null);
+                      onSelectStep(diagnostic.stepIndex ?? null, diagnostic.jobId);
                     }
                     if (diagnostic.line && onJumpToLine) onJumpToLine(diagnostic.line);
                   }}
@@ -412,7 +412,7 @@ export function WorkflowInspector({
                 </div>
                 {step.withEntries.length === 0 && !editable && <p className="workflow-panel-empty">未声明输入参数</p>}
                 {step.withEntries.map((entry) => {
-                  const removed = removedWithKeys.has(entry.key);
+                  const removed = removedWithKeys.has(`${job.id}:${step.index}:${entry.key}`);
                   return (
                     <div key={entry.key} className={`workflow-with-row ${removed ? 'is-removed' : ''}`}>
                       <span className="workflow-with-key" title={entry.key}>{entry.key}</span>

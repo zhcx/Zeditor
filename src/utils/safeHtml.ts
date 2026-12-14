@@ -9,7 +9,13 @@ const VIDEO_EMBED_HOSTS = new Set([
 export function isAllowedVideoEmbedUrl(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && VIDEO_EMBED_HOSTS.has(url.hostname.toLowerCase());
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
+    const host = url.hostname.toLowerCase();
+    if (!VIDEO_EMBED_HOSTS.has(host)) return false;
+    if (host === 'www.youtube-nocookie.com') return /^\/embed\/[\w-]{6,}$/.test(url.pathname);
+    if (host === 'player.bilibili.com') return url.pathname === '/player.html';
+    if (host === 'player.vimeo.com') return /^\/video\/\d+$/.test(url.pathname);
+    return false;
   } catch {
     return false;
   }
@@ -30,8 +36,10 @@ export function sanitizeRenderedHtml(unsafeHtml: string): string {
   const template = document.createElement('template');
   template.innerHTML = sanitized;
 
-  template.content.querySelectorAll<HTMLAnchorElement>('a[target="_blank"]').forEach((link) => {
-    link.rel = 'noopener noreferrer';
+  template.content.querySelectorAll<HTMLAnchorElement>('a[target]').forEach((link) => {
+    if (link.target.trim().toLowerCase() !== '_self') {
+      link.rel = 'noopener noreferrer';
+    }
   });
 
   template.content.querySelectorAll<HTMLElement>('figure[data-zeditor-video-src]').forEach((figure) => {
@@ -43,7 +51,8 @@ export function sanitizeRenderedHtml(unsafeHtml: string): string {
     iframe.src = src;
     iframe.title = figure.dataset.zeditorVideoTitle || 'Video';
     iframe.loading = 'lazy';
-    iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
+    iframe.allow = 'accelerometer; encrypted-media; gyroscope; picture-in-picture; web-share';
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
     figure.removeAttribute('data-zeditor-video-title');

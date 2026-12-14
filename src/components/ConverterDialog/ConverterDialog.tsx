@@ -34,19 +34,22 @@ export function ConverterDialog({ action, onClose }: ConverterDialogProps) {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        action.onCancel?.();
+        event.preventDefault();
+        event.stopPropagation();
         onClose();
+        action.onCancel?.();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    // 使用 document 捕获阶段，确保优先于底层模态（如 SettingsPanel 的 useModalFocus）消费 Esc。
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, [action, onClose]);
 
   const handleOverlayClick = useCallback((event: React.MouseEvent) => {
     if (event.target === event.currentTarget) {
-      action?.onCancel?.();
       onClose();
+      action?.onCancel?.();
     }
   }, [action, onClose]);
 
@@ -90,7 +93,7 @@ export function ConverterDialog({ action, onClose }: ConverterDialogProps) {
               type="button"
               aria-label="关闭"
               title="关闭 (Esc)"
-              onClick={() => { action.onCancel?.(); onClose(); }}
+              onClick={() => { onClose(); action.onCancel?.(); }}
             >
               <span aria-hidden="true"><AppIcon name="close" size={16} /></span>
             </button>
@@ -113,16 +116,16 @@ export function ConverterDialog({ action, onClose }: ConverterDialogProps) {
             <button
               className="converter-action-btn discard"
               type="button"
-              onClick={() => { action.onCancel?.(); onClose(); }}
+              onClick={() => { onClose(); action.onCancel?.(); }}
             >
               {action.cancelLabel || '稍后安装'}
             </button>
           )}
           <button
-            ref={isConfirm ? confirmButtonRef : undefined}
+            ref={confirmButtonRef}
             className={isConfirm ? 'converter-action-btn primary' : 'converter-action-btn'}
             type="button"
-            onClick={() => { action.onConfirm?.(); onClose(); }}
+            onClick={() => { onClose(); action.onConfirm?.(); }}
           >
             {isError
               ? (action.confirmLabel || '知道了')

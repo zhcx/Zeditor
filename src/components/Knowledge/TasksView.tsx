@@ -27,16 +27,33 @@ export function TasksView({ onOpenDocument }: KnowledgeViewProps) {
     return [...new Set(knowledgeIndexService.tasks().flatMap(task => task.tags))].sort();
   }, [revision, activeRoot]);
 
+  const samePath = (a: string | null | undefined, b: string | null | undefined) => {
+    if (!a || !b) return false;
+    const na = a.replace(/\\/g, '/');
+    const nb = b.replace(/\\/g, '/');
+    if (na === nb) return true;
+    return /^[a-zA-Z]:\//.test(na) && /^[a-zA-Z]:\//.test(nb) && na.toLowerCase() === nb.toLowerCase();
+  };
+
   const toggle = async (task: typeof tasks[number]) => {
     const key = `${task.path}:${task.line}`;
     setBusy(key); setActionError(null);
     try {
-      const openTab = useAppStore.getState().tabs.find(tab => tab.path === task.path);
+      useAppStore.getState().editorView?.flushPendingEdits?.();
+      const openTab = useAppStore.getState().tabs.find(tab => samePath(tab.path, task.path));
       if (openTab?.modified) throw new Error('来源文档有未保存修改，请先保存后再切换任务。');
       const result = await toggleMarkdownTask(task.path, task.line, !task.done);
       useKnowledgeStore.getState().upsertCurrentContent(task.path, result.content);
-      const app = useAppStore.getState();
-      if (app.currentFile === task.path) app.updateTabContent(app.activeTabId!, result.content, 'external');
+      // toggleMarkdownTask 已直接写盘，同步所有匹配的已打开标签并保持 clean 状态，避免假脏或后台标签陈旧。
+      useAppStore.setState((state) => {
+        const matchesActive = samePath(state.currentFile, task.path);
+        const tabs = state.tabs.map((tab) => (
+          samePath(tab.path, task.path)
+            ? { ...tab, content: result.content, modified: false, fileVersion: result.fileVersion ?? tab.fileVersion }
+            : tab
+        ));
+        return matchesActive ? { tabs, content: result.content, isModified: false } : { tabs };
+      });
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : String(reason));
     } finally { setBusy(''); }

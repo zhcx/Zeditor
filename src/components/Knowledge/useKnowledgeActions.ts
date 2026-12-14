@@ -21,6 +21,18 @@ function parentPath(path: string): string {
   return path.replace(/\\/g, '/').split('/').slice(0, -1).join('/');
 }
 
+function sameNormalizedPath(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  const na = a.replace(/\\/g, '/');
+  const nb = b.replace(/\\/g, '/');
+  if (na === nb) return true;
+  // Windows 盘符路径大小写不敏感
+  if (/^[a-zA-Z]:\//.test(na) && /^[a-zA-Z]:\//.test(nb)) {
+    return na.toLowerCase() === nb.toLowerCase();
+  }
+  return false;
+}
+
 /** 知识库树上的文件操作：重命名（含 wiki 链接同步）与移入回收站。 */
 export function useKnowledgeActions(root: string): KnowledgeActions {
   const scan = useKnowledgeStore(state => state.scan);
@@ -39,6 +51,13 @@ export function useKnowledgeActions(root: string): KnowledgeActions {
     try {
       await flushEdits();
       await invoke('rename_fs_item', { oldPath: node.path, newPath });
+      // 文件已落盘重命名，先同步索引与已打开标签/currentFile，避免后续链接扫描失败导致状态分裂。
+      knowledgeIndexService.rename(node.path, newPath);
+      const title = fileName.replace(/\.md$/i, '');
+      useAppStore.setState(state => ({
+        currentFile: sameNormalizedPath(state.currentFile, node.path) ? newPath : state.currentFile,
+        tabs: state.tabs.map(tab => (sameNormalizedPath(tab.path, node.path) ? { ...tab, path: newPath, title } : tab)),
+      }));
       const preview = await invoke<{ updatedLinks: number }>('update_wiki_references', {
         oldPath: node.path,
         newPath,
@@ -54,11 +73,6 @@ export function useKnowledgeActions(root: string): KnowledgeActions {
           await invoke('update_wiki_references', { oldPath: node.path, newPath, roots: [root], apply: true });
         }
       }
-      knowledgeIndexService.rename(node.path, newPath);
-      const title = fileName.replace(/\.md$/i, '');
-      useAppStore.setState(state => ({
-        tabs: state.tabs.map(tab => (tab.path === node.path ? { ...tab, path: newPath, title } : tab)),
-      }));
       await scan(root);
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : String(reason));
@@ -78,7 +92,7 @@ export function useKnowledgeActions(root: string): KnowledgeActions {
     try {
       await flushEdits();
       await invoke('delete_fs_item', { path: node.path });
-      const tab = useAppStore.getState().tabs.find(candidate => candidate.path === node.path);
+      const tab = useAppStore.getState().tabs.find(candidate => sameNormalizedPath(candidate.path, node.path));
       if (tab) useAppStore.getState().closeTab(tab.id);
       knowledgeIndexService.remove(node.path);
       await scan(root);

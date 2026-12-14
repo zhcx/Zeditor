@@ -146,6 +146,8 @@ export interface Settings {
   export: {
     pdf_margin: number;
     html_template: string;
+    /** HTML / PDF 导出是否跟随当前主题与自定义配色（默认关闭，保持浅色打印）。 */
+    use_current_theme?: boolean;
   };
   web_search: WebSearchSettings;
   webdav: {
@@ -507,6 +509,7 @@ const defaultSettings: Settings = {
   export: {
     pdf_margin: 20,
     html_template: 'default',
+    use_current_theme: false,
   },
   web_search: {
     enabled: false,

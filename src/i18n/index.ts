@@ -1102,15 +1102,18 @@ function toTraditional(value: string) {
   return Array.from(value, char => traditionalMap.get(char) || char).join('');
 }
 
+function ownGet<T>(record: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
 export function translateUiText(value: string, language: AppLanguage): string {
-  const direct = entries[value];
-  // entries 只带三语结构：ja/ko 命中 entries 之外的英文回退由下方独立表处理。
+  const direct = ownGet(entries, value);
   if (direct && (language === 'zh-CN' || language === 'zh-TW' || language === 'en')) {
     return direct[language];
   }
-  if (language === 'en') return englishEntries[value] || value;
-  if (language === 'ja') return japaneseEntries[value] || englishEntries[value] || value;
-  if (language === 'ko') return koreanEntries[value] || englishEntries[value] || value;
+  if (language === 'en') return ownGet(englishEntries, value) || value;
+  if (language === 'ja') return ownGet(japaneseEntries, value) || direct?.en || ownGet(englishEntries, value) || value;
+  if (language === 'ko') return ownGet(koreanEntries, value) || direct?.en || ownGet(englishEntries, value) || value;
   if (language === 'zh-TW') return toTraditional(value);
   return value;
 }

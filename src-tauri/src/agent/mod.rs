@@ -58,6 +58,7 @@ struct PendingApproval {
 struct SessionRuntime {
     session: Mutex<AgentSession>,
     child: Mutex<Option<Child>>,
+    job: Mutex<Option<process::ProcessJobGuard>>,
     stdin: Arc<Mutex<Option<ChildStdin>>>,
     protocol: Mutex<Option<AdapterProtocol>>,
     turn_id: Mutex<String>,
@@ -83,6 +84,7 @@ impl SessionRuntime {
         Self {
             session: Mutex::new(session),
             child: Mutex::new(None),
+            job: Mutex::new(None),
             stdin: Arc::new(Mutex::new(None)),
             protocol: Mutex::new(None),
             turn_id: Mutex::new(String::new()),
@@ -800,10 +802,13 @@ async fn spawn_turn(
         .command
         .spawn()
         .map_err(|error| format!("启动 {} 失败：{error}", session.backend.label()))?;
+    // 绑定 Windows Job Object：会话取消/丢弃或主进程退出时由内核清剿整棵进程树。
+    let job_guard = child.id().and_then(process::ProcessJobGuard::attach_pid);
     let stdout = child.stdout.take().ok_or("无法读取 Agent 输出")?;
     let stderr = child.stderr.take().ok_or("无法读取 Agent 错误输出")?;
     *runtime.stdin.lock().await = child.stdin.take();
     *runtime.protocol.lock().await = Some(protocol);
+    *runtime.job.lock().await = job_guard;
     *runtime.child.lock().await = Some(child);
 
     if protocol == AdapterProtocol::CodexAppServer {
@@ -1000,7 +1005,7 @@ async fn spawn_opencode_turn(
             "--port",
             &port.to_string(),
         ])
-        .current_dir(&worktree)
+        .current_dir(adapters::strip_windows_verbatim_prefix(&worktree))
         .env(
             "OPENCODE_CONFIG_CONTENT",
             adapters::opencode_permissions(mode, read_only).to_string(),
@@ -1012,10 +1017,12 @@ async fn spawn_opencode_turn(
     let mut child = command
         .spawn()
         .map_err(|error| format!("启动 OpenCode server 失败：{error}"))?;
+    let job_guard = child.id().and_then(process::ProcessJobGuard::attach_pid);
     let stdout = child.stdout.take().ok_or("无法读取 OpenCode 输出")?;
     let stderr = child.stderr.take().ok_or("无法读取 OpenCode 错误输出")?;
     *runtime.protocol.lock().await = Some(AdapterProtocol::OpenCodeJson);
     *runtime.opencode_base_url.lock().await = Some(base_url.clone());
+    *runtime.job.lock().await = job_guard;
     *runtime.child.lock().await = Some(child);
 
     let log_runtime = runtime.clone();
@@ -1672,6 +1679,7 @@ pub async fn agent_cancel_turn(
     if let Some(mut child) = runtime.child.lock().await.take() {
         let _ = child.kill().await;
     }
+    *runtime.job.lock().await = None;
     finish_session(&runtime, &app, AgentSessionStatus::Interrupted, None).await;
     supervisor.persist(&runtime).await
 }
@@ -1747,6 +1755,7 @@ pub async fn agent_discard_session(
     if let Some(mut child) = runtime.child.lock().await.take() {
         let _ = child.kill().await;
     }
+    *runtime.job.lock().await = None;
     let session = runtime.session.lock().await.clone();
     if !session.read_only && !session.direct_write {
         tokio::task::spawn_blocking(move || git::remove_worktree(&session))
@@ -1846,9 +1855,11 @@ async fn finish_session(
     let keep_alive =
         status == AgentSessionStatus::Completed && protocol == Some(AdapterProtocol::PiRpc);
     if !keep_alive {
-        if let Some(child) = runtime.child.lock().await.as_mut() {
+        if let Some(mut child) = runtime.child.lock().await.take() {
             let _ = child.start_kill();
+            let _ = child.wait().await;
         }
+        *runtime.job.lock().await = None;
         *runtime.stdin.lock().await = None;
     }
     let kind = if status == AgentSessionStatus::Error {

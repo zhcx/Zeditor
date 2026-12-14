@@ -58,11 +58,28 @@ function ToolbarGlyph({ name, size = 16 }: { name: ToolbarIconName; size?: numbe
   return <AppIcon name={ToolbarGlyphNames[name]} size={size} />;
 }
 
+function useModalEscape(onClose: () => void) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+}
+
 export function ImageOptionsModal({ onClose, onInsert, onInsertLocal }: { onClose: () => void; onInsert: (url: string, alt?: string) => void; onInsertLocal?: (path: string, alt?: string) => Promise<void> }) {
   const [mode, setMode] = useState<'link' | 'upload' | 'local' | null>(null);
   const [imageUrl, setImageUrl] = useState('');
   const [altText, setAltText] = useState('');
+  const closedRef = useRef(false);
   const { setUploadStatus, settings, setSettingsOpen, setSettingsTab } = useAppStore(useShallow(state => ({ setUploadStatus: state.setUploadStatus, settings: state.settings, setSettingsOpen: state.setSettingsOpen, setSettingsTab: state.setSettingsTab })));
+
+  useEffect(() => () => { closedRef.current = true; }, []);
+  useModalEscape(onClose);
 
   const handleUpload = async () => {
     try {
@@ -89,11 +106,14 @@ export function ImageOptionsModal({ onClose, onInsert, onInsertLocal }: { onClos
         });
 
         setUploadStatus('success', 100, '上传成功');
-        onInsert(result, altText || '图片');
-        onClose();
+        if (!closedRef.current) {
+          onInsert(result, altText || '图片');
+          onClose();
+        }
       }
     } catch (error) {
       setUploadStatus('error', 0, String(error));
+      if (!closedRef.current) setMode(null);
     }
   };
 
@@ -105,9 +125,10 @@ export function ImageOptionsModal({ onClose, onInsert, onInsertLocal }: { onClos
       // 复制到文档同级的 .assets 目录，文档移动后素材不会失效，也不依赖图床配置。
       if (onInsertLocal) await onInsertLocal(selected, altText.trim() || undefined);
       else await insertImageFromPath(selected, altText.trim() || undefined);
-      onClose();
+      if (!closedRef.current) onClose();
     } catch (error) {
       setUploadStatus('error', 0, String(error));
+      if (!closedRef.current) setMode(null);
     }
   };
 
@@ -118,9 +139,9 @@ export function ImageOptionsModal({ onClose, onInsert, onInsertLocal }: { onClos
     }
   };
 
-  return (
+  return createPortal(
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content image-modal" onClick={e => e.stopPropagation()}>
+      <div className="modal-content image-modal" role="dialog" aria-modal="true" aria-label="插入图片" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>插入图片</h2>
           <button className="modal-close" onClick={onClose} aria-label="关闭"><AppIcon name="close" size={16} /></button>
@@ -169,14 +190,19 @@ export function ImageOptionsModal({ onClose, onInsert, onInsertLocal }: { onClos
                 <button className="save-btn" onClick={handleLinkInsert} disabled={!imageUrl.trim()}>插入</button>
               </div>
             </div>
-          ) : mode === 'local' ? (
+          ) : mode === 'upload' ? (
+            <div className="link-form">
+              <p className="image-local-hint">正在上传图片到图床…</p>
+            </div>
+          ) : (
             <div className="link-form">
               <p className="image-local-hint">正在把图片复制到文档同级的 .assets 目录…</p>
             </div>
-          ) : null}
+          )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -187,6 +213,7 @@ function MediaInsertModal({ onClose, onInsertSyntax }: { onClose: () => void; on
   const trimmed = url.trim();
   const linkKind = mediaKindOfSource(trimmed);
   const linkSupported = linkKind !== null || videoPlatformEmbed(trimmed) !== null;
+  useModalEscape(onClose);
 
   const handleLocalFiles = async () => {
     try {
@@ -208,9 +235,9 @@ function MediaInsertModal({ onClose, onInsertSyntax }: { onClose: () => void; on
     onClose();
   };
 
-  return (
+  return createPortal(
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content video-insert-modal" onClick={(event) => event.stopPropagation()}>
+      <div className="modal-content video-insert-modal" role="dialog" aria-modal="true" aria-label="插入媒体" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <h2>插入媒体</h2>
           <button className="modal-close" onClick={onClose} aria-label="关闭"><AppIcon name="close" size={16} /></button>
@@ -244,7 +271,8 @@ function MediaInsertModal({ onClose, onInsertSyntax }: { onClose: () => void; on
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -256,9 +284,10 @@ const EMOJI_GROUPS = [
 ];
 
 function EmojiPicker({ favorites, onClose, onInsert }: { favorites: string[]; onClose: () => void; onInsert: (emoji: string) => void }) {
-  return (
+  useModalEscape(onClose);
+  return createPortal(
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content emoji-picker-modal" onClick={(event) => event.stopPropagation()}>
+      <div className="modal-content emoji-picker-modal" role="dialog" aria-modal="true" aria-label="插入 Emoji" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <h2>插入 Emoji</h2>
           <button className="modal-close" onClick={onClose} aria-label="关闭"><AppIcon name="close" size={16} /></button>
@@ -272,14 +301,16 @@ function EmojiPicker({ favorites, onClose, onInsert }: { favorites: string[]; on
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 function MarkdownFormatModal({ result, onClose, onApply }: { result: MarkdownFormatResult; onClose: () => void; onApply: () => void }) {
-  return (
+  useModalEscape(onClose);
+  return createPortal(
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content markdown-format-modal" onClick={(event) => event.stopPropagation()}>
+      <div className="modal-content markdown-format-modal" role="dialog" aria-modal="true" aria-label="Markdown 语法检查" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header"><h2>Markdown 语法检查</h2><button className="modal-close" onClick={onClose} aria-label="关闭"><AppIcon name="close" size={16} /></button></div>
         <div className="modal-body">
           <div className={`markdown-format-summary ${result.issues.length ? 'has-issues' : 'is-clean'}`}>
@@ -290,7 +321,8 @@ function MarkdownFormatModal({ result, onClose, onApply }: { result: MarkdownFor
           <div className="form-actions"><button className="cancel-btn" onClick={onClose}>取消</button><button className="save-btn" disabled={!result.changed} onClick={onApply}>应用专业格式</button></div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -766,7 +798,8 @@ export function Toolbar({ variant = 'pinned' }: ToolbarProps) {
           result={formatMarkdown(content)}
           onClose={() => setShowFormatModal(false)}
           onApply={() => {
-            const result = formatMarkdown(content);
+            const latestContent = useAppStore.getState().content;
+            const result = formatMarkdown(latestContent);
             setContent(result.content);
             setShowFormatModal(false);
             useAIStore.getState().setStatus('success', `Markdown 格式化完成：处理 ${result.issues.length} 类问题`);

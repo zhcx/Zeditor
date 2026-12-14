@@ -11,6 +11,7 @@
  * try/catch 且失败后没有任何反馈。
  */
 import { invoke } from '@tauri-apps/api/core';
+import { sanitizeRenderedHtml } from './safeHtml.ts';
 
 const isTauriRuntime = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -73,22 +74,24 @@ function legacyCopyHtml(html: string): boolean {
   holder.style.position = 'fixed';
   holder.style.top = '0';
   holder.style.left = '-9999px';
-  holder.innerHTML = html;
+  // 挂载到宿主 DOM 前强制净化，阻断降级富文本复制路径的 DOM XSS。
+  holder.innerHTML = sanitizeRenderedHtml(html);
   document.body.append(holder);
   const ranges = captureSelection();
-  const range = document.createRange();
-  range.selectNodeContents(holder);
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
   let copied: boolean;
   try {
+    const range = document.createRange();
+    range.selectNodeContents(holder);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
     copied = document.execCommand('copy');
   } catch {
     copied = false;
+  } finally {
+    holder.remove();
+    restoreSelection(ranges);
   }
-  holder.remove();
-  restoreSelection(ranges);
   return copied;
 }
 

@@ -29,12 +29,14 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** 引用匹配：精确相对路径优先，裸文件名或显式 .assets/ 引用；避免误删文档中同名外部图片。 */
+/** 引用匹配：精确相对路径优先，裸文件名或显式 .assets/ (.assets\) 引用；避免误删文档中同名外部图片。 */
 function referencesAsset(src: string, asset: ImageAssetInfo): boolean {
-  if (src === asset.relativePath) return true;
+  const normalizedSrc = src.replace(/\\/g, '/');
+  const normalizedRel = asset.relativePath.replace(/\\/g, '/');
+  if (normalizedSrc === normalizedRel) return true;
   if (assetBasename(src) !== asset.fileName) return false;
   const bare = !src.includes('/') && !src.includes('\\');
-  return bare || src.includes('.assets/');
+  return bare || normalizedSrc.includes('.assets/');
 }
 
 /** 图片资源管理弹窗：列出文档同级 .assets 图片，支持插入文档与删除（含引用清理）。 */
@@ -98,17 +100,16 @@ export function AssetManagerDialog() {
   };
 
   /** 清理当前文档中对已删资源的引用（身份校验，镜像 PropertiesView 的 commit 写入模式）。 */
-  const cleanupReferences = (asset: ImageAssetInfo) => {
-    const app = useAppStore.getState();
-    const snapshotTabId = app.activeTabId;
-    const snapshotPath = app.currentFile;
-    const snapshotSource = app.content;
-    if (!snapshotTabId || !snapshotPath) return;
-    if (app.activeTabId === snapshotTabId) app.editorView?.flushPendingEdits?.();
+  const cleanupReferences = (asset: ImageAssetInfo, expectedPath: string) => {
+    const beforeFlush = useAppStore.getState();
+    const snapshotTabId = beforeFlush.activeTabId;
+    if (!snapshotTabId || beforeFlush.currentFile !== expectedPath) return;
+    beforeFlush.editorView?.flushPendingEdits?.();
     const latest = useAppStore.getState();
+    const snapshotSource = latest.content;
     const latestTab = latest.tabs.find((item) => item.id === snapshotTabId);
     if (!isActiveEditorDocument(snapshotTabId, snapshotSource, latest)
-      || latest.currentFile !== snapshotPath || latestTab?.path !== snapshotPath) return;
+      || latest.currentFile !== expectedPath || latestTab?.path !== expectedPath) return;
     if (!findImages(snapshotSource).some((image) => referencesAsset(image.src, asset))) return;
     const nextContent = removeImageReferences(snapshotSource, (image) => referencesAsset(image.src, asset));
     if (nextContent === snapshotSource) return;
@@ -118,10 +119,15 @@ export function AssetManagerDialog() {
       && controller.getValue() === snapshotSource;
     if (controllerOwnsDocument) controller.replaceRange(0, snapshotSource.length, nextContent);
     else latest.updateTabContent(snapshotTabId, nextContent, 'external');
-    if (snapshotPath) useKnowledgeStore.getState().upsertCurrentContent(snapshotPath, nextContent);
+    useKnowledgeStore.getState().upsertCurrentContent(expectedPath, nextContent);
   };
 
   const handleDelete = async (asset: ImageAssetInfo) => {
+    const sourceDocumentPath = currentFile;
+    if (!sourceDocumentPath) {
+      setError('请先保存文档');
+      return;
+    }
     const refCount = referenceCounts.get(asset.fileName) ?? 0;
     if (refCount > 0) {
       const confirmed = await confirmDialog(
@@ -131,10 +137,8 @@ export function AssetManagerDialog() {
       if (!confirmed) return;
     }
     try {
-      const documentPath = useAppStore.getState().currentFile;
-      if (!documentPath) throw new Error('请先保存文档');
-      await deleteImageAsset(documentPath, asset.fileName);
-      cleanupReferences(asset);
+      await deleteImageAsset(sourceDocumentPath, asset.fileName);
+      cleanupReferences(asset, sourceDocumentPath);
       setReloadTick((tick) => tick + 1);
       setError(null);
     } catch (reason) {

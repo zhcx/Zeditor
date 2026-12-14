@@ -29,6 +29,7 @@ permissions:
 env:
   RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
   BUILD_PLATFORMS: ${{ github.event.inputs.platforms || 'all' }}
+  CONVERTER_MANIFEST_PUBLIC_KEY: ${{ vars.CONVERTER_MANIFEST_PUBLIC_KEY || '' }}
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}

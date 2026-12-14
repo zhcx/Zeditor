@@ -59,7 +59,7 @@ export function ThemeTokenRow({ setting, value, onChange }: {
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') { event.preventDefault(); commit(); }
-          if (event.key === 'Escape') { setDraft(null); }
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(null); }
         }}
       />
       <code className="theme-token-value">{value}</code>

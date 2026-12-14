@@ -43,19 +43,19 @@ export function PropertiesView() {
   }, [parsed.data]);
 
   /** 校验文档身份后，用一次全文替换写入 frontmatter 补丁。 */
-  const applyPatch = (patch: Record<string, unknown | null>) => {
-    if (!editable || !snapshotTabId) return;
+  const applyPatch = (patch: Record<string, unknown | null>): boolean => {
+    if (!editable || !snapshotTabId) return false;
     try {
       const app = useAppStore.getState();
       if (app.activeTabId !== snapshotTabId || app.currentFile !== snapshotPath || app.content !== snapshotSource) {
-        setError('文档已切换或内容已变化，请重新编辑'); return;
+        setError('文档已切换或内容已变化，请重新编辑'); return false;
       }
       if (app.activeTabId === snapshotTabId) app.editorView?.flushPendingEdits?.();
       const latest = useAppStore.getState();
       const latestTab = latest.tabs.find(item => item.id === snapshotTabId);
       if (!isActiveEditorDocument(snapshotTabId, snapshotSource, latest)
         || latest.currentFile !== snapshotPath || latestTab?.path !== snapshotPath) {
-        setError('编辑器身份已变化，未写入旧文档'); return;
+        setError('编辑器身份已变化，未写入旧文档'); return false;
       }
       const nextContent = updateFrontmatter(snapshotSource, patch);
       const controller = latest.editorView;
@@ -66,15 +66,19 @@ export function PropertiesView() {
       else latest.updateTabContent(snapshotTabId, nextContent, 'external');
       if (snapshotPath) useKnowledgeStore.getState().upsertCurrentContent(snapshotPath, nextContent);
       setError(null);
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
+      return false;
     }
   };
 
   const commit = (key: string, raw: string) => {
     if (!editable) return;
+    // 未做改动时直接返回，避免失焦把 boolean / number / object 强转成字符串。
+    if (raw === valueFor(key)) { setError(null); return; }
     const value = key === 'tags' || Array.isArray(parsed.data[key])
-      ? raw.split(/[,，\s]+/).map(item => item.trim()).filter(Boolean)
+      ? raw.split(/[,，]+/).map(item => item.trim()).filter(Boolean)
       : raw.trim() || null;
     if (JSON.stringify(parsed.data[key]) === JSON.stringify(value)) { setError(null); return; }
     applyPatch({ [key]: value });
@@ -96,9 +100,10 @@ export function PropertiesView() {
     if (parsed.data[key] !== undefined) { setError(`属性「${key}」已存在`); return; }
     const value = parseValue(key, draftValue);
     if (value === null || (Array.isArray(value) && value.length === 0)) { setError('请输入属性值'); return; }
-    applyPatch({ [key]: value });
-    setDraftKey('');
-    setDraftValue('');
+    if (applyPatch({ [key]: value })) {
+      setDraftKey('');
+      setDraftValue('');
+    }
   };
   const blur = (key: string) => (event: FocusEvent<HTMLInputElement>) => commit(key, event.currentTarget.value);
   const enter = (event: KeyboardEvent<HTMLInputElement>) => {

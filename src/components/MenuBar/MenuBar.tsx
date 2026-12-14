@@ -10,7 +10,7 @@ import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-shell';
 import MarkdownIt from 'markdown-it';
 import hljs from '../../utils/highlight';
-import { applyExportTemplate, loadExportTemplate } from '../Export/exportTemplates';
+import { applyExportTemplate, buildThemeExportCss, loadExportTemplate } from '../Export/exportTemplates';
 import { sanitizeRenderedHtml } from '../../utils/safeHtml';
 import { resolveSaveBaseName } from '../../utils/saveName';
 import { formatShortcut } from '../../utils/platformShortcuts';
@@ -784,14 +784,20 @@ export function MenuBar() {
       let htmlBody = '';
       let diagramWarnings: string[] = [];
       if (format !== 'word') {
+        const useCurrentTheme = Boolean(settings.export.use_current_theme);
+        const activeThemeId = resolveThemePreference(settings.appearance.theme);
+        const activeTheme = THEMES.find((item) => item.id === activeThemeId);
+        const diagramTheme = useCurrentTheme && activeTheme?.mode === 'dark' ? 'dark' : 'light';
+        const themeCss = useCurrentTheme
+          ? (buildThemeExportCss(activeThemeId, settings.appearance.theme_overrides?.[activeThemeId]) ?? '')
+          : '';
         const enhanced = await enhanceExportHtml(renderMarkdown(snapshot.content), {
           mode: 'svg',
-          // HTML / PDF 模板是浅色页面：图表固定用浅色，避免暗色主题下浅字落在白底上。
-          theme: 'light',
+          theme: diagramTheme,
           workflowViewerEnabled: settings.workflow?.render_in_preview !== false,
         });
         diagramWarnings = enhanced.warnings;
-        htmlBody = applyExportTemplate(enhanced.html, documentTitle, template);
+        htmlBody = applyExportTemplate(enhanced.html, documentTitle, template, themeCss);
       }
 
       if (format === 'html') {

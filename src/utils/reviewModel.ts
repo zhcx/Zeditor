@@ -189,7 +189,9 @@ export function decideReviewHunk(
   const hunk = remainingReviewHunks(proposal).find(item => item.id === hunkId);
   if (!hunk) throw new Error('此修改块已处理或不存在。');
   const decisions = { ...(proposal.reviewDecisions ?? {}), [hunkId]: decision };
-  const next: ReviewProposalLike = { ...proposal, reviewDecisions: decisions };
+  // 固化初始基线，防止首次决策改写 before/after 后再次决策时 hunk ID 与偏移漂移。
+  const reviewBase = proposal.reviewBase ?? { before: proposal.before, after: proposal.after, from: proposal.from };
+  const next: ReviewProposalLike = { ...proposal, reviewBase, reviewDecisions: decisions };
   const projected = projectReviewText(next);
   next.before = projected.before;
   next.after = projected.after;

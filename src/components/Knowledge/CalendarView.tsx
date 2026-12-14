@@ -23,7 +23,8 @@ export function CalendarView({ onOpenDocument }: KnowledgeViewProps) {
     if (!activeRoot) { setCreateError('请先选择知识库根目录'); return; }
     setCreating(true); setCreateError(null);
     try {
-      const date = new Date().toISOString().slice(0, 10);
+      const now = new Date();
+      const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const result = await createDailyNote(activeRoot, date);
       setMonth(date.slice(0, 7));
       await openDocument(result.path);

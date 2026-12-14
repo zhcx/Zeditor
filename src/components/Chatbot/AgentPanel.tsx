@@ -155,6 +155,7 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
   };
 
   const beginNewSession = () => {
+    if (loading) return;
     newSession();
     setLocalApprovalMode('tiered');
     setEditorContext(null);
@@ -162,12 +163,31 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
   };
 
   const changeBackend = (nextBackend: AgentBackendId) => {
+    if (loading) return;
     const config = settings.agent.backends[nextBackend];
     setBackend(nextBackend);
     setModel(config.model);
     setProfile(config.profile);
     setReasoningEffort(config.reasoning_effort);
     beginNewSession();
+  };
+
+  const selectModel = (nextModel: string) => {
+    if (isImplicitBackend) {
+      setBackend(effectiveBackend);
+      setProfile(backendConfig.profile);
+      setReasoningEffort(backendConfig.reasoning_effort);
+    }
+    setModel(nextModel);
+  };
+
+  const selectReasoningEffort = (nextEffort: string) => {
+    if (isImplicitBackend) {
+      setBackend(effectiveBackend);
+      setProfile(backendConfig.profile);
+      setModel(backendConfig.model);
+    }
+    setReasoningEffort(nextEffort);
   };
 
   const resumeSession = (sessionId: string) => {
@@ -242,8 +262,8 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
       description: `${item.description}${item.is_default ? ' · CLI 默认' : ''}`,
     })) || []),
   ];
-  if (model && !modelOptions.some((item) => item.value === model)) {
-    modelOptions.unshift({ value: model, label: model, description: '自定义模型' });
+  if (effectiveModel && !modelOptions.some((item) => item.value === effectiveModel)) {
+    modelOptions.unshift({ value: effectiveModel, label: effectiveModel, description: '自定义模型' });
   }
   const supportedEfforts = selectedModel?.supported_reasoning_efforts.length
     ? selectedModel.supported_reasoning_efforts
@@ -319,7 +339,7 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
             }))}
             onChange={(value) => changeBackend(value as AgentBackendId)}
             ariaLabel="选择 Agent"
-            disabled={availableBackends.length === 0}
+            disabled={loading || availableBackends.length === 0}
           />
           <ChatSelectMenu
             className="agent-session-select"
@@ -334,6 +354,7 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
               })),
             ]}
             onChange={(value) => value ? resumeSession(value) : beginNewSession()}
+            disabled={loading}
             ariaLabel="选择 Agent 会话"
           />
           <button type="button" className="agent-new-session-button" onClick={beginNewSession} disabled={loading} title="新建 Agent 对话" aria-label="新建 Agent 对话"><AppIcon name="plus" size={16} /></button>
@@ -492,7 +513,7 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
             value={effectiveModel}
             label={modelLabel}
             options={modelOptions}
-            onChange={setModel}
+            onChange={selectModel}
             disabled={loading || modelsLoading === effectiveBackend || modelOptions.length === 0}
             ariaLabel="Agent 模型"
             placement="top"
@@ -504,7 +525,7 @@ export function AgentPanel({ onRuntimeChange }: AgentPanelProps) {
               value={effectiveReasoningEffort}
               label={EFFORT_LABELS[effectiveReasoningEffort] || effectiveReasoningEffort}
               options={effortOptions}
-              onChange={setReasoningEffort}
+              onChange={selectReasoningEffort}
               disabled={loading}
               ariaLabel="推理强度"
               placement="top"
@@ -578,16 +599,25 @@ function fileName(path: string) {
 const STREAM_RENDER_INTERVAL_MS = 80;
 
 function AgentMarkdown({ content, compact = false }: { content: string; compact?: boolean }) {
-  // 助手消息在流式输出期间每个 token 都会变化。直接对每次变化执行
-  // MarkdownIt 解析 + DOMPurify 净化，单个长回答累计是 O(n²) 开销，
-  // 且发生在渲染关键路径上，会拖慢输入与滚动。这里按固定节奏追赶最新
-  // 内容：流结束后最后一次定时器一定把内容收敛到完整文本。
+  // 固定节奏尾部节流（throttle）：持续流式输出期间每 80ms 渲染一帧，
+  // 避免防抖导致整段流式输出冻结，流结束后仍会收敛到完整文本。
   const [rendered, setRendered] = useState(content);
+  const latestRef = useRef(content);
+  const timerRef = useRef<number | null>(null);
   useEffect(() => {
-    if (rendered === content) return;
-    const handle = window.setTimeout(() => setRendered(content), STREAM_RENDER_INTERVAL_MS);
-    return () => window.clearTimeout(handle);
-  }, [content, rendered]);
+    latestRef.current = content;
+    if (timerRef.current !== null) return;
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setRendered(latestRef.current);
+    }, STREAM_RENDER_INTERVAL_MS);
+  }, [content]);
+  useEffect(() => () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
   const html = useMemo(() => sanitizeRenderedHtml(agentMarkdown.render(rendered)), [rendered]);
   return <div className={`agent-message-content agent-markdown${compact ? ' compact' : ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }

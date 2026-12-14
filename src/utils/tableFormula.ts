@@ -62,12 +62,16 @@ const FUNCTION_SET = new Set<string>(FUNCTIONS);
 export const FORMULA_COMMENT_PREFIX = 'zeditor-formula:';
 const FORMULA_COMMENT_PATTERN = /<!--\s*zeditor-formula:([\s\S]*?)-->/;
 const NUMBER_PATTERN = /^[+-]?(\d+(\.\d+)?|\.\d+)$/;
-const CELL_REF_PATTERN = /^([A-Za-z]+)([1-9][0-9]*)$/;
+const CELL_REF_PATTERN = /^([A-Za-z]{1,4})([1-9][0-9]{0,7})$/;
+const MAX_COL_INDEX = 16_383; // Excel XFD
+const MAX_ROW_INDEX = 1_048_575;
+const MAX_RANGE_CELLS = 50_000;
 
 // ===== 单元格地址工具 =====
 
 /** 列下标（0 基）转列字母：0→A，25→Z，26→AA。 */
 export function colIndexToLetters(col: number): string {
+  if (!Number.isSafeInteger(col) || col < 0) return '';
   let index = col;
   let letters = '';
   do {
@@ -77,23 +81,24 @@ export function colIndexToLetters(col: number): string {
   return letters;
 }
 
-/** 列字母转列下标（0 基）；非法返回 null。 */
+/** 列字母转列下标（0 基）；非法或越界返回 null。 */
 export function lettersToColIndex(letters: string): number | null {
-  if (!/^[A-Za-z]+$/.test(letters)) return null;
+  if (!/^[A-Za-z]{1,4}$/.test(letters)) return null;
   let index = 0;
   for (const char of letters.toUpperCase()) {
     index = index * 26 + (char.charCodeAt(0) - 64);
   }
-  return index - 1;
+  const zeroBased = index - 1;
+  return Number.isSafeInteger(zeroBased) && zeroBased >= 0 && zeroBased <= MAX_COL_INDEX ? zeroBased : null;
 }
 
-/** 解析单元格地址 `A1` → { col: 0, row: 0 }；非法返回 null。 */
+/** 解析单元格地址 `A1` → { col: 0, row: 0 }；非法或越界返回 null。 */
 export function parseCellRef(ref: string): CellRef | null {
   const match = CELL_REF_PATTERN.exec(ref.trim());
   if (!match) return null;
   const col = lettersToColIndex(match[1]);
   const row = Number(match[2]) - 1;
-  if (col === null || row < 0) return null;
+  if (col === null || !Number.isSafeInteger(row) || row < 0 || row > MAX_ROW_INDEX) return null;
   return { col, row };
 }
 
@@ -123,8 +128,12 @@ export function parseRangeRef(ref: string): { from: CellRef; to: CellRef } | nul
       };
 }
 
-/** 展开范围为全部单元格（含端点）。 */
+/** 展开范围为全部单元格（含端点），受 MAX_RANGE_CELLS 上限保护防止 OOM。 */
 export function rangeCells(range: { from: CellRef; to: CellRef }): CellRef[] {
+  const rows = range.to.row - range.from.row + 1;
+  const cols = range.to.col - range.from.col + 1;
+  if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(cols) || rows <= 0 || cols <= 0) return [];
+  if (rows * cols > MAX_RANGE_CELLS) return [];
   const cells: CellRef[] = [];
   for (let row = range.from.row; row <= range.to.row; row += 1) {
     for (let col = range.from.col; col <= range.to.col; col += 1) {
@@ -500,10 +509,18 @@ function evaluateNode(node: FormulaAst, ctx: EvalContext): number | FormulaError
           return values.reduce((total, value) => total + value, 0);
         case 'AVERAGE':
           return values.length === 0 ? 'DIV_ZERO' : values.reduce((total, value) => total + value, 0) / values.length;
-        case 'MIN':
-          return values.length === 0 ? 0 : Math.min(...values);
-        case 'MAX':
-          return values.length === 0 ? 0 : Math.max(...values);
+        case 'MIN': {
+          if (values.length === 0) return 0;
+          let min = values[0];
+          for (let i = 1; i < values.length; i += 1) if (values[i] < min) min = values[i];
+          return min;
+        }
+        case 'MAX': {
+          if (values.length === 0) return 0;
+          let max = values[0];
+          for (let i = 1; i < values.length; i += 1) if (values[i] > max) max = values[i];
+          return max;
+        }
         case 'COUNT':
           return values.length;
       }

@@ -171,17 +171,23 @@ fn module_executable(root: &Path, metadata: &ModuleMetadata) -> PathBuf {
 }
 
 /// 返回编译时嵌入的公钥（如有）。
-/// 未设置 `CONVERTER_MANIFEST_PUBLIC_KEY` 时返回 `None`，此时跳过 Ed25519 签名验证。
-fn public_key() -> Option<VerifyingKey> {
+/// 若环境变量已配置但格式非法，则直接报错（Fail-Closed）而非静默跳过验签。
+fn public_key() -> Result<Option<VerifyingKey>, String> {
     let encoded = option_env!("CONVERTER_MANIFEST_PUBLIC_KEY")
         .unwrap_or("")
         .trim();
     if encoded.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let bytes = general_purpose::STANDARD.decode(encoded).ok()?;
-    let key: [u8; 32] = bytes.try_into().ok()?;
-    VerifyingKey::from_bytes(&key).ok()
+    let bytes = general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| "内置转换模块公钥 Base64 格式无效。".to_string())?;
+    let key: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| "内置转换模块公钥长度无效。".to_string())?;
+    VerifyingKey::from_bytes(&key)
+        .map(Some)
+        .map_err(|_| "内置转换模块 Ed25519 公钥无效。".to_string())
 }
 
 fn verify_signature_with_key(
@@ -200,21 +206,29 @@ fn verify_signature_with_key(
         .map_err(|_| "转换模块签名验证失败。".to_string())
 }
 
-/// 验证 Ed25519 签名。未配置公钥时直接返回成功。
-fn verify_signature(payload: &[u8], encoded_signature: &[u8]) -> Result<(), String> {
-    if let Some(key) = public_key() {
+/// 验证 Ed25519 签名；`require_key = true` 时未配置公钥直接拒绝（Fail-Closed）。
+fn verify_signature_strict(
+    payload: &[u8],
+    encoded_signature: &[u8],
+    require_key: bool,
+) -> Result<(), String> {
+    if let Some(key) = public_key()? {
         verify_signature_with_key(&key, payload, encoded_signature)
+    } else if require_key {
+        Err("当前构建未内置转换模块签名公钥（CONVERTER_MANIFEST_PUBLIC_KEY），已拒绝未验签的离线导入。请改用官方在线安装或在发布构建中注入签名公钥。".into())
     } else {
-        // 未配置公钥时仅在首次跳过时告警一次：完整性完全依赖 HTTPS，
-        // 发布构建应通过 CONVERTER_MANIFEST_PUBLIC_KEY 启用签名验证。
         static WARNED: std::sync::Once = std::sync::Once::new();
         WARNED.call_once(|| {
             eprintln!(
-                "WARN: CONVERTER_MANIFEST_PUBLIC_KEY 未设置，跳过转换模块签名验证（仅依赖 HTTPS 传输完整性）"
+                "WARN: CONVERTER_MANIFEST_PUBLIC_KEY 未设置，跳过转换模块在线签名验证（仅依赖 HTTPS 传输完整性）"
             );
         });
         Ok(())
     }
+}
+
+fn verify_signature(payload: &[u8], encoded_signature: &[u8]) -> Result<(), String> {
+    verify_signature_strict(payload, encoded_signature, false)
 }
 
 fn sha256_file(path: &Path) -> Result<String, String> {
@@ -324,8 +338,8 @@ fn verify_installed_module(root: &Path, metadata: &ModuleMetadata) -> Result<u64
     let signed_metadata_bytes = std::fs::read(directory.join("module.json"))
         .map_err(|error| format!("读取已安装模块元数据失败：{error}"))?;
 
-    // 未配置 CONVERTER_MANIFEST_PUBLIC_KEY 时跳过 Ed25519 签名验证
-    if public_key().is_some() {
+    // 未配置 CONVERTER_MANIFEST_PUBLIC_KEY 时跳过 Ed25519 签名验证；公钥格式错误则直接失败。
+    if public_key()?.is_some() {
         let signature = std::fs::read(directory.join("module.sig"))
             .map_err(|error| format!("读取已安装模块签名失败：{error}"))?;
         verify_signature(&signed_metadata_bytes, &signature)?;
@@ -405,8 +419,8 @@ async fn fetch_manifest() -> Result<ConverterManifest, String> {
         .build()
         .map_err(|error| format!("创建模块下载客户端失败：{error}"))?;
     let manifest_bytes = download_bytes(&client, MANIFEST_URL, 1024 * 1024).await?;
-    // 仅在有公钥时下载并验证签名；无公钥时跳过
-    if public_key().is_some() {
+    // 仅在有公钥时下载并验证签名；公钥格式错误则直接失败。
+    if public_key()?.is_some() {
         let signature = download_bytes(&client, MANIFEST_SIGNATURE_URL, 16 * 1024).await?;
         verify_signature(&manifest_bytes, &signature)?;
     }
@@ -495,11 +509,17 @@ async fn download_archive(
 }
 
 fn safe_extract_zip(archive: &Path, destination: &Path) -> Result<(), String> {
+    const MAX_ZIP_ENTRIES: usize = 512;
+    const MAX_EXTRACTED_BYTES: u64 = 512 * 1024 * 1024;
     let file = File::open(archive).map_err(|error| format!("打开模块压缩包失败：{error}"))?;
     let mut zip =
         zip::ZipArchive::new(file).map_err(|error| format!("模块压缩包格式无效：{error}"))?;
+    if zip.len() > MAX_ZIP_ENTRIES {
+        return Err("模块压缩包条目数量超过安全上限（512）。".into());
+    }
+    let mut total_extracted: u64 = 0;
     for index in 0..zip.len() {
-        let mut entry = zip
+        let entry = zip
             .by_index(index)
             .map_err(|error| format!("读取模块压缩包失败：{error}"))?;
         let enclosed = entry
@@ -516,10 +536,16 @@ fn safe_extract_zip(archive: &Path, destination: &Path) -> Result<(), String> {
             std::fs::create_dir_all(parent)
                 .map_err(|error| format!("创建模块目录失败：{error}"))?;
         }
+        let remaining = MAX_EXTRACTED_BYTES.saturating_sub(total_extracted);
         let mut output_file =
             File::create(&output).map_err(|error| format!("创建模块文件失败：{error}"))?;
-        std::io::copy(&mut entry, &mut output_file)
+        let mut limited = entry.take(remaining.saturating_add(1));
+        let copied = std::io::copy(&mut limited, &mut output_file)
             .map_err(|error| format!("解压模块文件失败：{error}"))?;
+        total_extracted = total_extracted.saturating_add(copied);
+        if total_extracted > MAX_EXTRACTED_BYTES {
+            return Err("模块压缩包解压体积超过 512 MiB 安全上限。".into());
+        }
     }
     Ok(())
 }
@@ -541,45 +567,29 @@ fn make_executable(_path: &Path) -> Result<(), String> {
 }
 
 fn health_check(executable: &Path, expected: &ModuleMetadata) -> Result<(), String> {
-    // 先尝试 --version-json（新版转换器支持），失败时降级为基本可执行文件检查
     let mut command = Command::new(executable);
     hide_converter_window(&mut command);
-    let result = command.arg("--version-json").output();
-
-    match result {
-        Ok(output) if output.status.success() => {
-            let info: ConverterVersionInfo = serde_json::from_slice(&output.stdout)
-                .map_err(|error| format!("转换模块版本信息无效：{error}"))?;
-            if info.module_id != CONVERTER_ID
-                || info.engine.as_deref() != Some(CONVERTER_ENGINE)
-                || info.version != expected.version
-                || info.protocol_version != SUPPORTED_PROTOCOL
-                || info.target != target_triple()
-            {
-                return Err("转换模块健康检查返回了不兼容的版本信息。".into());
-            }
-            Ok(())
-        }
-        Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            eprintln!(
-                "转换模块 --version-json 返回非零退出码，降级为基本检查：{}",
-                stderr.trim()
-            );
-            // 降级：可执行文件存在且元数据校验通过即可（SHA-256 已在之前完成）
-            if !executable.is_file() {
-                return Err("转换模块可执行文件在健康检查时不存在。".into());
-            }
-            Ok(())
-        }
-        Err(error) => {
-            eprintln!("转换模块 --version-json 无法启动（{error}），降级为基本检查");
-            if !executable.is_file() {
-                return Err("转换模块可执行文件在健康检查时不存在。".into());
-            }
-            Ok(())
-        }
+    command.arg("--version-json");
+    let output = run_command_with_timeout(command, Duration::from_secs(15))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "转换模块健康检查失败（退出码 {:?}）：{}",
+            output.status.code(),
+            stderr.trim()
+        ));
     }
+    let info: ConverterVersionInfo = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("转换模块版本信息无效：{error}"))?;
+    if info.module_id != CONVERTER_ID
+        || info.engine.as_deref() != Some(CONVERTER_ENGINE)
+        || info.version != expected.version
+        || info.protocol_version != SUPPORTED_PROTOCOL
+        || info.target != target_triple()
+    {
+        return Err("转换模块健康检查返回了不兼容的版本信息。".into());
+    }
+    Ok(())
 }
 
 fn install_archive(
@@ -587,8 +597,12 @@ fn install_archive(
     root: &Path,
     archive: &Path,
     expected_archive_sha256: Option<&str>,
+    require_signature: bool,
 ) -> Result<InstallResult, String> {
     emit_progress(app, "verifying", 0, 0);
+    if require_signature && public_key()?.is_none() {
+        return Err("当前构建未内置转换模块签名公钥（CONVERTER_MANIFEST_PUBLIC_KEY），已拒绝离线导入未验签二进制。".into());
+    }
     if let Some(expected) = expected_archive_sha256 {
         let actual = sha256_file(archive)?;
         if !actual.eq_ignore_ascii_case(expected) {
@@ -602,11 +616,10 @@ fn install_archive(
         let metadata_bytes = std::fs::read(staging.join("module.json"))
             .map_err(|error| format!("读取模块元数据失败：{error}"))?;
 
-        // 未配置公钥时跳过签名验证，module.sig 为可选
-        if public_key().is_some() {
+        if require_signature || public_key()?.is_some() {
             let signature = std::fs::read(staging.join("module.sig"))
                 .map_err(|error| format!("读取模块签名失败：{error}"))?;
-            verify_signature(&metadata_bytes, &signature)?;
+            verify_signature_strict(&metadata_bytes, &signature, require_signature)?;
         }
 
         let metadata: ModuleMetadata = serde_json::from_slice(&metadata_bytes)
@@ -636,16 +649,24 @@ fn install_archive(
             .map_err(|error| format!("激活转换模块失败：{error}"))?;
 
         let active_path = active_metadata_path(root);
-        let temporary_active = root.join("active.json.partial");
-        std::fs::write(
-            &temporary_active,
-            serde_json::to_vec_pretty(&metadata)
-                .map_err(|error| format!("序列化模块状态失败：{error}"))?,
-        )
-        .map_err(|error| format!("保存模块状态失败：{error}"))?;
-        std::fs::rename(&temporary_active, &active_path)
-            .map_err(|error| format!("激活模块状态失败：{error}"))?;
-        cleanup_old_versions(root, &metadata.version)?;
+        let temporary_active = root.join(format!("active-{}.partial", uuid::Uuid::new_v4()));
+        let active_bytes = serde_json::to_vec_pretty(&metadata)
+            .map_err(|error| format!("序列化模块状态失败：{error}"))?;
+        let save_active = (|| -> std::io::Result<()> {
+            let mut file = File::create(&temporary_active)?;
+            file.write_all(&active_bytes)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&temporary_active, &active_path)
+        })();
+        if let Err(error) = save_active {
+            let _ = std::fs::remove_file(&temporary_active);
+            return Err(format!("激活模块状态失败：{error}"));
+        }
+        // 已激活新版本，旧版本清理按尽力而为处理（避免 Windows 旧文件锁误报安装失败）。
+        if let Err(error) = cleanup_old_versions(root, &metadata.version) {
+            eprintln!("WARN: 清理旧转换模块失败（不影响已激活的新版本）：{error}");
+        }
         let installed_size = verify_installed_module(root, &metadata)?;
         emit_progress(app, "complete", installed_size, installed_size);
         Ok(InstallResult {
@@ -793,7 +814,7 @@ pub async fn install_converter_module(
     let archive = root.join(format!(".download-{}.zip", uuid::Uuid::new_v4()));
     let result = async {
         download_archive(&app, &manager, artifact, &archive).await?;
-        install_archive(&app, &root, &archive, Some(&artifact.sha256))
+        install_archive(&app, &root, &archive, Some(&artifact.sha256), false)
     }
     .await;
     if archive.exists() {
@@ -829,11 +850,19 @@ pub fn import_converter_module(
     }
     let root = modules_root(&app)?;
     std::fs::create_dir_all(&root).map_err(|error| format!("创建模块目录失败：{error}"))?;
-    install_archive(&app, &root, &archive, None)
+    // 离线导入无 HTTPS 传输背书，强制要求内置公钥与 Ed25519 验签（Fail-Closed）。
+    install_archive(&app, &root, &archive, None, true)
 }
 
 #[tauri::command]
-pub fn uninstall_converter_module(app: AppHandle) -> Result<(), String> {
+pub fn uninstall_converter_module(
+    app: AppHandle,
+    manager: State<'_, ConverterManager>,
+) -> Result<(), String> {
+    let _guard = manager
+        .install_lock
+        .try_lock()
+        .map_err(|_| "已有转换模块安装任务正在进行，请稍后再卸载。".to_string())?;
     let root = modules_root(&app)?;
     let app_data = app
         .path()
@@ -1156,5 +1185,25 @@ mod tests {
             signature.as_bytes()
         )
         .is_err());
+    }
+
+    #[test]
+    fn rejects_path_traversal_in_metadata_version() {
+        let mut value = metadata(target_triple());
+        value.version = "../escape".into();
+        assert!(validate_metadata(&value).is_err());
+        value.version = "1.0/sub".into();
+        assert!(validate_metadata(&value).is_err());
+    }
+
+    #[test]
+    fn offline_signature_verification_fails_closed_without_public_key() {
+        if option_env!("CONVERTER_MANIFEST_PUBLIC_KEY")
+            .unwrap_or("")
+            .trim()
+            .is_empty()
+        {
+            assert!(super::verify_signature_strict(b"payload", b"sig", true).is_err());
+        }
     }
 }

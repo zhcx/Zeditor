@@ -364,6 +364,18 @@ pub struct EditorSettings {
     /// 状态栏视图状态按钮。
     #[serde(default = "default_true")]
     pub show_view_state_button: bool,
+    /// 自动编号标题。
+    #[serde(default)]
+    pub auto_number_headings: bool,
+    /// 悬停链接预览。
+    #[serde(default = "default_true")]
+    pub link_preview: bool,
+    /// 打字机居中模式。
+    #[serde(default)]
+    pub typewriter: bool,
+    /// 顶部阅读进度条。
+    #[serde(default)]
+    pub reading_progress: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -387,6 +399,8 @@ pub struct ImageHostingSettings {
 pub struct ExportSettings {
     pub pdf_margin: f32,
     pub html_template: String,
+    #[serde(default)]
+    pub use_current_theme: bool,
 }
 
 fn default_true() -> bool {
@@ -502,6 +516,10 @@ impl Default for Settings {
                 fold_indentation: true,
                 indent_guides: true,
                 show_view_state_button: true,
+                auto_number_headings: false,
+                link_preview: true,
+                typewriter: false,
+                reading_progress: false,
             },
             image_hosting: ImageHostingSettings {
                 active_service: "local".into(),
@@ -534,6 +552,7 @@ impl Default for Settings {
             export: ExportSettings {
                 pdf_margin: 20.0,
                 html_template: "default".into(),
+                use_current_theme: false,
             },
             ai: AISettings {
                 enabled: false,

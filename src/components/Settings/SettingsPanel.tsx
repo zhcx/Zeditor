@@ -674,12 +674,16 @@ export function SettingsPanel() {
                   searchPlaceholder="搜索语言…"
                   onChange={(language) => {
                     const normalized = normalizeLanguage(language);
-                    const nextSettings = {
-                      ...localSettings,
-                      appearance: { ...localSettings.appearance, language: normalized },
-                    };
-                    setLocalSettings(nextSettings);
-                    void saveSettings(nextSettings);
+                    setLocalSettings(prev => ({
+                      ...prev,
+                      appearance: { ...prev.appearance, language: normalized },
+                    }));
+                    // 只将语言偏好局部持久化，避免把未保存草稿（主题/字号/AI 密钥等）提前写盘导致「取消」失效。
+                    const current = useAppStore.getState().settings;
+                    void saveSettings({
+                      ...current,
+                      appearance: { ...current.appearance, language: normalized },
+                    });
                   }}
                 />
               </div>
@@ -869,12 +873,15 @@ export function SettingsPanel() {
                   min="1.0"
                   max="3.0"
                   value={localSettings.appearance.line_height}
-                  onChange={(e) =>
-                    setLocalSettings({
-                      ...localSettings,
-                      appearance: { ...localSettings.appearance, line_height: parseFloat(e.target.value) },
-                    })
-                  }
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    if (!Number.isFinite(parsed)) return;
+                    const clamped = Math.min(3.0, Math.max(1.0, parsed));
+                    setLocalSettings(prev => ({
+                      ...prev,
+                      appearance: { ...prev.appearance, line_height: clamped },
+                    }));
+                  }}
                 />
               </div>
             </div>
@@ -971,12 +978,14 @@ export function SettingsPanel() {
                   min="1000"
                   step="1000"
                   value={localSettings.editor.auto_save_interval}
-                  onChange={(e) =>
-                    setLocalSettings({
-                      ...localSettings,
-                      editor: { ...localSettings.editor, auto_save_interval: parseInt(e.target.value) },
-                    })
-                  }
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    if (!Number.isFinite(parsed) || parsed < 1000) return;
+                    setLocalSettings(prev => ({
+                      ...prev,
+                      editor: { ...prev.editor, auto_save_interval: parsed },
+                    }));
+                  }}
                 />
               </div>
               <div className="setting-item">
@@ -1362,12 +1371,15 @@ export function SettingsPanel() {
                   min="0"
                   max="50"
                   value={localSettings.export.pdf_margin}
-                  onChange={(e) =>
-                    setLocalSettings({
-                      ...localSettings,
-                      export: { ...localSettings.export, pdf_margin: parseFloat(e.target.value) },
-                    })
-                  }
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    if (!Number.isFinite(parsed)) return;
+                    const clamped = Math.min(50, Math.max(0, parsed));
+                    setLocalSettings(prev => ({
+                      ...prev,
+                      export: { ...prev.export, pdf_margin: clamped },
+                    }));
+                  }}
                 />
               </div>
               <div className="setting-item">
@@ -1384,6 +1396,17 @@ export function SettingsPanel() {
                   }
                 />
               </div>
+              <SettingToggle
+                label="HTML / PDF 导出使用当前主题"
+                description="开启后导出文档跟随当前亮/暗主题与自定义配色；关闭时保持默认浅色打印样式"
+                checked={Boolean(localSettings.export.use_current_theme)}
+                onChange={(checked) =>
+                  setLocalSettings({
+                    ...localSettings,
+                    export: { ...localSettings.export, use_current_theme: checked },
+                  })
+                }
+              />
             </div>
           )}
 
@@ -1576,19 +1599,27 @@ export function SettingsPanel() {
                       />
                       {providerNeedsKey(localSettings.ai.provider) && (
                         <button
+                          type="button"
                           className="toggle-visibility-btn"
+                          aria-label="从环境变量导入 API 密钥"
                           onClick={async () => {
+                            const requestedProvider = localSettings.ai.provider;
                             try {
-                              const result = await invoke<{ api_key: string; var_name: string } | null>('read_ai_env_key', { provider: localSettings.ai.provider });
+                              const result = await invoke<{ api_key: string; var_name: string } | null>('read_ai_env_key', { provider: requestedProvider });
                               if (result?.api_key) {
-                                const keys = { ...parseProviderKeys(), [localSettings.ai.provider]: result.api_key };
-                                setLocalSettings({
-                                  ...localSettings,
-                                  ai: {
-                                    ...localSettings.ai,
-                                    api_key: result.api_key,
-                                    provider_api_keys: JSON.stringify(keys),
-                                  },
+                                setLocalSettings(prev => {
+                                  if (prev.ai.provider !== requestedProvider) return prev;
+                                  let prevKeys: Record<string, string>;
+                                  try { prevKeys = JSON.parse(prev.ai.provider_api_keys || '{}'); } catch { prevKeys = {}; }
+                                  const keys = { ...prevKeys, [requestedProvider]: result.api_key };
+                                  return {
+                                    ...prev,
+                                    ai: {
+                                      ...prev.ai,
+                                      api_key: result.api_key,
+                                      provider_api_keys: JSON.stringify(keys),
+                                    },
+                                  };
                                 });
                                 setEnvKeyInfo(`已从环境变量 ${result.var_name} 导入密钥`);
                               } else {
@@ -1653,20 +1684,22 @@ export function SettingsPanel() {
                             setFetchError('请先填写 API 密钥');
                             return;
                           }
+                          const requestedProvider = localSettings.ai.provider;
                           setFetchingModels(true);
                           setFetchError('');
                           try {
                             const result = await fetchModelsFromApi(
                               localSettings.ai.api_key,
                               localSettings.ai.api_endpoint,
-                              localSettings.ai.provider,
+                              requestedProvider,
                             );
                             setModels(result);
                             if (result.length > 0) {
-                              setLocalSettings({
-                                ...localSettings,
-                                ai: { ...localSettings.ai, model: result[0] },
-                              });
+                              setLocalSettings(prev => (
+                                prev.ai.provider === requestedProvider
+                                  ? { ...prev, ai: { ...prev.ai, model: result[0] } }
+                                  : prev
+                              ));
                             }
                           } catch (err: unknown) {
                             setFetchError(String(err));
@@ -1690,12 +1723,15 @@ export function SettingsPanel() {
                       max="1"
                       step="0.1"
                       value={localSettings.ai.temperature}
-                      onChange={(e) =>
-                        setLocalSettings({
-                          ...localSettings,
-                          ai: { ...localSettings.ai, temperature: parseFloat(e.target.value) },
-                        })
-                      }
+                      onChange={(e) => {
+                        const parsed = parseFloat(e.target.value);
+                        if (!Number.isFinite(parsed)) return;
+                        const clamped = Math.min(1, Math.max(0, parsed));
+                        setLocalSettings(prev => ({
+                          ...prev,
+                          ai: { ...prev.ai, temperature: clamped },
+                        }));
+                      }}
                     />
                   </div>
                   <SettingToggle
@@ -1716,12 +1752,15 @@ export function SettingsPanel() {
                         max="10000"
                         step="100"
                         value={localSettings.ai.suggest_delay}
-                        onChange={(e) =>
-                          setLocalSettings({
-                            ...localSettings,
-                            ai: { ...localSettings.ai, suggest_delay: parseInt(e.target.value) },
-                          })
-                        }
+                        onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10);
+                          if (!Number.isFinite(parsed)) return;
+                          const clamped = Math.min(10000, Math.max(500, parsed));
+                          setLocalSettings(prev => ({
+                            ...prev,
+                            ai: { ...prev.ai, suggest_delay: clamped },
+                          }));
+                        }}
                       />
                     </div>
                   )}
@@ -2092,7 +2131,11 @@ export function SettingsPanel() {
                       </div>
                       <div className="setting-item">
                         <label>最大结果数</label>
-                        <input type="number" min="1" max="20" value={localSettings.web_search.tavily_max_results} onChange={(e) => setLocalSettings({ ...localSettings, web_search: { ...localSettings.web_search, tavily_max_results: Number(e.target.value) } })} />
+                        <input type="number" min="1" max="20" value={localSettings.web_search.tavily_max_results} onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10);
+                          if (!Number.isFinite(parsed)) return;
+                          setLocalSettings(prev => ({ ...prev, web_search: { ...prev.web_search, tavily_max_results: Math.min(20, Math.max(1, parsed)) } }));
+                        }} />
                       </div>
                       <SettingToggle
                         label="请求摘要答案"
@@ -2142,7 +2185,11 @@ export function SettingsPanel() {
                       </div>
                       <div className="setting-item">
                         <label>最大结果数</label>
-                        <input type="number" min="1" max="20" value={localSettings.web_search.searxng_max_results} onChange={(e) => setLocalSettings({ ...localSettings, web_search: { ...localSettings.web_search, searxng_max_results: Number(e.target.value) } })} />
+                        <input type="number" min="1" max="20" value={localSettings.web_search.searxng_max_results} onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10);
+                          if (!Number.isFinite(parsed)) return;
+                          setLocalSettings(prev => ({ ...prev, web_search: { ...prev.web_search, searxng_max_results: Math.min(20, Math.max(1, parsed)) } }));
+                        }} />
                       </div>
                     </>
                   )}

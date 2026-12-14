@@ -162,7 +162,7 @@ export function attachSvgFigureInteractions(figure: HTMLElement): void {
 
   figure.querySelector('[data-svg-action="reset"]')?.addEventListener('click', reset);
   figure.querySelector('[data-svg-action="export"]')?.addEventListener('click', () => {
-    void exportSvgFigureAsPng(svg);
+    void exportSvgFigureAsPng(svg).catch(() => undefined);
   });
 }
 
@@ -185,6 +185,19 @@ export async function exportSvgFigureAsPng(svg: SVGSVGElement): Promise<void> {
     width = rect.width || 300;
     height = rect.height || 150;
   }
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    width = 300;
+    height = 150;
+  }
+  const MAX_CANVAS_SIDE = 4096;
+  const MAX_CANVAS_PIXELS = 16_000_000;
+  const rawW = width * EXPORT_SCALE;
+  const rawH = height * EXPORT_SCALE;
+  const sideScale = Math.min(1, MAX_CANVAS_SIDE / rawW, MAX_CANVAS_SIDE / rawH);
+  const pixelScale = Math.min(1, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, rawW * rawH)));
+  const clampScale = Math.min(sideScale, pixelScale);
+  const canvasWidth = Math.max(1, Math.round(rawW * clampScale));
+  const canvasHeight = Math.max(1, Math.round(rawH * clampScale));
   clone.setAttribute('width', String(width));
   clone.setAttribute('height', String(height));
 
@@ -199,8 +212,8 @@ export async function exportSvgFigureAsPng(svg: SVGSVGElement): Promise<void> {
     });
 
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(width * EXPORT_SCALE);
-    canvas.height = Math.round(height * EXPORT_SCALE);
+    canvas.width = canvasWidth;
+    canvas.height = canvasHeight;
     const context = canvas.getContext('2d');
     if (!context) return;
     const isDark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme || '').endsWith('-dark');

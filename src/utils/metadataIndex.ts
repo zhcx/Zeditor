@@ -122,14 +122,47 @@ export function parseNoteMetadata(path: string, source: string, modifiedAt: numb
   };
 }
 
+function collapseDotSegments(path: string): string {
+  const normalized = normalizeNotePath(path);
+  const leadingSlash = normalized.startsWith('/');
+  const parts = normalized.split('/');
+  const stack: string[] = [];
+  for (const part of parts) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (stack.length && stack[stack.length - 1] !== '..' && !/^[a-zA-Z]:$/.test(stack[stack.length - 1])) {
+        stack.pop();
+      } else if (!leadingSlash) {
+        stack.push('..');
+      }
+      continue;
+    }
+    stack.push(part);
+  }
+  return `${leadingSlash ? '/' : ''}${stack.join('/')}`;
+}
+
 function resolveLink(index: MetadataIndex, from: NoteMetadata, target: string): NoteMetadata | null {
   if (!target) return from;
   const normalized = normalizeNotePath(target).replace(/\.md$/i, '');
   const slash = normalized.includes('/');
   if (slash) {
-    const combined = normalizeNotePath(`${from.path.split('/').slice(0, -1).join('/')}/${normalized}`);
-    const exact = index.get(combined) ?? index.get(normalized);
+    const dir = from.path.split('/').slice(0, -1).join('/');
+    const combined = collapseDotSegments(dir ? `${dir}/${normalized}` : normalized);
+    const direct = collapseDotSegments(normalized);
+    const exact = index.get(`${combined}.md`)
+      ?? index.get(combined)
+      ?? index.get(`${direct}.md`)
+      ?? index.get(direct);
     if (exact) return exact;
+    const combinedLower = `${combined}.md`.toLocaleLowerCase();
+    const directLower = `${direct}.md`.toLocaleLowerCase();
+    const suffixLower = `/${directLower}`;
+    const byPath = index.all().find(note => {
+      const p = note.path.toLocaleLowerCase();
+      return p === combinedLower || p === directLower || p.endsWith(suffixLower);
+    });
+    if (byPath) return byPath;
   }
   const lower = normalized.toLocaleLowerCase();
   return index.all().find(note => !slash && (
@@ -141,8 +174,9 @@ function resolveLink(index: MetadataIndex, from: NoteMetadata, target: string): 
 
 export function suggestWikiTargets(notes: readonly NoteMetadata[], query: string, currentPath?: string): NoteMetadata[] {
   const needle = query.trim().toLocaleLowerCase();
+  const normalizedCurrent = currentPath ? normalizeNotePath(currentPath).toLocaleLowerCase() : '';
   return notes
-    .filter(note => note.path !== currentPath)
+    .filter(note => !normalizedCurrent || note.path.toLocaleLowerCase() !== normalizedCurrent)
     .map(note => {
       const names = [note.title, noteBasename(note.path), ...note.aliases];
       const score = names.some(name => name.toLocaleLowerCase() === needle) ? 0

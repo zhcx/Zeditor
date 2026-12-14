@@ -39,6 +39,18 @@ pub struct AdapterLaunchConfig<'a> {
     pub permission_bridge: Option<(&'a Path, &'a Path)>,
 }
 
+/// Windows 下剥离 `\\?\` 与 `\\?\UNC\` 扩展前缀，避免 cmd.exe 或子进程不识别 verbatim cwd。
+pub fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(stripped) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{stripped}"))
+    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(stripped)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, String> {
     let AdapterLaunchConfig {
         backend,
@@ -55,8 +67,9 @@ pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, St
         permission_bridge,
     } = config;
     let mut command = process::tokio_executable_command(executable)?;
+    let clean_cwd = strip_windows_verbatim_prefix(cwd);
     command
-        .current_dir(cwd)
+        .current_dir(&clean_cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -116,7 +129,7 @@ pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, St
                 .map_err(|error| format!("无法写入 Claude Code 审批配置：{error}"))?;
                 command.arg("--settings").arg(settings_path);
             }
-            command.arg(prompt_with_context(prompt, cwd, context_paths));
+            command.arg("--").arg(prompt_with_context(prompt, cwd, context_paths));
             AdapterProtocol::ClaudeJson
         }
         AgentBackendId::Codex => {
@@ -131,7 +144,7 @@ pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, St
             if let Some(value) = model.filter(|value| !value.is_empty()) {
                 command.args(["--model", value]);
             }
-            command.arg(prompt_with_context(prompt, cwd, context_paths));
+            command.arg("--").arg(prompt_with_context(prompt, cwd, context_paths));
             command.env(
                 "OPENCODE_CONFIG_CONTENT",
                 opencode_permissions(approval_mode, read_only).to_string(),
@@ -196,7 +209,7 @@ pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, St
                 command.args(["--session-id", value]);
             }
             command.arg("--json");
-            command.arg(prompt_with_context(prompt, cwd, context_paths));
+            command.arg("--").arg(prompt_with_context(prompt, cwd, context_paths));
             AdapterProtocol::DshJson
         }
     };
@@ -225,14 +238,18 @@ pub(crate) fn dsh_overlay(model: Option<&str>, reasoning_effort: Option<&str>) -
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or("workbuddy/deepseek-v4.1-flash");
+    // 使用 JSON 字符串编码（始终为合法 YAML 1.2 双引号标量），避免 Rust `{:?}` 产生非法 `\'` / `\u{...}` 转义。
+    let model_yaml = serde_json::to_string(model).unwrap_or_else(|_| "\"workbuddy/deepseek-v4.1-flash\"".to_string());
     let mut yaml = format!(
-        "- id: agent-default-model\n  config:\n    provider: magpie\n    model: {model:?}\n"
+        "- id: agent-default-model\n  config:\n    provider: magpie\n    model: {model_yaml}\n"
     );
     if let Some(effort) = reasoning_effort
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        yaml.push_str(&format!("    reasoningEffort: {effort:?}\n"));
+        if let Ok(effort_yaml) = serde_json::to_string(effort) {
+            yaml.push_str(&format!("    reasoningEffort: {effort_yaml}\n"));
+        }
     }
     yaml
 }

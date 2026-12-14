@@ -51,8 +51,8 @@ futures = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 
 [target.'cfg(windows)'.dependencies]
-# Explicit recycle-only flags; trash supplies portable listing/restoration.
-windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+# Explicit recycle-only flags + Job Object for agent process-tree cleanup; trash supplies portable listing/restoration.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_Shell"] }
 
 # Tauri 按此顺序签名：先签嵌套的辅助程序，再签应用主程序和 .app。
 # 主程序仍由与 package 同名的 zeditor 识别，不依赖声明顺序。

@@ -23,3 +23,13 @@ test('localizes editor context-menu actions and legacy English labels', () => {
   assert.equal(translateUiText('Dark Theme', 'zh-CN'), '深色主题');
   assert.equal(translateUiText('Light Theme', 'zh-TW'), '淺色主題');
 });
+
+test('ignores Object.prototype keys and falls back to entries.en for ja/ko', () => {
+  for (const key of ['toString', 'constructor', 'valueOf', 'hasOwnProperty']) {
+    for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'] as const) {
+      assert.equal(translateUiText(key, lang), key, `${key} in ${lang} should stay untouched`);
+    }
+  }
+  assert.equal(translateUiText('显示设置', 'ja'), translateUiText('显示设置', 'en'));
+  assert.equal(translateUiText('显示设置', 'ko'), translateUiText('显示设置', 'en'));
+});

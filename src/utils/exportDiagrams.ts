@@ -152,10 +152,15 @@ async function renderMermaidSvg(source: string, theme: MarkmapTheme): Promise<Di
     securityLevel: 'strict',
     theme: theme === 'dark' ? 'dark' : 'neutral',
   });
-  const { svg } = await mermaid.render(`zeditor-export-mermaid-${Date.now()}-${mermaidSequence++}`, source);
-  const parsed = parseSvg(sanitizeRenderedHtml(svg));
-  if (!parsed) throw new Error('生成的 SVG 无法解析。');
-  return finalizeSvg(parsed);
+  const renderId = `zeditor-export-mermaid-${Date.now()}-${mermaidSequence++}`;
+  try {
+    const { svg } = await mermaid.render(renderId, source);
+    const parsed = parseSvg(sanitizeRenderedHtml(svg));
+    if (!parsed) throw new Error('生成的 SVG 无法解析。');
+    return finalizeSvg(parsed);
+  } finally {
+    document.getElementById(`d${renderId}`)?.remove();
+  }
 }
 
 type TransformerInstance = InstanceType<typeof import('markmap-lib').Transformer>;

@@ -174,13 +174,15 @@ function checkReverseLinks(line: LineSpan, issues: MarkdownLintIssue[]): void {
 
 /* —— E05：强调标记内侧有空格（* 文字 * 不会渲染为斜体） —— */
 
-const SPACED_EMPHASIS = /(?<!\*)(\*{1,3})[ ]+([^*]*?\p{L}[^*]*?)[ ]+\1(?!\*)/gu;
+const SPACED_EMPHASIS = /(?<!\*)(\*{1,3})[ ]+([^\s*](?:[^*\r\n]*?[^\s*])?)[ ]+\1(?!\*)/gu;
+const HAS_LETTER = /\p{L}/u;
 
 function checkSpacedEmphasis(line: LineSpan, issues: MarkdownLintIssue[]): void {
   for (const segment of outsideCodeSpans(line.text)) {
     SPACED_EMPHASIS.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = SPACED_EMPHASIS.exec(segment.text)) !== null) {
+      if (!HAS_LETTER.test(match[2])) continue;
       const marker = match[1];
       const from = line.start + segment.start + match.index;
       issues.push({
@@ -198,7 +200,7 @@ function checkSpacedEmphasis(line: LineSpan, issues: MarkdownLintIssue[]): void 
 
 /* —— E02：表格列数不匹配 —— */
 
-const TABLE_DELIMITER = /^\s{0,3}\|?[\s:|-]*-[\s:|-]*\|?\s*$/;
+const TABLE_DELIMITER = /^\s{0,3}\|?(?:[ \t]*:?-{1,}:?[ \t]*\|)*[ \t]*:?-{1,}:?[ \t]*\|?[ \t]*$/;
 
 function splitTableRow(text: string): string[] {
   const cells: string[] = [];
