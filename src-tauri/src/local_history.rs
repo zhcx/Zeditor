@@ -168,9 +168,18 @@ impl LocalHistoryStore {
 
     pub fn list(&self, document_id: &str) -> Result<Vec<LocalHistoryEntry>, String> {
         let _guard = HISTORY_LOCK.lock().map_err(|_| "本地历史锁已损坏")?;
+        let dir = self.document_dir(document_id)?;
+        // 尚无历史目录时直接返回空列表，避免创建空目录阻断后续重命名 migrate。
+        if !dir.join("index.json").exists() {
+            return Ok(Vec::new());
+        }
         let mut index = self.read_index(document_id)?;
+        index.versions.sort_by_key(|entry| entry.created_at);
+        let before = index.versions.len();
         self.prune(document_id, &mut index)?;
-        self.write_index(document_id, &index)?;
+        if index.versions.len() != before {
+            self.write_index(document_id, &index)?;
+        }
         index
             .versions
             .sort_by_key(|entry| std::cmp::Reverse(entry.created_at));

@@ -10,7 +10,9 @@ use std::{
 };
 
 fn git(workdir: &Path, args: &[&str]) -> Result<String, String> {
+    // 禁用 core.quotepath：确保中文/非 ASCII 文件名在 diff/numstat 输出原始 UTF-8 而非八进制转义。
     let output = process::system_command("git")
+        .args(["-c", "core.quotepath=false"])
         .args(args)
         .current_dir(workdir)
         .output()

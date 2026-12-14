@@ -401,7 +401,10 @@ export class WysiwygSession {
       }
       return;
     }
-    if (this.pendingIndex !== null) this.scheduleWriteBack(this.pendingIndex);
+    if (this.pendingIndex !== null) {
+      this.renderInlineMarker(this.pendingIndex);
+      this.scheduleWriteBack(this.pendingIndex);
+    }
   }
 
   handleInput(index: number): void {
@@ -1041,6 +1044,11 @@ export class WysiwygSession {
     });
     if (next === block.source) return false;
     this.commit(block, next);
+    // 围栏代码块使用只读 <section>，退出编辑后不会触发 blur；必须清除 skipRenderIndex 以便立即重绘高亮与图表。
+    if (this.skipRenderIndex === index) {
+      this.skipRenderIndex = null;
+      this.emit();
+    }
     return true;
   }
 
@@ -1658,12 +1666,13 @@ export class WysiwygSession {
     }
   }
 
-  /** 元素内光标 → 块源码偏移。 */
+  /** 元素内折叠光标 → 块源码偏移；非折叠选区返回 null，交由浏览器删除选中内容。 */
   private caretOffsetInBlock(collected: CollectedBlock): number | null {
     const surface = this.accessors.getSurface();
     const selection = surface?.ownerDocument.getSelection();
     if (!surface || !selection || selection.rangeCount === 0) return null;
     const range = selection.getRangeAt(0);
+    if (!range.collapsed) return null;
     return this.containerOffsetOfPoint(collected, range.startContainer, range.startOffset);
   }
 

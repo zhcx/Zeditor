@@ -31,7 +31,7 @@ test('校对开关接线：设置键、设置面板与状态栏行为', async ()
   // 开启时即使 AI 助手未配置也发起请求（后端自动落到本地 Agent 后备）。
   // 选区校对使用 partial 模式，「从文档开头开始选」也会被识别为选区，
   // 避免上下文规则假阳性。
-  assert.match(aiStore, /!aiReady && !aiRequested/);
+  assert.match(aiStore, /if \(!aiRequested\)/);
   assert.match(aiStore, /const isPartial = baseOffset > 0 \|\| trimmedContent !== wholeTrimmed/);
   assert.match(aiStore, /lintMarkdown\(trimmedContent,\s*\{ partial: isPartial \}\)/);
 });

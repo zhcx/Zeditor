@@ -16,7 +16,7 @@ export function FileConflictDialog({ conflict, onReload, onOpenDiskCopy, onSaveC
   const [confirmedConflict, setConfirmedConflict] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
-  const dialogRef = useModalFocus<HTMLElement>(true, onClose);
+  const dialogRef = useModalFocus<HTMLElement>(true, () => { if (!busy) onClose(); });
   const diskExists = conflict.diskExists;
   const conflictKey = `${conflict.tabId}:${conflict.diskFileVersion?.sha256 || 'missing'}:${conflict.localContent}`;
   const confirmOverwrite = confirmedConflict === conflictKey;
@@ -44,7 +44,7 @@ export function FileConflictDialog({ conflict, onReload, onOpenDiskCopy, onSaveC
             <h2 id="file-conflict-title">文件在其他位置已更改</h2>
             <p title={conflict.path}>{conflict.path} · 自动保存已暂停</p>
           </div>
-          <button data-autofocus type="button" onClick={onClose} aria-label="返回编辑">返回编辑</button>
+          <button data-autofocus type="button" disabled={busy} onClick={onClose} aria-label="返回编辑">返回编辑</button>
         </header>
 
         <div className="file-conflict-columns">
@@ -64,13 +64,13 @@ export function FileConflictDialog({ conflict, onReload, onOpenDiskCopy, onSaveC
         {error?.key === conflictKey && <p className="file-conflict-error" role="alert">保存失败：{error.message}</p>}
 
         <footer className="file-conflict-actions">
-          <button type="button" onClick={onClose}>返回编辑并手动合并</button>
+          <button type="button" disabled={busy} onClick={onClose}>返回编辑并手动合并</button>
           <span className="file-conflict-spacer" />
-          <button type="button" onClick={onSaveCopy}>另存我的版本…</button>
-          {conflict.diskContent !== null && <button type="button" onClick={onOpenDiskCopy}>在新标签页打开磁盘版本</button>}
+          <button type="button" disabled={busy} onClick={onSaveCopy}>另存我的版本…</button>
+          {conflict.diskContent !== null && <button type="button" disabled={busy} onClick={onOpenDiskCopy}>在新标签页打开磁盘版本</button>}
           {conflict.diskContent !== null
-            ? <button type="button" onClick={onReload}>重新载入磁盘版本</button>
-            : !diskExists && <button type="button" onClick={onReload}>保留本地版本并另存</button>}
+            ? <button type="button" disabled={busy} onClick={onReload}>重新载入磁盘版本</button>
+            : !diskExists && <button type="button" disabled={busy} onClick={onReload}>保留本地版本并另存</button>}
           {conflict.diskContent !== null && (
             <button className="file-conflict-overwrite" type="button" disabled={busy} onClick={() => { void confirmAndOverwrite(); }}>
               {busy ? '正在保存…' : confirmOverwrite ? '再次确认：覆盖磁盘文件' : '审阅后覆盖磁盘文件'}

@@ -150,7 +150,7 @@ function observeHandleMeasure(target: Element, measure: () => void) {
 
 const WysiwygBlockView = memo(function WysiwygBlockView({
   index, kind, source, startLine, editable, skipRender, renderRevision, documentPath, workflowViewerEnabled,
-  scrollRoot, theme, foldKey, folded, foldIndentation, onToggleFold, registerElement, onInput, onBlurBlock,
+  scrollRoot, theme, foldKey, folded, foldIndentation, onToggleFold, registerElement, onBlurBlock,
   onCommitCode, onUndoHistory, onRedoHistory, onInlineClick, onApplyBlockSource, onSourceDraftChange, onEndSourceEditing, onDeleteBlock, onInsertAfter, onMove, onDuplicate, onRetype, count,
 }: WysiwygBlockViewProps) {
   const hostRef = useRef<HTMLElement>(null);
@@ -377,7 +377,6 @@ const WysiwygBlockView = memo(function WysiwygBlockView({
         suppressContentEditableWarning
         spellCheck={false}
         onInput={() => { foldCacheRef.current = { key: '', items: [] }; }}
-        onFocus={(event) => { if (kind === 'table' && (event.target as Element).closest('td,th')) onInput(index); }}
         onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onBlurBlock(index, event.relatedTarget as Node | null); }}
         onClick={(event) => {
           if (toggleListFoldAt(event)) return;
@@ -468,7 +467,13 @@ export function WysiwygEditor() {
   const pendingRevealRef = useRef<number | null>(null);
   const sourceDraftsRef = useRef(new Map<number, BlockSourceDraftLocation & { draft: string }>());
   const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
-  const theme = document.documentElement.dataset.theme || 'dark';
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
+  useEffect(() => {
+    const syncTheme = () => setTheme(document.documentElement.dataset.theme || 'dark');
+    syncTheme();
+    window.addEventListener('zeditor-theme-change', syncTheme);
+    return () => window.removeEventListener('zeditor-theme-change', syncTheme);
+  }, []);
   const [initialView] = useState(() => activeTabId ? editorViewMemory.peek(activeTabId, 'wysiwyg') : undefined);
   const initialViewRestored = useRef(false);
   const cancelInitialViewRestore = useCallback(() => {
@@ -807,21 +812,29 @@ export function WysiwygEditor() {
       decorations.push({ id: `comment-${comment.id}`, from: comment.from, to: comment.to, kind: comment.stale ? 'comment-stale' : 'comment', text: comment.quote });
     }
     controller.setReviewDecorations(decorations);
+    const hasGhost = Boolean(ghostText && ghostText.tabId === activeTabId);
     const syncGhost = () => {
+      if (!hasGhost || !ghostText) {
+        controller.setGhostText?.(null);
+        return;
+      }
       const selection = controller.getSelection();
-      const valid = ghostText && ghostText.tabId === activeTabId && ghostText.revision === controller.getRevision?.()
+      const valid = ghostText.tabId === activeTabId && ghostText.revision === controller.getRevision?.()
         && selection.empty && selection.from === ghostText.anchor && selection.to === ghostText.anchor;
       controller.setGhostText?.(valid ? { anchor: ghostText.anchor, text: ghostText.text, revision: ghostText.revision } : null);
     };
     syncGhost();
     const ownerDocument = controller.scrollDOM.ownerDocument;
-    ownerDocument.addEventListener('selectionchange', syncGhost);
-    const unsubscribe = controller.onScroll(() => {
-      controller.setReviewDecorations?.(decorations);
-      syncGhost();
-    });
+    // 仅存在幽灵文本建议时才监听 selectionchange，避免每次击键和 IME 期间误触发 getSelection -> flushWriteBack。
+    if (hasGhost) ownerDocument.addEventListener('selectionchange', syncGhost);
+    const unsubscribe = (decorations.length > 0 || hasGhost)
+      ? controller.onScroll(() => {
+        if (decorations.length > 0) controller.setReviewDecorations?.(decorations);
+        if (hasGhost) syncGhost();
+      })
+      : () => undefined;
     return () => {
-      ownerDocument.removeEventListener('selectionchange', syncGhost);
+      if (hasGhost) ownerDocument.removeEventListener('selectionchange', syncGhost);
       unsubscribe();
     };
   }, [activeTabId, content, snapshot.version, pendingEdit, ghostText, reviewComments, reviewDocumentKey]);
@@ -1047,7 +1060,12 @@ export function WysiwygEditor() {
       }
     }
     const index = blockIndexFromEvent(event.nativeEvent);
-    if (index !== null) session.markComposing(composing, index);
+    if (index !== null) {
+      session.markComposing(composing, index);
+    } else if (!composing) {
+      // compositionend 时即便事件目标漂移也必须复位 composing，防止后续所有输入被静默吞掉。
+      session.markComposing(false);
+    }
     // 中文输入法组合结束时 WebKit 不一定再派发一次普通 input 事件，显式补一次调度。
     if (!composing) scheduleCompanion(index ?? undefined);
   }, [blockIndexFromEvent, scheduleCompanion, session]);

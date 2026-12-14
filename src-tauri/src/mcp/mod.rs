@@ -123,7 +123,7 @@ impl McpBridge {
                 tokio::select! {
                     _ = shutdown_rx.recv() => break,
                     accepted = listener.accept() => {
-                        let Ok((stream, _)) = accepted else { break };
+                        let Ok((stream, _)) = accepted else { continue };
                         let app = app.clone();
                         let pending = pending.clone();
                         let token = token.clone();
@@ -188,7 +188,8 @@ async fn handle_connection(
                             message: "认证失败：桥接令牌不匹配".to_string(),
                         })
                         .unwrap_or_default();
-                        let _ = write_tx.send(Message::Text(err));
+                        let _ = writer.send(Message::Text(err)).await;
+                        let _ = writer.close().await;
                         return;
                     }
                     let ok = serde_json::to_string(&BridgeFrame::HelloOk {
@@ -204,7 +205,8 @@ async fn handle_connection(
                         message: "首帧必须是 Hello 认证".to_string(),
                     })
                     .unwrap_or_default();
-                    let _ = write_tx.send(Message::Text(err));
+                    let _ = writer.send(Message::Text(err)).await;
+                    let _ = writer.close().await;
                     return;
                 }
             }

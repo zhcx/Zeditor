@@ -23,6 +23,17 @@ function systemPrefersDark(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
+/** 订阅系统明暗色板变化，返回取消订阅函数（供 ActivityBar / App 共享）。 */
+export function subscribeSystemTheme(listener: (prefersDark: boolean) => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => undefined;
+  }
+  const query = window.matchMedia('(prefers-color-scheme: dark)');
+  const onChange = (event: MediaQueryListEvent) => listener(event.matches);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+
 /**
  * 把任意设置值（'system' / 'dark' / 'light' / 主题 id / 历史遗留 id）
  * 归一化为已注册的主题 id。

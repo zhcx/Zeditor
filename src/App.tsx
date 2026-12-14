@@ -356,6 +356,8 @@ function App() {
     }
 
     try {
+      // 关闭/退出/安装更新前先冲刷所见即所得防抖与块源码草稿，避免挂起编辑未落入 store 导致绕过保存提示。
+      useAppStore.getState().editorView?.flushPendingEdits?.();
       const result = await guardWindowClose(useAppStore.getState().tabs, {
         promptAction: promptUnsavedChanges,
         getTabs: () => useAppStore.getState().tabs,

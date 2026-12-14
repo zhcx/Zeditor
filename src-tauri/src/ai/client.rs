@@ -675,15 +675,10 @@ pub async fn proofread(
 
     let chunks = split_proofread_chunks(content);
     let data: serde_json::Value = if chunks.len() <= 1 {
-        // 单块（短文档）没有分块可回退：瞬时故障按「无结果」处理，不打扰用户；
-        // 确定性失败则如实上报。
+        // 与多块路径保持一致：瞬时故障如实返回错误，不返回空数组伪装成「校对完成，未发现问题」。
         let result = match proofread_chunk(content, settings).await {
             ChunkOutcome::Items(items) => items,
-            ChunkOutcome::Transient(error) => {
-                eprintln!("proofread: transient error, returning empty array: {error}");
-                Vec::new()
-            }
-            ChunkOutcome::Fatal(error) => return Err(error),
+            ChunkOutcome::Transient(error) | ChunkOutcome::Fatal(error) => return Err(error),
         };
         serde_json::Value::Array(result)
     } else {
@@ -1339,9 +1334,20 @@ fn clean_companion_line(line: &str) -> Option<String> {
         Some(line)
     }
 }
+/// CJK-aware 输出 token 预算估算：中文 1 字符约 1.2~1.5 token，避免按拉丁文 chars/2 导致长文静默截断。
+fn estimate_text_output_tokens(content: &str, scale: usize, min: u32, max: u32) -> u32 {
+    let mut weight = 0usize;
+    for ch in content.chars() {
+        weight += if ch.is_ascii() { 1 } else { 3 };
+    }
+    // ASCII ~0.5 token/char, 非 ASCII ~1.5 token/char
+    let estimated = ((weight * scale) / 2) as u32;
+    estimated.clamp(min, max)
+}
+
 pub async fn rewrite(content: &str, settings: &AISettings) -> Result<AIResponse, String> {
     let prompt = get_prompt(PromptAction::Rewrite, content, None, settings);
-    let max_tokens = Some(((content.chars().count() / 2) as u32).clamp(400, 1800));
+    let max_tokens = Some(estimate_text_output_tokens(content, 1, 600, 8192));
     let result = call_api(prompt, settings, max_tokens, None).await?;
 
     Ok(AIResponse {
@@ -1357,7 +1363,7 @@ pub async fn translate(
     settings: &AISettings,
 ) -> Result<AIResponse, String> {
     let prompt = get_prompt(PromptAction::Translate, content, target_lang, settings);
-    let max_tokens = Some(((content.chars().count() / 2) as u32).clamp(400, 1800));
+    let max_tokens = Some(estimate_text_output_tokens(content, 1, 600, 8192));
     let result = call_api(prompt, settings, max_tokens, Some(0.2)).await?;
 
     Ok(AIResponse {
@@ -1408,7 +1414,7 @@ async fn run_text_action(
     } else {
         1
     };
-    let max_tokens = Some((((content.chars().count() * scale) as u32) / 2).clamp(400, 4000));
+    let max_tokens = Some(estimate_text_output_tokens(content, scale, 600, 8192));
     let result = call_api(prompt, settings, max_tokens, temperature).await?;
 
     Ok(AIResponse {
@@ -1947,9 +1953,17 @@ struct ModelInfo {
     id: String,
 }
 
-pub async fn fetch_models(api_key: &str, api_endpoint: &str) -> Result<Vec<String>, String> {
+pub async fn fetch_models(
+    api_key: &str,
+    api_endpoint: &str,
+    provider: Option<&str>,
+) -> Result<Vec<String>, String> {
     let base_url = api_endpoint.trim_end_matches('/').to_string();
     let url = format!("{}/models", base_url);
+    let is_anthropic = provider
+        .map(|p| p.eq_ignore_ascii_case("anthropic"))
+        .unwrap_or(false)
+        || base_url.to_ascii_lowercase().contains("anthropic.com");
 
     // 与 send_request 保持一致：先按首选客户端（可能经由系统代理）请求，
     // 传输层失败时再试一次绕过代理的直连，避免残留的失效代理让
@@ -1965,13 +1979,15 @@ pub async fn fetch_models(api_key: &str, api_endpoint: &str) -> Result<Vec<Strin
     let mut last_error = String::new();
     let mut response = None;
     for (client, is_direct) in candidates {
-        match client
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", api_key))
-            .header("Content-Type", "application/json")
-            .send()
-            .await
-        {
+        let mut req = client.get(&url).header("Content-Type", "application/json");
+        if is_anthropic {
+            req = req
+                .header("x-api-key", api_key)
+                .header("anthropic-version", "2023-06-01");
+        } else if !api_key.is_empty() {
+            req = req.header("Authorization", format!("Bearer {}", api_key));
+        }
+        match req.send().await {
             Ok(res) => {
                 if is_direct {
                     PREFER_DIRECT.store(true, Ordering::Relaxed);

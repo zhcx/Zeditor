@@ -223,22 +223,21 @@ export function MarkmapViewer({ source, embedded, title }: MarkmapViewerProps) {
   return (
     <figure className={`markmap-container${embedded ? ' is-embedded' : ''}`}>
       <figcaption>Markmap 思维导图</figcaption>
-      {status === 'error' ? (
+      {status === 'error' && (
         <div className="markmap-error">
           <strong>思维导图渲染失败</strong>
           <span>{errorMessage}</span>
           <pre>{source}</pre>
         </div>
-      ) : (
-        <div className="markmap-canvas">
-          <svg ref={svgRef} className="markmap-svg" role="img" aria-label="思维导图" />
-          {status === 'loading' && <div className="markmap-loading">正在渲染思维导图…</div>}
-          <div className="markmap-actions">
-            <button type="button" onClick={fitView} disabled={status !== 'ready'}>适应视图</button>
-            <button type="button" onClick={() => void exportPng()} disabled={status !== 'ready'}>导出 PNG</button>
-          </div>
-        </div>
       )}
+      <div className="markmap-canvas" style={status === 'error' ? { display: 'none' } : undefined}>
+        <svg ref={svgRef} className="markmap-svg" role="img" aria-label="思维导图" />
+        {status === 'loading' && <div className="markmap-loading">正在渲染思维导图…</div>}
+        <div className="markmap-actions">
+          <button type="button" onClick={fitView} disabled={status !== 'ready'}>适应视图</button>
+          <button type="button" onClick={() => void exportPng()} disabled={status !== 'ready'}>导出 PNG</button>
+        </div>
+      </div>
       {notice && <span className="markmap-notice">{notice}</span>}
     </figure>
   );

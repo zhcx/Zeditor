@@ -102,23 +102,23 @@ export const DEFAULT_DARK_THEME_ID = 'dark';
 export const SYSTEM_THEME = 'system';
 
 // ── 明亮 Clean Paper ─────────────────────────────────────────────
-// 冷调纸白：画布纯白，外壳/面板用带蓝调的浅灰（石板系），文字 #1E293B 石板黑，
-// 强调蓝 #2563EB（与状态色同属一个冷色谱系，整体克制）。
+// 中性纸白：画布纯白 #FFFFFF，外壳 #F6F7F9 与侧栏 #F8F9FB 形成克制层级，
+// 文字 #1E293B 石板黑、弱化文字 #5B6B80（面板上对比度 > 5.1:1），强调蓝 #2563EB。
 const lightBase: Record<string, string> = {
-  'bg-app': '#F5F7FA',
-  'bg-shell': '#F3F5F8',
-  'bg-panel': '#F8FAFC',
+  'bg-app': '#F6F7F9',
+  'bg-shell': '#F2F4F7',
+  'bg-panel': '#F8F9FB',
   'bg-document': '#FFFFFF',
   'bg-elevated': '#FFFFFF',
-  'bg-tertiary': '#EEF2F7',
+  'bg-tertiary': '#ECEFF4',
   'surface-raised': '#FFFFFF',
-  'surface-subtle': '#F8FAFC',
-  'surface-muted': '#EDF1F6',
+  'surface-subtle': '#F8F9FB',
+  'surface-muted': '#ECEFF4',
   'text-primary': '#1E293B',
   'text-secondary': '#475569',
-  'text-muted': '#64748B',
-  'border': '#DCE3EC',
-  'border-strong': '#B8C4D3',
+  'text-muted': '#5B6B80',
+  'border': '#DFE4EC',
+  'border-strong': '#B8C3D2',
   'brand-color': '#1D4ED8',
   'accent-color': '#2563EB',
   'accent-hover': '#1D4ED8',
@@ -126,7 +126,7 @@ const lightBase: Record<string, string> = {
   'warning-color': '#B66A16',
   'danger-color': '#C24150',
   'info-color': '#2563EB',
-  'code-bg': '#EEF2F7',
+  'code-bg': '#F1F4F8',
   'code-text': '#1E293B',
   'code-title': '#1D4ED8',
   'overlay-bg': 'rgba(15, 23, 42, .28)',
@@ -134,23 +134,23 @@ const lightBase: Record<string, string> = {
 };
 
 // ── 深色 Midnight Slate ──────────────────────────────────────────
-// 深夜蓝灰：画布 #111827，外壳/面板逐层抬升（#151E2D → #182233 → #202D40），
-// 文本 #E5EDF7 高可读，强调亮蓝 #60A5FA（暗底上保证对比度）。
+// 四级深色色阶：外壳 #0F172A → 侧栏外壳 #131C2E → 写作画布 #151E2E → 面板 #182234 → 浮层 #1F2B3F，
+// 明确区分窗口框架、写作区与浮层，文本 #E6EEF8 / 次级 #B8C5D6 / 弱化 #94A3B8 全量达 AA+。
 const darkBase: Record<string, string> = {
-  'bg-app': '#111827',
-  'bg-shell': '#151E2D',
-  'bg-panel': '#182233',
-  'bg-document': '#111827',
-  'bg-elevated': '#202D40',
+  'bg-app': '#0F172A',
+  'bg-shell': '#131C2E',
+  'bg-panel': '#182234',
+  'bg-document': '#151E2E',
+  'bg-elevated': '#1F2B3F',
   'bg-tertiary': '#263449',
-  'surface-raised': '#202D40',
-  'surface-subtle': '#182233',
+  'surface-raised': '#1F2B3F',
+  'surface-subtle': '#182234',
   'surface-muted': '#263449',
-  'text-primary': '#E5EDF7',
-  'text-secondary': '#B5C2D3',
-  'text-muted': '#91A0B5',
-  'border': '#2C3A4F',
-  'border-strong': '#45566E',
+  'text-primary': '#E6EEF8',
+  'text-secondary': '#B8C5D6',
+  'text-muted': '#94A3B8',
+  'border': '#2C3B52',
+  'border-strong': '#475A75',
   'brand-color': '#93C5FD',
   'accent-color': '#60A5FA',
   'accent-hover': '#93C5FD',
@@ -158,8 +158,8 @@ const darkBase: Record<string, string> = {
   'warning-color': '#FBBF24',
   'danger-color': '#F87171',
   'info-color': '#60A5FA',
-  'code-bg': '#1E293B',
-  'code-text': '#E5EDF7',
+  'code-bg': '#1D283A',
+  'code-text': '#E6EEF8',
   'code-title': '#93C5FD',
   'overlay-bg': 'rgba(2, 6, 23, .60)',
   'font-reading': '"Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif',
@@ -195,11 +195,18 @@ const DARK_SYNTAX: ThemeSyntax = {
   tag: '#67E8F9', attribute: '#F0ABFC', regexp: '#FDBA74',
 };
 
-/** rgba() 字符串：把 #rrggbb 转成指定透明度的 rgba（派生 alpha token 用）。 */
+/** rgba() 字符串：把 #rgb / #rrggbb 转成指定透明度的 rgba（派生 alpha token 用）。 */
 function withAlpha(hex: string, alpha: number): string {
   const value = hex.trim();
-  const match = /^#([0-9a-f]{6})$/i.exec(value);
-  if (!match) return value;
+  const shortMatch = /^#([0-9a-f]{3})$/i.exec(value);
+  const normalized = shortMatch
+    ? `#${shortMatch[1].split('').map((c) => c + c).join('')}`
+    : value;
+  const match = /^#([0-9a-f]{6})$/i.exec(normalized);
+  if (!match) {
+    console.warn(`[theme] withAlpha 收到非 hex 颜色，已回退安全透明色：${hex}`);
+    return `rgba(128, 128, 128, ${alpha})`;
+  }
   const int = parseInt(match[1], 16);
   const r = (int >> 16) & 255;
   const g = (int >> 8) & 255;

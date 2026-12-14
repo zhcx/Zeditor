@@ -241,6 +241,18 @@ fn main() {
             .and_then(|path| agent::run_permission_hook(&path));
         if let Err(error) = result {
             eprintln!("Zeditor permission bridge failed: {error}");
+            // 权限审批钩子异常时必须 fail-closed：输出显式拒绝并以非零码退出。
+            println!(
+                "{}",
+                serde_json::json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": format!("Zeditor permission bridge failed: {error}"),
+                    }
+                })
+            );
+            std::process::exit(2);
         }
         return;
     }

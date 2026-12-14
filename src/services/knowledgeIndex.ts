@@ -12,10 +12,18 @@ export class KnowledgeIndexService {
   private index = new MetadataIndex();
   private generation = 0;
   private scanning = false;
+  private completedScan = false;
   private invoker: Invoker;
 
   constructor(invoker: Invoker = invoke as Invoker) {
     this.invoker = invoker;
+  }
+
+  hasCompletedScan(): boolean { return this.completedScan; }
+  clear(): void {
+    this.cancel();
+    this.index = new MetadataIndex();
+    this.completedScan = false;
   }
 
   all(): NoteMetadata[] { return this.index.all(); }
@@ -104,6 +112,7 @@ export class KnowledgeIndexService {
     if (generation === this.generation) {
       this.index = next;
       this.scanning = false;
+      this.completedScan = true;
       return { scanned, errors, cancelled: false, truncated };
     }
     return { scanned, errors, cancelled: true, truncated };

@@ -17,6 +17,13 @@ pub async fn upload(file_path: &str, config: CloudinaryConfig) -> Result<String,
             "Cloudinary credentials not configured".into(),
         ));
     }
+    if !config
+        .cloud_name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(ImageError::Api("Invalid Cloudinary cloud_name".into()));
+    }
 
     let path = std::path::Path::new(file_path);
     let file_name = path
@@ -30,14 +37,15 @@ pub async fn upload(file_path: &str, config: CloudinaryConfig) -> Result<String,
     let folder = config.upload_folder.as_deref().unwrap_or("");
     let public_id = generate_public_id(path)?;
 
+    // Cloudinary Signed Upload 规范：字典序参数以 `&` 连接，末尾紧接 api_secret。
     let signature_string = if folder.is_empty() {
         format!(
-            "public_id={}timestamp={}{}",
+            "public_id={}&timestamp={}{}",
             public_id, timestamp, config.api_secret
         )
     } else {
         format!(
-            "folder={}public_id={}timestamp={}{}",
+            "folder={}&public_id={}&timestamp={}{}",
             folder, public_id, timestamp, config.api_secret
         )
     };

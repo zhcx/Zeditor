@@ -53,8 +53,15 @@ check('注册表含 明亮/深色 两套主题', () => {
   assert.equal(THEMES.length, 2, `注册表应有 2 个主题，实际 ${THEMES.length}`);
 });
 
-// 3. 文件 ↔ 注册表关键 token 一致（抽查 accent-color/text-color/bg-document，防文件与注册表漂移）。
-const KEY_TOKENS = ['accent-color', 'text-color', 'bg-document'];
+// 3. 文件 ↔ 注册表全部基础 token 一致（防文件与注册表漂移）。
+const KEY_TOKENS = [
+  'bg-app', 'bg-shell', 'bg-panel', 'bg-document', 'bg-elevated', 'bg-tertiary',
+  'surface-raised', 'surface-subtle', 'surface-muted',
+  'text-primary', 'text-secondary', 'text-muted', 'text-color',
+  'border', 'border-strong', 'brand-color', 'accent-color', 'accent-hover',
+  'success-color', 'warning-color', 'danger-color', 'info-color',
+  'code-bg', 'code-text', 'code-title',
+];
 const registryIdFor = (bundle, mode) => {
   const manifest = bundle.manifest;
   if (manifest.modes.length === 1) return manifest.id;
@@ -99,21 +106,46 @@ check('Markdown 渲染层 token', () => {
   }
 });
 
-// 6. 正文对比度 AA：凡 6 位 hex 的 text-color/bg-document，对比度 ≥ 4.5:1。
-check('正文对比度 AA', () => {
+// 6. 全文本类与语法色对比度 AA：正文/次级/弱化/状态文字及全部 11 语法色均须为 6 位 hex 且 ≥ 4.5:1。
+check('全文本与语法色对比度 AA', () => {
+  const docTextTokens = [
+    'text-color', 'text-secondary', 'accent-text', 'success-text', 'warning-text', 'danger-text',
+    'code-keyword', 'code-string', 'code-comment', 'code-number', 'code-operator',
+    'code-function', 'code-variable', 'code-type', 'code-tag', 'code-attribute', 'code-regexp',
+  ];
   let checked = 0;
   for (const theme of THEMES) {
-    const textVar = theme.vars['text-color'];
-    const bgVar = theme.vars['bg-document'];
-    if (!textVar || !bgVar) continue;
-    const text = parseHex(textVar);
-    const bg = parseHex(bgVar);
-    if (!text || !bg) continue; // 非 6 位 hex，跳过（无法计算）
-    const ratio = contrastRatio(text, bg);
-    assert.ok(ratio >= 4.5, `${theme.id} 正文对比度 ${ratio.toFixed(2)}:1 < 4.5:1`);
-    checked += 1;
+    const bg = parseHex(theme.vars['bg-document'] || '');
+    assert.ok(bg, `${theme.id} bg-document 必须为合法 6 位 hex`);
+    for (const token of docTextTokens) {
+      const fg = parseHex(theme.vars[token] || '');
+      assert.ok(fg, `${theme.id} --${token} 必须为合法 6 位 hex（实际：${theme.vars[token]}）`);
+      const ratio = contrastRatio(fg, bg);
+      assert.ok(ratio >= 4.5, `${theme.id} --${token} 对 bg-document 对比度 ${ratio.toFixed(2)}:1 < 4.5:1`);
+      checked += 1;
+    }
+    const panelBg = parseHex(theme.vars['bg-panel'] || '');
+    assert.ok(panelBg, `${theme.id} bg-panel 必须为合法 6 位 hex`);
+    for (const token of ['secondary-text', 'muted-text']) {
+      const fg = parseHex(theme.vars[token] || '');
+      assert.ok(fg, `${theme.id} --${token} 必须为合法 6 位 hex`);
+      const ratio = contrastRatio(fg, panelBg);
+      assert.ok(ratio >= 4.5, `${theme.id} --${token} 对 bg-panel 对比度 ${ratio.toFixed(2)}:1 < 4.5:1`);
+      checked += 1;
+    }
   }
-  assert.ok(checked >= 2, `参与对比度检查的主题过少（${checked}），可能颜色格式异常`);
+  assert.ok(checked >= 38, `参与对比度检查的色对过少（${checked}）`);
+});
+
+// 7. 明暗配对对称与互补检查。
+check('明暗配对对称互补', () => {
+  for (const theme of THEMES) {
+    assert.ok(theme.partner, `${theme.id} 缺少对偶主题 partner`);
+    const partner = getThemeById(theme.partner);
+    assert.ok(partner, `${theme.id} 的对偶主题 ${theme.partner} 不存在`);
+    assert.notEqual(partner.mode, theme.mode, `${theme.id} 与 ${partner.id} 应明暗互补`);
+    assert.equal(partner.partner, theme.id, `${theme.id} 与 ${partner.id} 应互为对偶`);
+  }
 });
 
 // 汇总并输出报告。

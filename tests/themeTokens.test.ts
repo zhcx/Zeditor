@@ -58,9 +58,9 @@ test('明亮↔深色主题复用 lightBase/darkBase 色值（vars={}）', () =>
   assert.equal(dark.mode, 'dark');
   assert.equal(light.partner, 'dark');
   assert.equal(dark.partner, 'light');
-  assert.equal(light.vars['bg-app'], '#F5F7FA');
+  assert.equal(light.vars['bg-app'], '#F6F7F9');
   assert.equal(light.vars['accent-color'], '#2563EB');
-  assert.equal(dark.vars['bg-app'], '#111827');
+  assert.equal(dark.vars['bg-app'], '#0F172A');
   assert.equal(dark.vars['accent-color'], '#60A5FA');
 });
 

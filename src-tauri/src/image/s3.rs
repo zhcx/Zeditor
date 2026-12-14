@@ -37,33 +37,51 @@ pub async fn upload(file_path: &str, config: S3Config) -> Result<String, ImageEr
         .ok_or_else(|| ImageError::Api("Image file has no valid name".into()))?
         .to_string();
 
-    let timestamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
-    let date = Utc::now().format("%Y%m%d").to_string();
+    let now = Utc::now();
+    let timestamp = now.format("%Y%m%dT%H%M%SZ").to_string();
+    let date = now.format("%Y%m%d").to_string();
 
     let object_key = match &config.custom_path {
-        Some(path) if !path.is_empty() => {
-            let path = path.trim_end_matches('/');
+        Some(path) if !path.trim_matches('/').is_empty() => {
+            let path = path.trim_matches('/');
             format!("{}/{}", path, file_name)
         }
         _ => file_name.clone(),
     };
+    let encoded_key = object_key
+        .split('/')
+        .map(|segment| urlencoding::encode(segment).into_owned())
+        .collect::<Vec<_>>()
+        .join("/");
 
     let scheme = if config.use_ssl { "https" } else { "http" };
-    let host = config
-        .endpoint
-        .replace("https://", "")
-        .replace("http://", "");
-    let url = format!("{}://{}/{}", scheme, host, object_key);
+    let endpoint_clean = config.endpoint.trim().trim_end_matches('/');
+    let host = endpoint_clean
+        .strip_prefix("https://")
+        .or_else(|| endpoint_clean.strip_prefix("http://"))
+        .or_else(|| endpoint_clean.strip_prefix("HTTPS://"))
+        .or_else(|| endpoint_clean.strip_prefix("HTTP://"))
+        .unwrap_or(endpoint_clean);
+    let bucket = config.bucket.trim().trim_matches('/');
+    // 正确纳入 bucket：若 endpoint 已含 bucket 前缀则不重复拼接，否则使用 path-style /{bucket}/{key}。
+    let (canonical_uri, url) = if host.starts_with(&format!("{bucket}.")) {
+        let uri = format!("/{encoded_key}");
+        (uri.clone(), format!("{scheme}://{host}{uri}"))
+    } else {
+        let encoded_bucket = urlencoding::encode(bucket);
+        let uri = format!("/{encoded_bucket}/{encoded_key}");
+        (uri.clone(), format!("{scheme}://{host}{uri}"))
+    };
 
     let content_type = get_content_type(&file_name);
     let payload_hash = hex::encode(Sha256::digest(&file_data));
 
     let canonical_request = build_canonical_request(
         "PUT",
-        &format!("/{}", object_key),
+        &canonical_uri,
         &timestamp,
         &config.region,
-        &host,
+        host,
         &content_type,
         &payload_hash,
     );
@@ -80,7 +98,7 @@ pub async fn upload(file_path: &str, config: S3Config) -> Result<String, ImageEr
     let client = http_client()?;
     let response = client
         .put(&url)
-        .header("Host", &host)
+        .header("Host", host)
         .header("Content-Type", &content_type)
         .header("x-amz-date", &timestamp)
         .header("x-amz-content-sha256", &payload_hash)

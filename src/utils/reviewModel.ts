@@ -182,8 +182,9 @@ export function decideReviewHunk(
   decision: ReviewDecision,
   currentContent = proposal.source.content,
   currentRevision = proposal.revision,
+  currentTabId?: string | null,
 ): { proposal: ReviewProposalLike; hunk: ReviewHunk; appliedContent: string | null } {
-  const validation = validateReviewProposal(proposal, currentContent, currentRevision);
+  const validation = validateReviewProposal(proposal, currentContent, currentRevision, currentTabId);
   if (!validation.ok) throw new Error(validation.reason);
   const hunk = remainingReviewHunks(proposal).find(item => item.id === hunkId);
   if (!hunk) throw new Error('此修改块已处理或不存在。');

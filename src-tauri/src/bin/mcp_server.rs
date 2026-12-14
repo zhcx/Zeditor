@@ -88,7 +88,13 @@ impl BridgeClient {
         write_tx
             .send(Message::Text(hello))
             .map_err(|_| "桥接写入通道已关闭")?;
-        match reader.next().await {
+        let handshake_frame = tokio::time::timeout(
+            Duration::from_secs(5),
+            reader.next(),
+        )
+        .await
+        .map_err(|_| "桥接握手等待响应超时".to_string())?;
+        match handshake_frame {
             Some(Ok(Message::Text(text))) => {
                 match serde_json::from_str::<protocol::BridgeFrame>(&text) {
                     Ok(protocol::BridgeFrame::HelloOk { version }) => {

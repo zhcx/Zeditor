@@ -137,8 +137,9 @@ impl S3Client {
         body: Option<Vec<u8>>,
         extra_headers: &[(&str, &str)],
     ) -> Result<reqwest::Response, String> {
-        let timestamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
-        let date = Utc::now().format("%Y%m%d").to_string();
+        let now = Utc::now();
+        let timestamp = now.format("%Y%m%dT%H%M%SZ").to_string();
+        let date = now.format("%Y%m%d").to_string();
         let hash = match &body {
             Some(bytes) => payload_hash(bytes),
             None => EMPTY_PAYLOAD_HASH.to_string(),

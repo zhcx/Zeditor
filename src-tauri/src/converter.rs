@@ -302,6 +302,13 @@ fn validate_metadata(metadata: &ModuleMetadata) -> Result<(), String> {
             target_triple()
         ));
     }
+    let version = Path::new(&metadata.version);
+    if metadata.version.trim().is_empty()
+        || version.components().count() != 1
+        || !matches!(version.components().next(), Some(Component::Normal(_)))
+    {
+        return Err("模块版本号无效。".into());
+    }
     let executable = Path::new(&metadata.executable);
     if executable.components().count() != 1
         || !matches!(executable.components().next(), Some(Component::Normal(_)))

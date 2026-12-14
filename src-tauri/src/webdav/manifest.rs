@@ -198,12 +198,7 @@ pub fn validate_manifest_namespace(
     if !is_strict_descendant(&expected.current_path, &remote_root) {
         return Err("Expected current path is outside the configured remote root".to_string());
     }
-    if expected.current_path == history_root
-        || expected
-            .current_path
-            .strip_prefix(&history_root)
-            .is_some_and(|suffix| suffix.starts_with('/'))
-    {
+    if is_path_in_history_case_insensitive(&expected.current_path, &history_root) {
         return Err("Expected current path must be outside WebDAV history".to_string());
     }
     validate_canonical_remote_path(&expected.manifest_path, "expected manifest path")?;
@@ -256,9 +251,21 @@ pub fn validate_manifest_namespace(
                 version.id
             ));
         }
+        if basename.to_ascii_lowercase().contains("%5c") {
+            return Err(format!(
+                "WebDAV version '{}' snapshot basename contains disallowed backslash encoding",
+                version.id
+            ));
+        }
     }
 
     Ok(())
+}
+
+fn is_path_in_history_case_insensitive(path: &str, history_root: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    let h = history_root.to_ascii_lowercase();
+    p == h || p.strip_prefix(&h).is_some_and(|suffix| suffix.starts_with('/'))
 }
 
 pub fn validate_index_namespace(index: &BackupIndex, remote_root: &str) -> Result<(), String> {
@@ -291,12 +298,7 @@ pub fn validate_index_namespace(index: &BackupIndex, remote_root: &str) -> Resul
                 entry.document_id
             ));
         }
-        if entry.current_path == history_root
-            || entry
-                .current_path
-                .strip_prefix(&history_root)
-                .is_some_and(|suffix| suffix.starts_with('/'))
-        {
+        if is_path_in_history_case_insensitive(&entry.current_path, &history_root) {
             return Err(format!(
                 "WebDAV index current path for '{}' must be outside history",
                 entry.document_id

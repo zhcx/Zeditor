@@ -79,7 +79,7 @@ export function Preview({ className, style, onScrollContainerReady, onContentRen
       // Avoid reparsing the entire preview on every theme switch. A full
       // render remains necessary only when rendered Mermaid SVG needs new
       // theme colors.
-      if (/```mermaid(?:\s|$)/i.test(contentRef.current)) {
+      if (/(?:```|~~~)[ \t]*mermaid(?:\s|$)/i.test(contentRef.current)) {
         setMermaidThemeVersion((version) => version + 1);
       }
     };

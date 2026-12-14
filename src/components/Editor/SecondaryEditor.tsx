@@ -3,6 +3,7 @@ import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
 import { loadMonaco } from './monacoLoader.ts';
 import { isCodeFile, resolveCodeLanguage } from '../../utils/codeLanguages.ts';
 import { ensureMonacoTheme } from '../../themes/monaco.ts';
+import { resolveThemePreference } from '../../themes/apply.ts';
 import { useAppStore } from '../../stores/appStore.ts';
 import { installWikiCompletionProvider, registerSecondaryWikiPath } from '../../utils/wikiCompletionProvider.ts';
 import { getFocusedSecondaryEditor, installEditorFocusTracking, setFocusedSecondaryEditor, type FocusedDocumentEditor } from '../../services/editorFocus.ts';
@@ -36,6 +37,8 @@ export function SecondaryEditor({ tabId, title, content, modified, path, onClose
   }, [tabId, saveTab, handleChange]);
   const [ready, setReady] = useState(false);
   const theme = useAppStore(state => state.settings.appearance.theme);
+  const themeOverrides = useAppStore(state => state.settings.appearance.theme_overrides);
+  const suppressingExternalSyncRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,7 +72,8 @@ export function SecondaryEditor({ tabId, title, content, modified, path, onClose
       model.updateOptions(isCodeFile(initialPath)
         ? { tabSize: 4, indentSize: 4, insertSpaces: true }
         : { tabSize: 2, indentSize: 2 });
-      const resolvedTheme = ensureMonacoTheme(monaco, useAppStore.getState().settings.appearance.theme);
+      const appearance = useAppStore.getState().settings.appearance;
+      const resolvedTheme = ensureMonacoTheme(monaco, resolveThemePreference(appearance.theme), appearance.theme_overrides);
       const editor = monaco.editor.create(hostRef.current, {
         model,
         theme: resolvedTheme,
@@ -83,6 +87,7 @@ export function SecondaryEditor({ tabId, title, content, modified, path, onClose
       });
       editorRef.current = editor;
       changeDisposer = model.onDidChangeContent(() => {
+        if (suppressingExternalSyncRef.current) return;
         handleChange(model!.getValue());
       });
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, saveSecondary);
@@ -110,12 +115,20 @@ export function SecondaryEditor({ tabId, title, content, modified, path, onClose
         ownedModel.dispose();
         ownedModel = null;
       }
+      registerSecondaryWikiPath(tabId, null);
     };
   }, [tabId, saveSecondary, handleChange]);
 
   useEffect(() => {
     const model = modelRef.current;
-    if (model && model.getValue() !== content) model.setValue(content);
+    if (model && model.getValue() !== content) {
+      suppressingExternalSyncRef.current = true;
+      try {
+        model.setValue(content);
+      } finally {
+        suppressingExternalSyncRef.current = false;
+      }
+    }
     // 另存为改扩展名或分栏切换到代码文件时刷新语言与缩进。
     const language = resolveCodeLanguage(path);
     if (model && monacoRef.current && model.getLanguageId() !== language) {
@@ -130,10 +143,21 @@ export function SecondaryEditor({ tabId, title, content, modified, path, onClose
   }, [content, path, tabId, ready]);
 
   useEffect(() => {
-    void loadMonaco().then(monaco => {
-      monaco.editor.setTheme(ensureMonacoTheme(monaco, theme));
-    });
-  }, [theme]);
+    let cancelled = false;
+    const syncTheme = () => {
+      void loadMonaco().then(monaco => {
+        if (cancelled) return;
+        const appearance = useAppStore.getState().settings.appearance;
+        monaco.editor.setTheme(ensureMonacoTheme(monaco, resolveThemePreference(appearance.theme), appearance.theme_overrides));
+      });
+    };
+    syncTheme();
+    window.addEventListener('zeditor-theme-change', syncTheme);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('zeditor-theme-change', syncTheme);
+    };
+  }, [theme, themeOverrides]);
 
   return (
     <section className="secondary-editor-pane" aria-label={`分栏编辑：${title}`}>

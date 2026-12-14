@@ -16,6 +16,7 @@ import {
 
 const isTauriRuntime = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 let eventUnlisten: UnlistenFn | null = null;
+let listenInitializing: Promise<void> | null = null;
 let historyVersionsSequence = 0;
 
 export interface WebDavStoreState {
@@ -84,11 +85,18 @@ export const useWebDavStore = create<WebDavStoreState>((set, get) => ({
       return;
     }
     if (!eventUnlisten) {
-      eventUnlisten = await listen<WebDavSyncEvent>('webdav-sync-status', ({ payload }) => {
-        // Both providers share the sync-status channel; keep only WebDAV events.
-        if (payload.provider !== 'webdav') return;
-        set((state) => reduceEventIntoStore(state, payload));
-      });
+      if (!listenInitializing) {
+        listenInitializing = listen<WebDavSyncEvent>('webdav-sync-status', ({ payload }) => {
+          // Both providers share the sync-status channel; keep only WebDAV events.
+          if (payload.provider !== 'webdav') return;
+          set((state) => reduceEventIntoStore(state, payload));
+        }).then((unlisten) => {
+          eventUnlisten = unlisten;
+        }).finally(() => {
+          listenInitializing = null;
+        });
+      }
+      await listenInitializing;
     }
     set({ phase: settings.enabled ? 'idle' : 'disabled' });
     if (settings.enabled) {
@@ -102,9 +110,10 @@ export const useWebDavStore = create<WebDavStoreState>((set, get) => ({
 
   setCurrentDocument: (path) => {
     const state = get();
-    const tracking = state.documentId !== '';
-    if (tracking && path !== null) return;
-    set({ documentId: path ?? '', localPath: path ?? '', phase: path ? state.phase : 'idle' });
+    const nextPath = path ?? '';
+    if (state.localPath === nextPath) return;
+    // documentId 为后端 24 位 SHA-256 摘要而非本地路径；切文档时清空 documentId 以允许后续同步事件绑定。
+    set({ documentId: '', localPath: nextPath, phase: nextPath ? 'idle' : 'idle', error: '' });
   },
 
   retry: async (settings) => {
@@ -118,14 +127,15 @@ export const useWebDavStore = create<WebDavStoreState>((set, get) => ({
 
   loadDocuments: async (settings) => {
     if (!isTauriRuntime()) return;
-    set({ historyLoading: true });
+    set({ historyLoading: true, historyError: '' });
     try {
       const documents = await invoke<WebDavDocumentSummary[]>('webdav_list_documents', {
         settings,
       });
       set({ documents, historyLoading: false });
     } catch (error) {
-      set({ error: String(error).slice(0, 240), historyLoading: false });
+      const msg = String(error).slice(0, 240);
+      set({ error: msg, historyError: msg, historyLoading: false });
     }
   },
 

@@ -1,6 +1,7 @@
 import { AppIcon } from '../Icons/AppIcon';
 import type { IconName } from '../Icons/iconGeometry';
 import { useEffect, useRef, useState } from 'react';
+import { subscribeSystemTheme } from '../../themes/apply';
 
 export type ActivityView = 'explorer' | 'search' | 'review' | 'history';
 
@@ -36,8 +37,14 @@ function ActivityIcon({ name }: { name: 'explorer' | 'search' | 'review' | 'hist
 export function ActivityBar({ activeView, sidebarVisible, chatbotVisible, settingsOpen, immersive, zen, wysiwyg, sourceOnly, theme, onSelectView, onOpenChat, onOpenSettings, onToggleTheme, onSelectSplit, onSelectWysiwyg, onSelectImmersive, onSelectZen, onExitImmersive, toolbarPinned, onToggleToolbar }: ActivityBarProps) {
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const modePickerRef = useRef<HTMLDivElement>(null);
+  const [systemDark, setSystemDark] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false,
+  );
+  useEffect(() => subscribeSystemTheme(setSystemDark), []);
   const isDark = theme === 'system'
-    ? window.matchMedia('(prefers-color-scheme: dark)').matches
+    ? systemDark
     : theme === 'dark' || theme.endsWith('-dark');
 
   useEffect(() => {

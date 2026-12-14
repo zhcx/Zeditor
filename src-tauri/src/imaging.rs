@@ -111,34 +111,69 @@ fn resolve_image_src(
     let source = unescape_image_attribute(src);
     let path = source.split(['?', '#']).next()?;
     let decoded = urlencoding::decode(path).ok()?;
-    if decoded.starts_with(['\\']) || decoded.starts_with("//") || decoded.contains("://") {
+    if decoded.starts_with(['\\', '/'])
+        || decoded.contains("://")
+        || decoded.contains('\0')
+    {
         return None;
     }
     let p = std::path::Path::new(decoded.as_ref());
-    let resolved = if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        let base_dir = base_dir?;
-        base_dir.join(p)
-    };
-    let cache_key = std::fs::canonicalize(&resolved).unwrap_or(resolved);
+    if p.is_absolute() {
+        return None;
+    }
+    // 严格限定在文档所在目录内部，防止不可信 Markdown 通过绝对路径、../ 或符号链接内嵌敏感文件。
+    let base_dir = base_dir?;
+    let canonical_base = std::fs::canonicalize(base_dir).ok()?;
+    let resolved = base_dir.join(p);
+    let cache_key = std::fs::canonicalize(&resolved).ok()?;
+    if !cache_key.starts_with(&canonical_base) {
+        return None;
+    }
 
     if let Some(cached) = image_cache.get(&cache_key) {
         return cached.clone();
     }
 
-    if !cache_key.exists() {
+    // 仅允许图片扩展名且限制单图 ≤ 20 MiB，防止非图片读取与 OOM。
+    let ext = cache_key
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "bmp" | "ico" | "avif"
+    ) {
         image_cache.insert(cache_key, None);
         return None;
     }
 
-    let data = match std::fs::read(&cache_key) {
-        Ok(data) => data,
+    const MAX_EMBED_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+    let file = match std::fs::File::open(&cache_key) {
+        Ok(file) => file,
         Err(_) => {
             image_cache.insert(cache_key, None);
             return None;
         }
     };
+    let meta = match file.metadata() {
+        Ok(meta) if meta.is_file() && meta.len() <= MAX_EMBED_IMAGE_BYTES => meta,
+        _ => {
+            image_cache.insert(cache_key, None);
+            return None;
+        }
+    };
+    let mut data = Vec::with_capacity(meta.len() as usize);
+    use std::io::Read;
+    if file
+        .take(MAX_EMBED_IMAGE_BYTES + 1)
+        .read_to_end(&mut data)
+        .is_err()
+        || data.len() as u64 > MAX_EMBED_IMAGE_BYTES
+    {
+        image_cache.insert(cache_key, None);
+        return None;
+    }
     let mime = guess_mime(&cache_key);
     let data_url = format!(
         "data:{};base64,{}",

@@ -616,14 +616,23 @@ pub async fn agent_start_turn(
     };
 
     {
-        let mut session = runtime.session.lock().await;
+        let session = runtime.session.lock().await;
         if session.backend != request.backend {
             return Err("恢复会话时不能切换 Agent backend".into());
         }
         if session.workspace_root != root.to_string_lossy() {
             return Err("恢复会话时不能切换工作区".into());
         }
+    }
+    // 先完成可能失败的上下文组装与 CLI 探测，再将状态置为 Running，避免早退 `?` 永久死锁工作区。
+    let composed_prompt =
+        prompt_with_editor_context(&request.prompt, request.editor_context.as_ref())?;
+    probe_task
+        .await
+        .map_err(|error| format!("{} 探测失败：{error}", request.backend.label()))??;
+    {
         // 会话标题取首条提问自动生成；已有标题的会话不再改名。
+        let mut session = runtime.session.lock().await;
         if session
             .title
             .as_deref()
@@ -638,8 +647,7 @@ pub async fn agent_start_turn(
         session.updated_at = now();
         session.last_error = None;
     }
-    *runtime.prompt.lock().await =
-        prompt_with_editor_context(&request.prompt, request.editor_context.as_ref())?;
+    *runtime.prompt.lock().await = composed_prompt;
     *runtime.model.lock().await = request.model.clone();
     *runtime.profile.lock().await = request.profile.clone();
     *runtime.reasoning_effort.lock().await = request.reasoning_effort.clone();
@@ -647,11 +655,6 @@ pub async fn agent_start_turn(
     *runtime.turn_id.lock().await = Uuid::new_v4().to_string();
     *runtime.start_announced.lock().await = false;
     *runtime.executable.lock().await = Some(executable.clone());
-
-    // 与隔离工作区准备并行的探测到这里汇合（结果按 mtime 缓存，仅首次实际执行）。
-    probe_task
-        .await
-        .map_err(|error| format!("{} 探测失败：{error}", request.backend.label()))??;
     emit_progress(
         &app,
         &runtime.session.lock().await.id.clone(),
@@ -909,13 +912,19 @@ async fn spawn_turn(
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_millis(200)).await;
-            let result = {
+            let (has_child, result) = {
                 let mut child = monitor_runtime.child.lock().await;
-                child
+                let present = child.is_some();
+                let exited = child
                     .as_mut()
                     .and_then(|item| item.try_wait().ok())
-                    .flatten()
+                    .flatten();
+                (present, exited)
             };
+            // child 已被取消/丢弃/新回合接管而清空时立即退出监控，防止协程与 SessionRuntime 泄漏。
+            if !has_child {
+                break;
+            }
             if let Some(status) = result {
                 let current = monitor_runtime.session.lock().await.status;
                 if matches!(
@@ -1461,7 +1470,7 @@ async fn watch_permission_bridge(runtime: Arc<SessionRuntime>, app: AppHandle) {
                 if path.extension().and_then(|value| value.to_str()) != Some("request") {
                     continue;
                 }
-                if !seen.insert(path.clone()) {
+                if seen.contains(&path) {
                     continue;
                 }
                 let Ok(data) = fs::read_to_string(&path) else {
@@ -1470,6 +1479,8 @@ async fn watch_permission_bridge(runtime: Arc<SessionRuntime>, app: AppHandle) {
                 let Ok(value) = serde_json::from_str::<Value>(&data) else {
                     continue;
                 };
+                // 仅在完整 JSON 解析成功后才标记已见，防止写半截文件被永久跳过导致审批卡死 600 秒。
+                seen.insert(path.clone());
                 let raw = RawApproval {
                     backend_request_id: Value::Null,
                     kind: classify_permission(value.get("tool_name").and_then(Value::as_str)),

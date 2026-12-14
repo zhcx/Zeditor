@@ -14,8 +14,32 @@ export function computeDocumentRevision(content: string): string {
 }
 
 const normalizePath = (path: string): string => {
-  const unified = path.replace(/\//g, '\\');
-  const trimmed = unified.endsWith('\\') && unified.length > 3 ? unified.slice(0, -1) : unified;
+  const unified = path.trim().replace(/\//g, '\\');
+  if (!unified) return '';
+  // 词法归约 `.` 与 `..` 段，阻止 `D:\ws\..\..\secret.txt` 通过前缀校验。
+  const isUnc = unified.startsWith('\\\\');
+  const driveMatch = /^[a-z]:/i.exec(unified);
+  const rootPrefix = isUnc ? '\\\\' : driveMatch ? `${driveMatch[0].toLowerCase()}\\` : unified.startsWith('\\') ? '\\' : '';
+  const remainder = isUnc
+    ? unified.slice(2)
+    : driveMatch
+      ? unified.slice(2).replace(/^\\+/, '')
+      : unified.replace(/^\\+/, '');
+  const parts: string[] = [];
+  for (const segment of remainder.split('\\')) {
+    if (!segment || segment === '.') continue;
+    if (segment === '..') {
+      if (parts.length > 0 && parts[parts.length - 1] !== '..') {
+        parts.pop();
+      } else if (!rootPrefix) {
+        parts.push('..');
+      }
+      continue;
+    }
+    parts.push(segment);
+  }
+  const joined = `${rootPrefix}${parts.join('\\')}`;
+  const trimmed = joined.endsWith('\\') && joined.length > 3 ? joined.slice(0, -1) : joined;
   return trimmed.toLowerCase();
 };
 

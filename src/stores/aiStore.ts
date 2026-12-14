@@ -538,7 +538,7 @@ export const useAIStore = create<AIState>((set, get) => ({
     if (!proposal) return;
     const current = readCurrentReviewDocument();
     try {
-      const decision = decideReviewHunk(proposal, hunkId, 'accepted', current.content, current.revision);
+      const decision = decideReviewHunk(proposal, hunkId, 'accepted', current.content, current.revision, current.state.activeTabId);
       const hunk = decision.hunk;
       const roundProposal: AIEditProposal = {
         ...proposal,
@@ -581,7 +581,7 @@ export const useAIStore = create<AIState>((set, get) => ({
     if (!proposal) return;
     const current = readCurrentReviewDocument();
     try {
-      const decision = decideReviewHunk(proposal, hunkId, 'rejected', current.content, current.revision);
+      const decision = decideReviewHunk(proposal, hunkId, 'rejected', current.content, current.revision, current.state.activeTabId);
       const hunks = remainingReviewHunks(decision.proposal);
       const nextProposal: AIEditProposal = {
         ...decision.proposal,
@@ -682,40 +682,44 @@ export const useAIStore = create<AIState>((set, get) => ({
     const trimStartOffset = content.indexOf(trimmedContent);
     const resultOffset = baseOffset + Math.max(0, trimStartOffset);
 
-    if (!aiReady && !aiRequested) {
+    if (!aiRequested) {
       set({
         status: 'proofreading',
         statusMessage: baseOffset > 0 ? '正在检查选中文本...' : '正在检查 Markdown 语法...',
       });
-      // 选区校对（哪怕从文档开头开始选）只运行不依赖全文上下文的规则，
-      // 避免把片段误当全文产生跳级标题 / 断链等假阳性。
-      const wholeTrimmed = useAppStore.getState().content.trim();
-      const isPartial = baseOffset > 0 || trimmedContent !== wholeTrimmed;
-      const issues = lintMarkdown(trimmedContent, { partial: isPartial });
-      // 静态校对的结果与 AI 校对同构：带偏移的 ProofreadResult 列表，
-      // 可直接进入校对面板、编辑器装饰与「应用修复」链路。
-      const results: ProofreadResult[] = issues.map((issue) => ({
-        from: issue.from + resultOffset,
-        to: issue.to + resultOffset,
-        original: trimmedContent.slice(issue.from, issue.to),
-        suggestion: issue.suggestion,
-        type: 'markdown',
-        explanation: `[${issue.ruleId}] ${issue.message}`,
-      }));
-      // 链接检查与 Markdown 检查同时运行（对齐 VMark）：本地链接 / 图片目标
-      // 缺失时报 M001 / M002；结果合并后按文档顺序排列，索引与装饰位置一致。
-      if (settings.editor.check_local_links !== false) {
-        results.push(...await collectLinkCheckResults(trimmedContent, resultOffset));
-        results.sort((left, right) => left.from - right.from);
+      try {
+        // 选区校对（哪怕从文档开头开始选）只运行不依赖全文上下文的规则，
+        // 避免把片段误当全文产生跳级标题 / 断链等假阳性。
+        const wholeTrimmed = useAppStore.getState().content.trim();
+        const isPartial = baseOffset > 0 || trimmedContent !== wholeTrimmed;
+        const issues = lintMarkdown(trimmedContent, { partial: isPartial });
+        // 静态校对的结果与 AI 校对同构：带偏移的 ProofreadResult 列表，
+        // 可直接进入校对面板、编辑器装饰与「应用修复」链路。
+        const results: ProofreadResult[] = issues.map((issue) => ({
+          from: issue.from + resultOffset,
+          to: issue.to + resultOffset,
+          original: trimmedContent.slice(issue.from, issue.to),
+          suggestion: issue.suggestion,
+          type: 'markdown',
+          explanation: `[${issue.ruleId}] ${issue.message}`,
+        }));
+        // 链接检查与 Markdown 检查同时运行（对齐 VMark）：本地链接 / 图片目标
+        // 缺失时报 M001 / M002；结果合并后按文档顺序排列，索引与装饰位置一致。
+        if (settings.editor.check_local_links !== false) {
+          results.push(...await collectLinkCheckResults(trimmedContent, resultOffset));
+          results.sort((left, right) => left.from - right.from);
+        }
+        set({
+          status: 'success',
+          statusMessage: results.length > 0 ? `发现 ${results.length} 处问题` : '校对完成，未发现问题',
+          proofreadResults: results,
+          proofreadSnapshot,
+          errorCount: results.length,
+          proofreadPanelVisible: results.length > 0,
+        });
+      } catch (error) {
+        set({ status: 'error', statusMessage: `静态校对失败：${formatError(error)}` });
       }
-      set({
-        status: 'success',
-        statusMessage: results.length > 0 ? `发现 ${results.length} 处问题` : '校对完成，未发现问题',
-        proofreadResults: results,
-        proofreadSnapshot,
-        errorCount: results.length,
-        proofreadPanelVisible: results.length > 0,
-      });
       return;
     }
 
@@ -824,16 +828,20 @@ export const useAIStore = create<AIState>((set, get) => ({
       return;
     }
     set({ status: 'proofreading', statusMessage: '正在检查本地链接...' });
-    const trimStartOffset = Math.max(0, content.indexOf(trimmedContent));
-    const results = await collectLinkCheckResults(trimmedContent, trimStartOffset);
-    set({
-      status: 'success',
-      statusMessage: results.length > 0 ? `发现 ${results.length} 处问题` : '链接检查完成，未发现问题',
-      proofreadResults: results,
-      proofreadSnapshot: { activeTabId, content },
-      errorCount: results.length,
-      proofreadPanelVisible: results.length > 0,
-    });
+    try {
+      const trimStartOffset = Math.max(0, content.indexOf(trimmedContent));
+      const results = await collectLinkCheckResults(trimmedContent, trimStartOffset);
+      set({
+        status: 'success',
+        statusMessage: results.length > 0 ? `发现 ${results.length} 处问题` : '链接检查完成，未发现问题',
+        proofreadResults: results,
+        proofreadSnapshot: { activeTabId, content },
+        errorCount: results.length,
+        proofreadPanelVisible: results.length > 0,
+      });
+    } catch (error) {
+      set({ status: 'error', statusMessage: `链接检查失败：${formatError(error)}` });
+    }
   },
 
   requestCompanion: (override) => {
@@ -1240,8 +1248,13 @@ ${beforeText.slice(-2000)}`,
         return;
       }
 
-      const insertAt = Math.min(Math.max(target.insertAt, 0), appState.content.length);
+      const latestState = useAppStore.getState();
       if (genie.action === 'insert') {
+        if (latestState.activeTabId !== appState.activeTabId) {
+          set({ status: 'error', statusMessage: '标签页已切换，未向新文档插入精灵结果。' });
+          return;
+        }
+        const insertAt = Math.min(Math.max(target.insertAt, 0), latestState.content.length);
         get().proposeEdit({
           kind: genie.kind,
           reason: `AI 精灵「${genie.name}」：${genie.description || '生成内容'}。生成内容请人工复核。`,
@@ -1454,7 +1467,8 @@ ${beforeText.slice(-2000)}`,
       const requestArgs: Record<string, unknown> = {
         content: requestContent,
         context: JSON.stringify(history),
-        settings: resolveProjectAIRequestSettings(settings.ai, requestContent) ?? settings.ai,
+        // 保留 selection 选中的模型，避免无参二次调用把模型回退为默认配置。
+        settings: resolveProjectAIRequestSettings(settings.ai, requestContent, selection) ?? settings.ai,
         enableThinking: supportsThinking && effort !== 'off',
         requestId,
       };
@@ -1463,7 +1477,7 @@ ${beforeText.slice(-2000)}`,
       if (effort !== 'off') {
         const config = effortConfig[effort];
         requestArgs.temperature = config.temperature;
-        requestArgs.max_tokens = config.max_tokens;
+        requestArgs.maxTokens = config.max_tokens;
       }
 
       // Listen for reasoning chunks
@@ -1527,19 +1541,27 @@ ${beforeText.slice(-2000)}`,
       });
       unlisteners.push(unlistenDone);
 
+      // 若在注册监听器期间用户已停止/切换会话，直接中止而不发起孤儿流。
+      if (activeChatRequestId !== requestId) {
+        return;
+      }
+
       // Start streaming
       await invoke('ai_chat_streaming', requestArgs);
     } catch (error) {
       console.error('Chat streaming error:', error);
-      set((state) => ({
-        chatbotMessages: state.chatbotMessages.map((m) =>
-          m.id === assistantId
-            ? { ...m, content: m.content || `**错误:** ${String(error)}` }
-            : m,
-        ),
-        chatbotLoading: false,
-        chatbotStreamingPhase: null,
-      }));
+      if (activeChatRequestId === requestId) {
+        activeChatRequestId = null;
+        set((state) => ({
+          chatbotMessages: state.chatbotMessages.map((m) =>
+            m.id === assistantId
+              ? { ...m, content: m.content || `**错误:** ${String(error)}` }
+              : m,
+          ),
+          chatbotLoading: false,
+          chatbotStreamingPhase: null,
+        }));
+      }
     } finally {
       // Clean up all listeners
       for (const unlisten of unlisteners) {
@@ -1554,10 +1576,13 @@ ${beforeText.slice(-2000)}`,
   },
 
   clearChatHistory: () => {
+    cancelActiveChatRequest();
     const activeId = get().activeChatConversationId;
     set((state) => ({
       chatbotMessages: [],
       activeChatConversationId: null,
+      chatbotLoading: false,
+      chatbotStreamingPhase: null,
       chatbotConversations: activeId
         ? state.chatbotConversations.filter((conversation) => conversation.id !== activeId)
         : state.chatbotConversations,
