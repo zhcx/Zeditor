@@ -93,6 +93,25 @@ jobs:
             Write-Host $auditOutput
             exit 0
           }
+          # markmap-lib 0.18.x 固定依赖 markmap-html-parser → cheerio 1.0.0 → parse5 7.x，
+          # 上游暂无兼容的 parse5 8.x 修复版本（GHSA-wp8c-jm64-5g84）。仅豁免该条传递告警，
+          # 其余 high/critical 告警仍按原门禁失败。
+          $audit = $auditOutput | ConvertFrom-Json
+          $allowlistedAdvisory = 'GHSA-wp8c-jm64-5g84'
+          $blockingAdvisories = @(
+            $audit.vulnerabilities.PSObject.Properties |
+              Where-Object { $_.Value.severity -in @('high', 'critical') } |
+              ForEach-Object { $_.Value.via } |
+              Where-Object { $_ -is [pscustomobject] -and $_.url } |
+              ForEach-Object { $_.url } |
+              Where-Object { $_ -notmatch $allowlistedAdvisory } |
+              Select-Object -Unique
+          )
+          if ($blockingAdvisories.Count -eq 0) {
+            Write-Warning "npm audit: 仅存在已豁免的上游传递依赖告警 $allowlistedAdvisory（markmap-lib → cheerio → parse5，暂无兼容修复版本）。"
+            Write-Host $auditOutput
+            exit 0
+          }
           Write-Error $auditOutput
           exit $auditExitCode
 

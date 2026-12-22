@@ -17,6 +17,7 @@
 - 应用版本升级至 `0.7.6`，同步 npm、Cargo、Tauri 与锁文件版本；文档转换模块保持独立版本 `1.3.0`。
 - 新增 `tests/fileAssociationManager.test.ts` 与 Rust 侧脚本分组单元测试，扩展 `tests/windowsFileAssociation.test.ts` 对默认打开方式与安装钩子的断言。
 - 按当前稳定版 rustfmt 规范化 Rust 源码，使 `cargo fmt --check` 恢复通过。
+- 将构建依赖 `vite` 升级至 `8.4.5`，修复 `GHSA-p4f5-76q4-ffq7`；发布质量门定点豁免 `GHSA-wp8c-jm64-5g84`（markmap-lib → cheerio → parse5 上游暂无兼容修复）。
 
 完整发布说明及平台安装包对照见 [`docs/releases/v0.7.6.md`](docs/releases/v0.7.6.md)。
 

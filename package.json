@@ -61,7 +61,7 @@
     "sharp": "^0.35.5",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.58.2",
-    "vite": "8.3.4"
+    "vite": "8.4.5"
   },
   "overrides": {
     "browserslist": "4.28.9",
