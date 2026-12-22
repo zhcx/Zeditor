@@ -114,11 +114,11 @@ async fn checked_save_preserves_exact_encoding_bytes_and_unicode_paths() {
         ("gb18030", "中文 😀\r\n"),
         ("gbk", "中文\r\n"),
         ("windows-1252", "café €\r\n"),
-        ] {
-            let initial = encode_text("original\r\n", encoding).unwrap();
-            fs::write(&path, &initial).unwrap();
-            super::register_authorized_root(&fixtures.0.to_string_lossy());
-            let saved = super::save_file_content_checked(
+    ] {
+        let initial = encode_text("original\r\n", encoding).unwrap();
+        fs::write(&path, &initial).unwrap();
+        super::register_authorized_root(&fixtures.0.to_string_lossy());
+        let saved = super::save_file_content_checked(
             path.clone(),
             text.into(),
             Some(encoding.into()),

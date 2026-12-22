@@ -21,9 +21,7 @@ fn write_durable(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .create_new(true)
         .open(path)
         .map_err(|error| error.to_string())?;
-    let result = file
-        .write_all(bytes)
-        .and_then(|()| file.sync_all());
+    let result = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
     if let Err(error) = result {
         let _ = fs::remove_file(path);
@@ -53,9 +51,7 @@ fn rename_replace(source: &Path, destination: &Path) -> std::io::Result<()> {
                 }
             }
         }
-        Err(last_error.unwrap_or_else(|| {
-            std::io::Error::other("rename retry exhausted")
-        }))
+        Err(last_error.unwrap_or_else(|| std::io::Error::other("rename retry exhausted")))
     }
     #[cfg(not(windows))]
     {

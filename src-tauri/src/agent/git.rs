@@ -373,7 +373,11 @@ pub fn apply_changes(
     if paths.is_empty() {
         return Ok(());
     }
-    let allowed: HashSet<&str> = changes.files.iter().map(|item| item.path.as_str()).collect();
+    let allowed: HashSet<&str> = changes
+        .files
+        .iter()
+        .map(|item| item.path.as_str())
+        .collect();
     for relative in &paths {
         if !allowed.contains(relative.as_str()) {
             return Err(format!("不允许应用未在 Agent 变更列表中的文件：{relative}"));
@@ -418,15 +422,9 @@ pub fn apply_changes(
     for relative in &paths {
         if let Some(orig) = orig_by_new.get(relative) {
             let current = file_hash(&root.join(orig))?;
-            let baseline = session
-                .baseline_hashes
-                .get(orig)
-                .cloned()
-                .unwrap_or(None);
+            let baseline = session.baseline_hashes.get(orig).cloned().unwrap_or(None);
             if current != baseline {
-                return Err(format!(
-                    "文件 {orig} 在 Agent 运行期间发生变化，已停止应用"
-                ));
+                return Err(format!("文件 {orig} 在 Agent 运行期间发生变化，已停止应用"));
             }
         }
     }
@@ -451,12 +449,17 @@ pub fn apply_changes(
     }
     let has_symlink_patch = patch.lines().any(|line| {
         (line.starts_with("index ") && line.trim_end().ends_with(" 120000"))
-            || ["new file mode ", "deleted file mode ", "new mode ", "old mode "]
-                .iter()
-                .any(|prefix| {
-                    line.strip_prefix(prefix)
-                        .is_some_and(|mode| mode.trim() == "120000")
-                })
+            || [
+                "new file mode ",
+                "deleted file mode ",
+                "new mode ",
+                "old mode ",
+            ]
+            .iter()
+            .any(|prefix| {
+                line.strip_prefix(prefix)
+                    .is_some_and(|mode| mode.trim() == "120000")
+            })
     });
     if has_symlink_patch {
         return Err("拒绝应用包含符号链接模式的补丁".into());

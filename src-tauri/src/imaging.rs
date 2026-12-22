@@ -112,10 +112,7 @@ fn find_img_tag(source: &str) -> Option<usize> {
 /// 只接受独立属性名，避免把 `data-src="..."` 里包含的 `src=` 当作文档的图片地址。
 fn find_img_src_range(tag: &str) -> Option<(usize, usize)> {
     static SRC_ATTRIBUTE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(
-            r#"(?i)(?:^|[\s>])src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#,
-        )
-        .unwrap()
+        regex::Regex::new(r#"(?i)(?:^|[\s>])src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#).unwrap()
     });
     let captures = SRC_ATTRIBUTE.captures(tag)?;
     let value = captures
@@ -137,10 +134,7 @@ fn resolve_image_src(
     let source = unescape_image_attribute(src);
     let path = source.split(['?', '#']).next()?;
     let decoded = urlencoding::decode(path).ok()?;
-    if decoded.starts_with(['\\', '/'])
-        || decoded.contains("://")
-        || decoded.contains('\0')
-    {
+    if decoded.starts_with(['\\', '/']) || decoded.contains("://") || decoded.contains('\0') {
         return None;
     }
     let p = std::path::Path::new(decoded.as_ref());
@@ -344,7 +338,10 @@ mod tests {
         let md_path = temp_dir.join("doc.md");
         let html = r#"<IMG ALT="x" DATA-SRC="evil.png" SRC="cover.png">"#;
         let output = embed_images(html, Some(&md_path.to_string_lossy()));
-        assert!(output.contains("data:image/png;base64,AAECAw=="), "{output}");
+        assert!(
+            output.contains("data:image/png;base64,AAECAw=="),
+            "{output}"
+        );
         assert!(output.contains(r#"DATA-SRC="evil.png""#), "{output}");
         std::fs::remove_dir_all(temp_dir).ok();
     }

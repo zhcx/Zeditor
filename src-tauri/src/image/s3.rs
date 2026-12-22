@@ -78,14 +78,10 @@ pub async fn upload(file_path: &str, config: S3Config) -> Result<String, ImageEr
         ));
     }
     if !endpoint.username().is_empty() || endpoint.password().is_some() {
-        return Err(ImageError::Api(
-            "S3 endpoint 不能包含用户名或密码".into(),
-        ));
+        return Err(ImageError::Api("S3 endpoint 不能包含用户名或密码".into()));
     }
     if endpoint.query().is_some() || endpoint.fragment().is_some() {
-        return Err(ImageError::Api(
-            "S3 endpoint 不能包含查询参数或片段".into(),
-        ));
+        return Err(ImageError::Api("S3 endpoint 不能包含查询参数或片段".into()));
     }
     let endpoint_host = endpoint
         .host_str()
@@ -97,24 +93,21 @@ pub async fn upload(file_path: &str, config: S3Config) -> Result<String, ImageEr
         || connect_host.ends_with(".local")
         || connect_host.ends_with(".internal")
     {
-        return Err(ImageError::Api(
-            "已拒绝访问本地/内网 S3 endpoint".into(),
-        ));
+        return Err(ImageError::Api("已拒绝访问本地/内网 S3 endpoint".into()));
     }
     if let Ok(ip) = connect_host.parse::<std::net::IpAddr>() {
         if crate::commands::is_blocked_remote_ip(ip) {
-            return Err(ImageError::Api(
-                "已拒绝访问本地/内网 S3 endpoint".into(),
-            ));
+            return Err(ImageError::Api("已拒绝访问本地/内网 S3 endpoint".into()));
         }
     }
     let port = endpoint
         .port_or_known_default()
         .ok_or_else(|| ImageError::Api("S3 endpoint 缺少端口".into()))?;
-    let resolved: Vec<std::net::SocketAddr> = tokio::net::lookup_host((connect_host.as_str(), port))
-        .await
-        .map_err(|_| ImageError::Api("无法解析 S3 endpoint 主机名".into()))?
-        .collect();
+    let resolved: Vec<std::net::SocketAddr> =
+        tokio::net::lookup_host((connect_host.as_str(), port))
+            .await
+            .map_err(|_| ImageError::Api("无法解析 S3 endpoint 主机名".into()))?
+            .collect();
     if resolved.is_empty() {
         return Err(ImageError::Api("无法解析 S3 endpoint 主机名".into()));
     }
@@ -122,9 +115,7 @@ pub async fn upload(file_path: &str, config: S3Config) -> Result<String, ImageEr
         .iter()
         .any(|address| crate::commands::is_blocked_remote_ip(address.ip()))
     {
-        return Err(ImageError::Api(
-            "已拒绝访问本地/内网 S3 endpoint".into(),
-        ));
+        return Err(ImageError::Api("已拒绝访问本地/内网 S3 endpoint".into()));
     }
     let pinned_ip = resolved[0].ip();
     // 将连接钉到刚刚校验过的公网 IP，避免 DNS rebinding 把请求转向内网。

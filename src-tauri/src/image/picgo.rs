@@ -26,9 +26,7 @@ async fn upload_via_server(file_path: &str, config: &PicGoConfig) -> Result<Stri
         ));
     }
     if !endpoint.username().is_empty() || endpoint.password().is_some() {
-        return Err(ImageError::Api(
-            "PicGo 服务地址不能包含用户名或密码".into(),
-        ));
+        return Err(ImageError::Api("PicGo 服务地址不能包含用户名或密码".into()));
     }
     if endpoint.query().is_some() || endpoint.fragment().is_some() {
         return Err(ImageError::Api(

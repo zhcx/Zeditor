@@ -1,6 +1,8 @@
 // Prevents an additional console window on Windows, including debug builds.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -8,8 +10,6 @@ use std::{
         Arc, Mutex,
     },
 };
-#[cfg(target_os = "macos")]
-use std::time::Duration;
 use tauri::{Emitter, Manager, State};
 
 use webdav::{S3SyncManager, TauriWebDavEventSink, WebDavSyncManager};
@@ -19,6 +19,7 @@ mod ai;
 mod commands;
 mod converter;
 mod export_image;
+mod file_associations;
 mod file_version;
 mod image;
 mod imaging;
@@ -464,6 +465,8 @@ fn main() {
             commands::workspace_search,
             commands::web_search,
             commands::fetch_remote_image,
+            file_associations::get_file_association_settings,
+            file_associations::set_file_association_group_enabled,
             commands::check_for_updates,
             commands::download_and_install_update,
             commands::finalize_update_install,

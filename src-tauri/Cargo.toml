@@ -1,6 +1,6 @@
 [package]
 name = "zeditor"
-version = "0.7.5"
+version = "0.7.6"
 description = "A modern Markdown editor with Notion-style UI"
 authors = ["you"]
 edition = "2021"
@@ -52,7 +52,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 [target.'cfg(windows)'.dependencies]
 # Explicit recycle-only flags + Job Object for agent process-tree cleanup; trash supplies portable listing/restoration.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell"] }
 
 # Unix 进程树托管：ProcessJobGuard 用 kill(-pgid, SIGKILL) 清理整组子进程。
 [target.'cfg(unix)'.dependencies]

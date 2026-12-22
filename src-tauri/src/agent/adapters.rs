@@ -158,7 +158,9 @@ pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, St
                 .map_err(|error| format!("无法写入 Claude Code 审批配置：{error}"))?;
                 command.arg("--settings").arg(settings_path);
             }
-            command.arg("--").arg(prompt_with_context(prompt, cwd, context_paths));
+            command
+                .arg("--")
+                .arg(prompt_with_context(prompt, cwd, context_paths));
             AdapterProtocol::ClaudeJson
         }
         AgentBackendId::Codex => {
@@ -173,7 +175,9 @@ pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, St
             if let Some(value) = model.filter(|value| !value.is_empty()) {
                 command.args(["--model", value]);
             }
-            command.arg("--").arg(prompt_with_context(prompt, cwd, context_paths));
+            command
+                .arg("--")
+                .arg(prompt_with_context(prompt, cwd, context_paths));
             command.env(
                 "OPENCODE_CONFIG_CONTENT",
                 opencode_permissions(approval_mode, read_only).to_string(),
@@ -240,7 +244,9 @@ pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, St
                 command.args(["--session-id", value]);
             }
             command.arg("--json");
-            command.arg("--").arg(prompt_with_context(prompt, cwd, context_paths));
+            command
+                .arg("--")
+                .arg(prompt_with_context(prompt, cwd, context_paths));
             AdapterProtocol::DshJson
         }
     };
@@ -275,9 +281,7 @@ fn claude_hook_command(exe: &Path, request_dir: &Path) -> String {
             .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
         let exe = exe.to_string_lossy().replace('\'', "''");
         let request_dir = request_dir.to_string_lossy().replace('\'', "''");
-        let script = format!(
-            "& '{exe}' --agent-permission-hook '{request_dir}'"
-        );
+        let script = format!("& '{exe}' --agent-permission-hook '{request_dir}'");
         let mut utf16 = Vec::with_capacity(script.len() * 2);
         for unit in script.encode_utf16() {
             utf16.extend_from_slice(&unit.to_le_bytes());
@@ -310,7 +314,8 @@ pub(crate) fn dsh_overlay(model: Option<&str>, reasoning_effort: Option<&str>) -
         .filter(|value| !value.is_empty())
         .unwrap_or("workbuddy/deepseek-v4.1-flash");
     // 使用 JSON 字符串编码（始终为合法 YAML 1.2 双引号标量），避免 Rust `{:?}` 产生非法 `\'` / `\u{...}` 转义。
-    let model_yaml = serde_json::to_string(model).unwrap_or_else(|_| "\"workbuddy/deepseek-v4.1-flash\"".to_string());
+    let model_yaml = serde_json::to_string(model)
+        .unwrap_or_else(|_| "\"workbuddy/deepseek-v4.1-flash\"".to_string());
     let mut yaml = format!(
         "- id: agent-default-model\n  config:\n    provider: magpie\n    model: {model_yaml}\n"
     );

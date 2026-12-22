@@ -273,7 +273,9 @@ pub fn validate_manifest_namespace(
 fn is_path_in_history_case_insensitive(path: &str, history_root: &str) -> bool {
     let p = path.to_ascii_lowercase();
     let h = history_root.to_ascii_lowercase();
-    p == h || p.strip_prefix(&h).is_some_and(|suffix| suffix.starts_with('/'))
+    p == h
+        || p.strip_prefix(&h)
+            .is_some_and(|suffix| suffix.starts_with('/'))
 }
 
 pub fn validate_index_namespace(index: &BackupIndex, remote_root: &str) -> Result<(), String> {

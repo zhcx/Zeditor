@@ -300,15 +300,13 @@ fn resolve_worktree_context_paths(
     worktree: &Path,
     relative: &[PathBuf],
 ) -> Result<Vec<PathBuf>, String> {
-    let root = fs::canonicalize(worktree)
-        .map_err(|error| format!("无法访问工作区：{error}"))?;
+    let root = fs::canonicalize(worktree).map_err(|error| format!("无法访问工作区：{error}"))?;
     relative
         .iter()
         .map(|path| {
             let candidate = root.join(path);
-            let canonical = fs::canonicalize(&candidate).map_err(|error| {
-                format!("无法读取附件 {}：{error}", candidate.display())
-            })?;
+            let canonical = fs::canonicalize(&candidate)
+                .map_err(|error| format!("无法读取附件 {}：{error}", candidate.display()))?;
             if !canonical.is_file() || !canonical.starts_with(&root) {
                 return Err(format!(
                     "附件必须是当前工作区内的文件：{}",
@@ -796,8 +794,7 @@ async fn spawn_turn(
                     .as_deref()
                     .ok_or("会话没有隔离工作区")?,
             );
-            let context_paths =
-                resolve_worktree_context_paths(&worktree, &relative_context_paths)?;
+            let context_paths = resolve_worktree_context_paths(&worktree, &relative_context_paths)?;
             let message = adapters::prompt_with_context(&prompt, &worktree, &context_paths);
             write_json(&runtime.stdin, &adapters::pi_prompt(&message)).await?;
             return Ok(());
@@ -850,9 +847,7 @@ async fn spawn_turn(
         context_paths: &context_paths,
         approval_mode: session.approval_mode,
         read_only: session.read_only,
-        dsh_full_access_confirmed: runtime
-            .dsh_full_access_confirmed
-            .load(Ordering::SeqCst),
+        dsh_full_access_confirmed: runtime.dsh_full_access_confirmed.load(Ordering::SeqCst),
         backend_session_id: session.backend_session_id.as_deref(),
         permission_bridge: matches!(
             session.backend,
@@ -1557,9 +1552,7 @@ fn command_tokens(command: &str) -> Vec<String> {
             }
             None => match character {
                 '\'' | '"' => quote = Some(character),
-                value if value.is_whitespace()
-                    || matches!(value, ';' | '|' | '&' | '(' | ')') =>
-                {
+                value if value.is_whitespace() || matches!(value, ';' | '|' | '&' | '(' | ')') => {
                     if !current.is_empty() {
                         tokens.push(std::mem::take(&mut current));
                     }
@@ -1612,19 +1605,31 @@ fn is_hard_denied(command: Option<&str>, cwd: Option<&str>, session: &AgentSessi
         let normalized_command = lowered.replace('\\', "/");
         if normalized_command.contains("../")
             || normalized_command.contains("/..")
-            || lower_contains_any(&lowered, &["$home", "%userprofile%", "set-location", "pushd ", "--work-tree"])
+            || lower_contains_any(
+                &lowered,
+                &[
+                    "$home",
+                    "%userprofile%",
+                    "set-location",
+                    "pushd ",
+                    "--work-tree",
+                ],
+            )
         {
             return true;
         }
         if let Some(worktree) = session.worktree_path.as_deref() {
             let clean_worktree = adapters::strip_windows_verbatim_prefix(Path::new(worktree));
-            let allowed = clean_worktree.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+            let allowed = clean_worktree
+                .to_string_lossy()
+                .replace('\\', "/")
+                .to_ascii_lowercase();
             let worktree_canonical = fs::canonicalize(worktree).ok();
             for token in command_tokens(command) {
                 let normalized = token.replace('\\', "/");
                 let normalized_lower = normalized.to_ascii_lowercase();
-                let looks_absolute = normalized.starts_with('/')
-                    || normalized.as_bytes().get(1) == Some(&b':');
+                let looks_absolute =
+                    normalized.starts_with('/') || normalized.as_bytes().get(1) == Some(&b':');
                 if !looks_absolute {
                     continue;
                 }
@@ -1676,50 +1681,51 @@ async fn watch_permission_bridge(runtime: Arc<SessionRuntime>, app: AppHandle) {
             AgentSessionStatus::Running | AgentSessionStatus::WaitingApproval
         ) {
             if let Ok(entries) = fs::read_dir(&runtime.permission_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|value| value.to_str()) != Some("request") {
-                    continue;
-                }
-                if seen.contains(&path) {
-                    continue;
-                }
-                let Ok(data) = fs::read_to_string(&path) else {
-                    continue;
-                };
-                let Ok(value) = serde_json::from_str::<Value>(&data) else {
-                    continue;
-                };
-                // 仅在完整 JSON 解析成功后才标记已见，防止写半截文件被永久跳过导致审批卡死 600 秒。
-                seen.insert(path.clone());
-                let raw = RawApproval {
-                    backend_request_id: Value::Null,
-                    kind: classify_permission(value.get("tool_name").and_then(Value::as_str)),
-                    title: format!(
-                        "{} 权限请求",
-                        value
-                            .get("tool_name")
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.extension().and_then(|value| value.to_str()) != Some("request") {
+                        continue;
+                    }
+                    if seen.contains(&path) {
+                        continue;
+                    }
+                    let Ok(data) = fs::read_to_string(&path) else {
+                        continue;
+                    };
+                    let Ok(value) = serde_json::from_str::<Value>(&data) else {
+                        continue;
+                    };
+                    // 仅在完整 JSON 解析成功后才标记已见，防止写半截文件被永久跳过导致审批卡死 600 秒。
+                    seen.insert(path.clone());
+                    let raw = RawApproval {
+                        backend_request_id: Value::Null,
+                        kind: classify_permission(value.get("tool_name").and_then(Value::as_str)),
+                        title: format!(
+                            "{} 权限请求",
+                            value
+                                .get("tool_name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("Agent")
+                        ),
+                        detail: value.get("input").map(Value::to_string).unwrap_or_default(),
+                        command: value
+                            .pointer("/input/command")
                             .and_then(Value::as_str)
-                            .unwrap_or("Agent")
-                    ),
-                    detail: value.get("input").map(Value::to_string).unwrap_or_default(),
-                    command: value
-                        .pointer("/input/command")
-                        .and_then(Value::as_str)
-                        .map(str::to_string),
-                    cwd: value
-                        .pointer("/input/cwd")
-                        .and_then(Value::as_str)
-                        .or_else(|| value.pointer("/input/file_path").and_then(Value::as_str))
-                        .or_else(|| value.pointer("/input/path").and_then(Value::as_str))
-                        .map(str::to_string),
-                    method: None,
-                    options: Vec::new(),
-                };
-                let response_path = path.with_extension("response");
-                handle_approval(&runtime, &app, raw, PendingChannel::Bridge(response_path)).await;
+                            .map(str::to_string),
+                        cwd: value
+                            .pointer("/input/cwd")
+                            .and_then(Value::as_str)
+                            .or_else(|| value.pointer("/input/file_path").and_then(Value::as_str))
+                            .or_else(|| value.pointer("/input/path").and_then(Value::as_str))
+                            .map(str::to_string),
+                        method: None,
+                        options: Vec::new(),
+                    };
+                    let response_path = path.with_extension("response");
+                    handle_approval(&runtime, &app, raw, PendingChannel::Bridge(response_path))
+                        .await;
+                }
             }
-        }
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
@@ -1813,9 +1819,7 @@ pub async fn agent_respond_approval(
         .ok_or("审批请求已失效")?;
     if decision == "allow_all_session" {
         if runtime.session.lock().await.backend == AgentBackendId::Dsh {
-            return Err(
-                "DeepSeek Harness 没有实时审批通道，不支持在审批中切换为完全访问".into(),
-            );
+            return Err("DeepSeek Harness 没有实时审批通道，不支持在审批中切换为完全访问".into());
         }
         runtime.session.lock().await.approval_mode = AgentApprovalMode::AllowAllSession;
     }
@@ -2563,10 +2567,8 @@ mod tests {
 
     #[test]
     fn dsh_launch_requires_explicit_confirmation_for_danger_full_access() {
-        let dir = std::env::temp_dir().join(format!(
-            "zeditor-dsh-full-access-test-{}",
-            Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("zeditor-dsh-full-access-test-{}", Uuid::new_v4()));
         let args_for = |confirmed: bool| -> Vec<String> {
             let launch = adapters::build_launch(adapters::AdapterLaunchConfig {
                 backend: AgentBackendId::Dsh,
@@ -2628,8 +2630,7 @@ mod tests {
 
     #[test]
     fn worktree_context_paths_are_revalidated_against_parent_escape() {
-        let base =
-            std::env::temp_dir().join(format!("zeditor-context-test-{}", Uuid::new_v4()));
+        let base = std::env::temp_dir().join(format!("zeditor-context-test-{}", Uuid::new_v4()));
         let root = base.join("worktree");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("inside.txt"), "ok").unwrap();

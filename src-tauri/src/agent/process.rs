@@ -925,10 +925,8 @@ mod tests {
         let Some(_) = resolve_windows_node_executable(&std::env::temp_dir()) else {
             return;
         };
-        let root = std::env::temp_dir().join(format!(
-            "zeditor-npm-shim-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("zeditor-npm-shim-test-{}", uuid::Uuid::new_v4()));
         let script = root.join("node_modules").join("demo").join("cli.js");
         fs::create_dir_all(script.parent().unwrap()).unwrap();
         fs::write(&script, "console.log(process.argv[2]);").unwrap();

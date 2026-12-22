@@ -1,5 +1,25 @@
 # 更新日志
 
+## v0.7.6（2026-12-22）
+
+### 文件关联与安全
+
+- 将 `.sh`、`.bash`、`.zsh`、`.fish`、`.bat`、`.cmd`、`.ps1`、`.psm1`、`.psd1`、`.vbs`、`.vbe`、`.wsf`、`.wsh`、`.jse` 从 `Zeditor.Code` 拆出为独立 `Zeditor.Script` 分组（`rank: Alternate`，`role: Viewer`），避免双击脚本时不再交由系统脚本宿主执行。
+- Windows NSIS 安装钩子在所有 `APP_ASSOCIATE` 之后还原脚本扩展名的系统默认类，仅把 Zeditor 写入 `OpenWithProgids` 保留右键「打开方式」入口，并同步修正备份值以保证卸载可恢复原状。
+- 新增「设置 → 文件关联」分组管理页，可选择哪些分组由 Zeditor 作为默认打开方式；Windows 读取默认 ProgID 改用 Win32 Registry API，取代逐个 `reg.exe` 子进程，设置页响应从数秒缩短至毫秒级；后缀列表自动换行避免溢出容器。
+
+### 编辑器与界面
+
+- 顶栏搜索框改为抬升式胶囊轮廓，与标签栏底色拉开层次；反向链接空态说明文字与知识库空态对齐；移除 `.workspace-shell` 上多余的外框规则。
+
+### 质量与发布
+
+- 应用版本升级至 `0.7.6`，同步 npm、Cargo、Tauri 与锁文件版本；文档转换模块保持独立版本 `1.3.0`。
+- 新增 `tests/fileAssociationManager.test.ts` 与 Rust 侧脚本分组单元测试，扩展 `tests/windowsFileAssociation.test.ts` 对默认打开方式与安装钩子的断言。
+- 按当前稳定版 rustfmt 规范化 Rust 源码，使 `cargo fmt --check` 恢复通过。
+
+完整发布说明及平台安装包对照见 [`docs/releases/v0.7.6.md`](docs/releases/v0.7.6.md)。
+
 ## v0.7.5（2026-12-14）
 
 ### 安全与权限边界

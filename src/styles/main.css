@@ -8202,7 +8202,6 @@ textarea:focus-visible {
 }
 
 .app :is(
-  .workspace-shell,
   .sidebar-surface,
   .toolbar-group,
   .toolbar-buttons,
@@ -9241,6 +9240,14 @@ html[data-theme] .preview-container,
   font-size: 11px;
   font-weight: 400;
   line-height: 1.45;
+  white-space: normal;
+}
+
+.settings-main .setting-item > small.file-association-extensions {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   white-space: normal;
 }
 

@@ -192,32 +192,31 @@ Agent 默认关闭，需要先在“设置 → AI 助手”中启用。Zeditor �
 
 ## 🚀 快速开始
 
-## v0.7.5 更新
+## v0.7.6 更新
 
 ### 更新日志
 
-- **安全与权限边界**：文件系统授权校验覆盖文档读取、保存、导入与图片资源操作，对话框选中的单文件与系统传入文件自动纳入授权；S3、PicGo、WebDAV 与自动更新补全 SSRF、重定向与 SHA-256 摘要校验；HTML 清洗与 Markdown 转换修复注入与解析缺陷。
-- **数据完整性与并发**：工作区批量替换与本地历史采用原子写和失败回滚，Wiki 引用重命名按实际解析路径匹配并使用 CAS；修复 AI 流式状态、Agent 会话与知识库扫描的并发守卫，macOS 退出增加就绪握手与超时兜底。
-- **编辑器与界面**：修复选区工具栏、斜杠菜单 IME 与副编辑器撤销栈、WYSIWYG 图片宽高与脚注丢失等问题；主题色板与 Design Token 对齐，回收站与恢复入口移至资源管理器末尾。
-- **macOS 兼容**：nvm 版本数值排序与可执行位校验，修复全局记忆目录路径穿越，编辑器键盘处理避让原生菜单撤销，构建增加 macOS clippy 与 cargo test。
+- **文件关联安全**：可执行脚本（`.bat`、`.cmd`、`.ps1`、`.vbs` 等）拆出为独立 `Zeditor.Script` 备选分组，Windows 安装后还原系统默认脚本宿主，仅保留右键「打开方式 → Zeditor」，双击脚本不再被 Zeditor 抢占执行。
+- **文件关联管理**：新增「设置 → 文件关联」分组开关页，按 Markdown / 文本 / 代码 / 脚本选择默认打开方式；Windows 读取默认 ProgID 改用 Win32 Registry API，响应从数秒缩短至毫秒级。
+- **界面细节**：顶栏搜索框改为抬升式胶囊轮廓，反向链接空态说明文字与知识库空态对齐，后缀列表自动换行。
 
-### v0.7.5 平台安装包对照
+### v0.7.6 平台安装包对照
 
-> 以下链接指向 v0.7.5 Release 资产，由 GitHub Actions 依据 `v0.7.5` 标签源码构建。Windows 安装包未签名，首次运行可能出现 SmartScreen 提示；macOS 安装包采用 ad-hoc 签名，首次打开需右键「打开」或在「系统设置 → 隐私与安全性」放行；Linux AppImage 需要 WebKitGTK 4.1。
+> 以下链接指向 v0.7.6 Release 资产，由 GitHub Actions 依据 `v0.7.6` 标签源码构建。Windows 安装包未签名，首次运行可能出现 SmartScreen 提示；macOS 安装包采用 ad-hoc 签名，首次打开需右键「打开」或在「系统设置 → 隐私与安全性」放行；Linux AppImage 需要 WebKitGTK 4.1。
 
 | 操作系统 | 架构 | 最低系统版本 | 推荐安装包 | 适用场景 |
 | --- | --- | --- | --- | --- |
-| Windows | x86_64 | Windows 10 1809+ | [NSIS `.exe`](https://github.com/zhcx/zeditor/releases/download/v0.7.5/Zeditor_0.7.5_x64-setup.exe) | 推荐大多数用户使用，按向导安装 |
-| Windows | x86_64 | Windows 10 1809+ | [MSI](https://github.com/zhcx/zeditor/releases/download/v0.7.5/Zeditor_0.7.5_x64_en-US.msi) | 企业部署、系统管理或静默安装 |
-| macOS Apple Silicon | arm64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.5/Zeditor_0.7.5_aarch64.dmg) | M1、M2、M3、M4 等 Apple 芯片 |
-| macOS Apple Silicon | arm64 | macOS 12+ | [APP 压缩包](https://github.com/zhcx/zeditor/releases/download/v0.7.5/Zeditor_aarch64.app.tar.gz) | 手动解压或更新 |
-| macOS Intel | x86_64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.5/Zeditor_0.7.5_x64.dmg) | Intel 芯片 Mac |
-| macOS Intel | x86_64 | macOS 12+ | [APP 压缩包](https://github.com/zhcx/zeditor/releases/download/v0.7.5/Zeditor_x64.app.tar.gz) | 手动解压或更新 |
-| Ubuntu / Debian | x86_64 | Ubuntu 20.04+ / Debian 11+ | [DEB](https://github.com/zhcx/zeditor/releases/download/v0.7.5/Zeditor_0.7.5_amd64.deb) | Ubuntu、Debian、Linux Mint 等 |
-| Fedora / RHEL / openSUSE | x86_64 | Fedora 38+ / RHEL 9+ | [RPM](https://github.com/zhcx/zeditor/releases/download/v0.7.5/Zeditor-0.7.5-1.x86_64.rpm) | RPM 系发行版 |
-| 通用 Linux | x86_64 | 需 webkit2gtk-4.1 | [AppImage](https://github.com/zhcx/zeditor/releases/download/v0.7.5/Zeditor_0.7.5_amd64.AppImage) | 无需安装，赋予执行权限后运行 |
+| Windows | x86_64 | Windows 10 1809+ | [NSIS `.exe`](https://github.com/zhcx/zeditor/releases/download/v0.7.6/Zeditor_0.7.6_x64-setup.exe) | 推荐大多数用户使用，按向导安装 |
+| Windows | x86_64 | Windows 10 1809+ | [MSI](https://github.com/zhcx/zeditor/releases/download/v0.7.6/Zeditor_0.7.6_x64_en-US.msi) | 企业部署、系统管理或静默安装 |
+| macOS Apple Silicon | arm64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.6/Zeditor_0.7.6_aarch64.dmg) | M1、M2、M3、M4 等 Apple 芯片 |
+| macOS Apple Silicon | arm64 | macOS 12+ | [APP 压缩包](https://github.com/zhcx/zeditor/releases/download/v0.7.6/Zeditor_aarch64.app.tar.gz) | 手动解压或更新 |
+| macOS Intel | x86_64 | macOS 12+ | [DMG](https://github.com/zhcx/zeditor/releases/download/v0.7.6/Zeditor_0.7.6_x64.dmg) | Intel 芯片 Mac |
+| macOS Intel | x86_64 | macOS 12+ | [APP 压缩包](https://github.com/zhcx/zeditor/releases/download/v0.7.6/Zeditor_x64.app.tar.gz) | 手动解压或更新 |
+| Ubuntu / Debian | x86_64 | Ubuntu 20.04+ / Debian 11+ | [DEB](https://github.com/zhcx/zeditor/releases/download/v0.7.6/Zeditor_0.7.6_amd64.deb) | Ubuntu、Debian、Linux Mint 等 |
+| Fedora / RHEL / openSUSE | x86_64 | Fedora 38+ / RHEL 9+ | [RPM](https://github.com/zhcx/zeditor/releases/download/v0.7.6/Zeditor-0.7.6-1.x86_64.rpm) | RPM 系发行版 |
+| 通用 Linux | x86_64 | 需 webkit2gtk-4.1 | [AppImage](https://github.com/zhcx/zeditor/releases/download/v0.7.6/Zeditor_0.7.6_amd64.AppImage) | 无需安装，赋予执行权限后运行 |
 
-完整更新说明见 [`docs/releases/v0.7.5.md`](docs/releases/v0.7.5.md)；转换模块的在线安装与离线导入见[文档转换指南](docs/guide/converter.md)。
+完整更新说明见 [`docs/releases/v0.7.6.md`](docs/releases/v0.7.6.md)；转换模块的在线安装与离线导入见[文档转换指南](docs/guide/converter.md)。
 
 ## Contributors
 

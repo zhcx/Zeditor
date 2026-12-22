@@ -22,9 +22,19 @@ test('Windows bundles register Markdown, text and code files', () => {
 
   const code = byName('Zeditor.Code')
   assert.ok(code, 'code association should be declared')
-  for (const ext of ['ts', 'tsx', 'js', 'py', 'rs', 'go', 'json', 'yaml', 'css', 'html', 'sh', 'sql', 'cpp']) {
+  for (const ext of ['ts', 'tsx', 'js', 'py', 'rs', 'go', 'json', 'yaml', 'css', 'html', 'sql', 'cpp']) {
     assert.ok(code.ext.includes(ext), `code association should include .${ext}`)
   }
+
+  // 可执行脚本不能进入「默认打开方式」：双击 .bat/.cmd/.ps1 必须仍交给系统脚本宿主。
+  const script = byName('Zeditor.Script')
+  assert.ok(script, 'script association should be declared')
+  for (const ext of ['sh', 'bash', 'zsh', 'fish', 'bat', 'cmd', 'ps1', 'vbs', 'wsf']) {
+    assert.ok(script.ext.includes(ext), `script association should include .${ext}`)
+    assert.ok(!code.ext.includes(ext), `.${ext} must not stay in the default code association`)
+  }
+  assert.equal(script.rank, 'Alternate')
+  assert.equal(script.role, 'Viewer')
 
   assert.ok(existsSync('src-tauri/icons/markdown-file.ico'))
   assert.ok(windowsConfig.bundle.resources.includes('icons/markdown-file.ico'))
