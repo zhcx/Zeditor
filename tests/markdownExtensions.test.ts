@@ -79,12 +79,14 @@ test('定义列表渲染为标准 dl/dt/dd 且不误伤普通段落与标题', (
   assert.match(html, /<h1[^>]*>标题<\/h1>/);
 });
 
-test('YAML Frontmatter 渲染为折叠属性卡片且不破坏后续行号', () => {
+test('YAML Frontmatter 渲染为折叠属性卡片且不破坏后续行号，大纲不误判闭合 --- 为 H2', () => {
   const source = '---\ntitle: 知识笔记\ntags:\n  - PKM\n  - 写作\n---\n\n# 正文标题\n';
   const html = renderMarkdownSource(source);
   assert.match(html, /<details class="zeditor-frontmatter" data-frontmatter-count="2" data-source-line="1"/);
   assert.match(html, /<span class="zeditor-fm-chip">PKM<\/span>/);
   assert.match(html, /<h1 data-source-line="8">正文标题<\/h1>/);
+  const tocItems = buildTocItems(source);
+  assert.deepEqual(tocItems.map((i) => ({ text: i.text, line: i.line })), [{ text: '正文标题', line: 8 }]);
 });
 
 test('非 Frontmatter 的顶部水平线不被误判为属性卡片', () => {

@@ -200,29 +200,32 @@ details.zeditor-callout[open] > summary.zeditor-callout-title::after {
 
 /* ─── 行内高亮 / 上下标 / 定义列表 ───────────────────────────────────── */
 
-.preview-content mark,
-.wysiwyg-editor mark {
-  background: color-mix(in srgb, var(--ui-warning) 32%, transparent);
-  color: inherit;
-  padding: 0 3px;
-  border-radius: 3px;
+.preview-document.markdown-body mark,
+.wysiwyg-document mark {
+  background: color-mix(in srgb, var(--ui-warning) 28%, transparent);
+  color: var(--ui-text-primary);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--ui-warning) 62%, transparent);
+  padding: 0.04em 0.32em;
+  border-radius: 4px;
 }
 
-.preview-content dl:not(.zeditor-frontmatter-list),
-.wysiwyg-editor dl:not(.zeditor-frontmatter-list) {
-  margin: 12px 0;
+.preview-document.markdown-body dl:not(.zeditor-frontmatter-list),
+.wysiwyg-document dl:not(.zeditor-frontmatter-list) {
+  margin: 14px 0;
 }
 
-.preview-content dl:not(.zeditor-frontmatter-list) dt,
-.wysiwyg-editor dl:not(.zeditor-frontmatter-list) dt {
+.preview-document.markdown-body dl:not(.zeditor-frontmatter-list) dt,
+.wysiwyg-document dl:not(.zeditor-frontmatter-list) dt {
   font-weight: 600;
   color: var(--ui-text-primary);
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
-.preview-content dl:not(.zeditor-frontmatter-list) dd,
-.wysiwyg-editor dl:not(.zeditor-frontmatter-list) dd {
-  margin: 2px 0 8px 20px;
+.preview-document.markdown-body dl:not(.zeditor-frontmatter-list) dd,
+.wysiwyg-document dl:not(.zeditor-frontmatter-list) dd {
+  margin: 4px 0 8px 20px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ui-border-subtle);
   color: var(--ui-text-secondary);
 }
 

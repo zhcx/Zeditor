@@ -83,9 +83,11 @@
   box-shadow: 0 2px 10px color-mix(in srgb, var(--ui-text-primary) 7%, transparent);
 }
 
-/* 精致表格：圆角框架 + 舒适内边距 + 柔和行悬停 */
+/* 精致表格：圆角框架 + 舒适内边距 + 柔和行悬停 + 窄分栏自适应不裁切 */
 .preview-document.markdown-body table,
 .wysiwyg-document table {
+  width: 100%;
+  max-width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   border: 1px solid var(--ui-border-default);
@@ -97,28 +99,30 @@
 .wysiwyg-document th {
   background: color-mix(in srgb, var(--ui-bg-panel) 88%, var(--ui-bg-editor));
   font-weight: 600;
-  padding: 9px 14px;
+  padding: 8px 12px;
+  word-break: break-word;
 }
 
 .preview-document.markdown-body td,
 .wysiwyg-document td {
-  padding: 8px 14px;
+  padding: 7px 12px;
+  word-break: break-word;
 }
 
 .preview-document.markdown-body tbody tr:hover td {
   background: color-mix(in srgb, var(--ui-bg-hover) 55%, transparent);
 }
 
-/* 任务列表勾选后的柔和视觉反馈 */
-.preview-document.markdown-body li.task-list-item:has(> input[type="checkbox"]:checked),
-.wysiwyg-document li.task-list-item:has(> input[type="checkbox"]:checked) {
+/* 任务列表勾选后的柔和视觉反馈（兼容直接子元素或 label 包裹的 checkbox） */
+.preview-document.markdown-body li.task-list-item:has(input[type="checkbox"]:checked),
+.wysiwyg-document li.task-list-item:has(input[type="checkbox"]:checked) {
   color: var(--ui-text-muted);
   text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--ui-text-muted) 55%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--ui-text-muted) 65%, transparent);
 }
 
-.preview-document.markdown-body li.task-list-item > input[type="checkbox"],
-.wysiwyg-document li.task-list-item > input[type="checkbox"] {
+.preview-document.markdown-body li.task-list-item input[type="checkbox"],
+.wysiwyg-document li.task-list-item input[type="checkbox"] {
   accent-color: var(--ui-accent);
   cursor: pointer;
 }

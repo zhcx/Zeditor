@@ -54,8 +54,23 @@ export function parseMarkdownHeadings(content: string): MarkdownHeading[] {
   const lines = content.split(/\r?\n/);
   const headings: MarkdownHeading[] = [];
   let fence: { marker: '`' | '~'; length: number } | null = null;
+  let startIndex = 0;
 
-  for (let index = 0; index < lines.length; index += 1) {
+  // 跳过文档顶部的 YAML Frontmatter（`---\nkey: val\n---`），避免闭合 `---` 把末行属性误判为 Setext H2。
+  if (lines.length >= 3 && lines[0].replace(/^\uFEFF/, '').trim() === '---') {
+    for (let i = 1; i < lines.length; i += 1) {
+      const trimmed = lines[i].trim();
+      if (trimmed === '---' || trimmed === '...') {
+        const inner = lines.slice(1, i);
+        const looksLikeYaml = inner.some((item) => /^[A-Za-z0-9_.-]+\s*:/.test(item.trim()));
+        if (looksLikeYaml) startIndex = i + 1;
+        break;
+      }
+      if (/^#{1,6}\s+/.test(trimmed)) break;
+    }
+  }
+
+  for (let index = startIndex; index < lines.length; index += 1) {
     const line = index === 0 ? lines[index].replace(/^\uFEFF/, '') : lines[index];
     const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})/);
     if (fenceMatch) {

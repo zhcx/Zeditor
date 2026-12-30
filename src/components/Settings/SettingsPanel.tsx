@@ -1,7 +1,7 @@
 import { AppIcon } from '../Icons/AppIcon';
 import type { IconName } from '../Icons/iconGeometry';
 import { useShallow } from 'zustand/react/shallow';
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useModalFocus } from '../../hooks/useModalFocus';
 import { AI_PROVIDER_DEFINITIONS, providerNeedsKey, useAppStore, type AIProviderId, type ConverterModuleStatus, type SettingsTab, type Settings } from '../../stores/appStore';
 import { invoke } from '@tauri-apps/api/core';
@@ -620,6 +620,11 @@ export function SettingsPanel() {
     { id: 'web_search', label: '网络搜索', description: '搜索服务与结果偏好' },
     { id: 'cloud', label: '云同步', description: 'WebDAV 与 S3 自动备份' },
   ] as const;
+  const settingsContentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    settingsContentRef.current?.scrollTo({ top: 0 });
+  }, [activeTab]);
+
   const activeTabMeta = tabs.find((tab) => tab.id === activeTab) || tabs[0];
 
   const s3Providers = [
@@ -666,7 +671,7 @@ export function SettingsPanel() {
             </div>
           </div>
 
-        <div className="settings-content">
+        <div className="settings-content" ref={settingsContentRef}>
           {activeTab === 'appearance' && (
             <div className="settings-section">
               <div className="setting-item">
