@@ -21,9 +21,10 @@ import {
   type MediaEmbedMatch,
 } from './media.ts';
 import { sanitizeRenderedHtml } from './safeHtml.ts';
-import { parseWikiLink, WIKI_LINK_PATTERN, wikiLinkDisplayText, type WikiLinkParts } from './wikiLinks.ts';
+import { parseWikiLink, wikiLinkDisplayText, type WikiLinkParts } from './wikiLinks.ts';
 import { parseFootnoteDefinitions, type FootnoteDefinition } from './footnotes.ts';
 import { BoundedCache } from './boundedCache.ts';
+import { registerMarkdownExtensions } from './markdownExtensions.ts';
 
 export const markdownRenderer = new MarkdownIt({
   html: true,
@@ -33,6 +34,7 @@ export const markdownRenderer = new MarkdownIt({
   highlight: (str, lang) => highlightFence(str, lang),
 });
 markdownRenderer.use(taskLists);
+registerMarkdownExtensions(markdownRenderer);
 
 // MarkdownIt 的普通引用定义会吞掉 `[^n]: 单词` 并将 [^n] 当成 URL 链接。
 // 保留脚注定义为可编辑段落；普通 [label]: URL 仍交给原有规则。
@@ -81,6 +83,8 @@ const sourceAnchorTokenTypes = new Set([
   'paragraph_open',
   'list_item_open',
   'blockquote_open',
+  'zeditor_callout_open',
+  'dl_open',
   'fence',
   'code_block',
   'table_open',
@@ -143,7 +147,19 @@ function wikiLinkHtml(parts: WikiLinkParts): string {
   return `<span ${attributes}>${escape(wikiLinkDisplayText(parts))}</span>`;
 }
 
+function wikiEmbedHtml(parts: WikiLinkParts): string {
+  const escape = markdownRenderer.utils.escapeHtml;
+  const attributes = [
+    'class="wiki-embed"',
+    'data-wiki-embed="true"',
+    `data-wiki-target="${escape(parts.target)}"`,
+    parts.anchor ? `data-wiki-anchor="${escape(parts.anchor)}"` : '',
+  ].filter(Boolean).join(' ');
+  return `<span ${attributes}>${escape(wikiLinkDisplayText(parts))}</span>`;
+}
+
 markdownRenderer.core.ruler.after('inline', 'wiki_link_rendering', (state) => {
+  const wikiOrEmbedPattern = /(!?)\[\[([^[\]\r\n]+?)\]\]/g;
   for (const token of state.tokens) {
     if (token.type !== 'inline' || !token.children) continue;
     const next: typeof token.children = [];
@@ -155,10 +171,11 @@ markdownRenderer.core.ruler.after('inline', 'wiki_link_rendering', (state) => {
       const content = child.content;
       let cursor = 0;
       let matched = false;
-      WIKI_LINK_PATTERN.lastIndex = 0;
+      wikiOrEmbedPattern.lastIndex = 0;
       let match: RegExpExecArray | null;
-      while ((match = WIKI_LINK_PATTERN.exec(content)) !== null) {
-        const parts = parseWikiLink(match[0]);
+      while ((match = wikiOrEmbedPattern.exec(content)) !== null) {
+        const isEmbed = match[1] === '!';
+        const parts = parseWikiLink(match[2]);
         if (!parts) continue;
         matched = true;
         if (match.index > cursor) {
@@ -167,7 +184,7 @@ markdownRenderer.core.ruler.after('inline', 'wiki_link_rendering', (state) => {
           next.push(text);
         }
         const link = new state.Token('html_inline', '', 0);
-        link.content = wikiLinkHtml(parts);
+        link.content = isEmbed ? wikiEmbedHtml(parts) : wikiLinkHtml(parts);
         next.push(link);
         cursor = match.index + match[0].length;
       }
@@ -458,7 +475,11 @@ export function renderMarkdownSource(source: string, options: MarkdownRenderOpti
   }
   let prepared = renderMath(renderMediaPlaceholders(protectedSource));
   if (prefixes.length) prepared = prepared.replace(new RegExp(`${marker}(\\d+)${marker}`, 'g'), (_, index) => prefixes[Number(index)]);
-  return markdownRenderer.render(prepared, { zeditorFootnotes, sourceLineAnchors: options.sourceLineAnchors });
+  return markdownRenderer.render(prepared, {
+    zeditorFootnotes,
+    zeditorFullSource: source,
+    sourceLineAnchors: options.sourceLineAnchors,
+  });
 }
 
 /** 源码 → 可写入 DOM 的 HTML（调用方负责再跑增强管线）。 */

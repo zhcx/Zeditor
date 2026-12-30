@@ -56,8 +56,13 @@ import { isMediaFilePath } from './utils/media';
 import { insertMediaFromPath } from './services/mediaAssets';
 import { insertImageFromPath } from './services/imageAssets';
 import { isImageFilePath } from './utils/imageSyntax';
+import { keyboardEventToShortcut, resolveKeybindings } from './utils/keybindings';
+import { nextFocusMode } from './utils/focusMode';
+import { createDailyNote, todayIsoDate } from './services/knowledgeActions';
+import { useKnowledgeStore } from './stores/knowledgeStore';
 import './styles/main.css';
 import './styles/workbench.css';
+import './styles/markdown-extensions.css';
 import './styles/comfort.css';
 import './styles/icons.css';
 import './styles/typography.css';
@@ -1023,8 +1028,74 @@ function App() {
       editor.replaceRange(selection.from, selection.to, text);
       editor.focus();
     };
+    const openDailyNote = async () => {
+      const root = useKnowledgeStore.getState().activeRoot;
+      if (!root) {
+        useAppStore.getState().setSettingsTab('knowledge');
+        useAppStore.getState().setSettingsOpen(true);
+        useAIStore.getState().setStatus('error', '请先在「设置 → 知识库」中选择知识库根目录');
+        return;
+      }
+      try {
+        const dailyConfig = useAppStore.getState().settings.knowledge?.daily_note;
+        const result = await createDailyNote(root, todayIsoDate(), undefined, dailyConfig);
+        await useAppStore.getState().openFile(result.path);
+        useKnowledgeStore.getState().bumpRevision();
+        if (result.carriedCount && result.carriedCount > 0) {
+          useAIStore.getState().setStatus('success', `已打开今日日记，并顺延 ${result.carriedCount} 条未完成待办`);
+        }
+      } catch (reason) {
+        useAIStore.getState().setStatus('error', reason instanceof Error ? reason.message : '打开今日日记失败');
+      }
+    };
+    const toggleFocusMode = () => {
+      const store = useAppStore.getState();
+      const next = nextFocusMode(store.settings.editor.focus_mode);
+      void store.saveSettings({ ...store.settings, editor: { ...store.settings.editor, focus_mode: next } });
+    };
+    const runBoundCommand = (commandId: string): boolean => {
+      const store = useAppStore.getState();
+      switch (commandId) {
+        case 'file.dailyNote': void openDailyNote(); return true;
+        case 'file.toggleReadOnly': store.toggleTabReadOnly(); return true;
+        case 'view.toggleFocusMode': toggleFocusMode(); return true;
+        case 'view.toggleTypewriter':
+          void store.saveSettings({ ...store.settings, editor: { ...store.settings.editor, typewriter: !store.settings.editor.typewriter } });
+          return true;
+        case 'app.settings': store.setSettingsOpen(true); return true;
+        case 'file.new': store.addTab(); return true;
+        case 'file.save':
+          if (store.currentFile) void store.saveFile(store.currentFile);
+          else useAIStore.getState().setStatus('error', '新文档尚未命名，请先执行「另存为」');
+          return true;
+        case 'file.closeTab': if (store.activeTabId) store.closeTab(store.activeTabId); return true;
+        case 'view.split': store.setMode('split'); return true;
+        case 'view.wysiwyg': store.setMode('wysiwyg'); return true;
+        case 'view.immersive': store.setMode('immersive'); return true;
+        case 'view.zen': store.setMode('zen'); return true;
+        case 'view.presentation': window.dispatchEvent(new CustomEvent('zeditor-presentation-request')); return true;
+        case 'knowledge.open': openKnowledge(); return true;
+        case 'knowledge.checkLinks': window.dispatchEvent(new CustomEvent('zeditor-check-links')); return true;
+        case 'ai.palette': window.dispatchEvent(new CustomEvent('zeditor-ai-palette')); return true;
+        case 'edit.findInDoc': revealActivityView('search'); return true;
+        default: return false;
+      }
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (isNativeMenuActive() || event.isComposing) return;
+      if (document.querySelector('[data-keybinding-recording="true"]')) return;
+      const pressed = keyboardEventToShortcut(event);
+      if (!pressed) return;
+
+      const overrides = useAppStore.getState().settings.editor.keybindings;
+      const bindings = resolveKeybindings(overrides);
+      // 优先命中用户自定义的快捷键，或 P0 新增默认命令，避免干扰既有原生菜单与全局监听。
+      const p0Defaults = new Set(['file.dailyNote', 'file.toggleReadOnly', 'view.toggleFocusMode', 'view.toggleTypewriter', 'app.settings']);
+      const matched = bindings.find((item) => item.shortcut === pressed && (item.customized || p0Defaults.has(item.id)));
+      if (matched && runBoundCommand(matched.id)) {
+        event.preventDefault();
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         openKnowledge();
@@ -1034,12 +1105,16 @@ function App() {
     window.addEventListener('zeditor-open-history', openHistory);
     window.addEventListener('zeditor-toggle-split', toggleSplit);
     window.addEventListener('zeditor-plugin-insert', insertPluginText);
+    window.addEventListener('zeditor-open-daily-note', openDailyNote);
+    window.addEventListener('zeditor-toggle-focus-mode', toggleFocusMode);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('zeditor-open-knowledge', openKnowledge);
       window.removeEventListener('zeditor-open-history', openHistory);
       window.removeEventListener('zeditor-toggle-split', toggleSplit);
       window.removeEventListener('zeditor-plugin-insert', insertPluginText);
+      window.removeEventListener('zeditor-open-daily-note', openDailyNote);
+      window.removeEventListener('zeditor-toggle-focus-mode', toggleFocusMode);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [mode, revealActivityView, setSidebarVisible]);

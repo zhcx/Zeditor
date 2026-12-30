@@ -47,8 +47,12 @@ const KIND_BY_TOKEN: Record<string, WysiwygBlockKind> = {
   heading_open: 'heading',
   paragraph_open: 'paragraph',
   blockquote_open: 'blockquote',
+  zeditor_callout_open: 'other',
   bullet_list_open: 'list',
   ordered_list_open: 'list',
+  dl_open: 'other',
+  zeditor_toc: 'other',
+  zeditor_frontmatter: 'other',
   fence: 'fence',
   code_block: 'fence',
   table_open: 'table',
@@ -87,6 +91,8 @@ function isEditableBlock(kind: WysiwygBlockKind, source: string): boolean {
   if (/^\s*(?:\$\$|\\\[)/.test(source)) return false;
   if (/^[ \t]*(?:```|~~~)/m.test(source)) return false;
   if (kind === 'blockquote' && /^[ \t]*>[ \t]*\|/m.test(source)) return false;
+  if (kind === 'blockquote' && /^[ \t]*>[ \t]*\[![a-zA-Z]/.test(source)) return false;
+  if (/!\[\[[^[\]\r\n]+\]\]/.test(source)) return false;
   return true;
 }
 

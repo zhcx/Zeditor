@@ -171,8 +171,8 @@ export function Preview({ className, style, onScrollContainerReady, onContentRen
       return;
     }
 
-    // Wiki 链接（双向链接）：普通点击直接打开目标笔记，并定位到 #标题。
-    const wikiLink = clickedElement?.closest<HTMLElement>('.wiki-link[data-wiki-target]');
+    // Wiki 链接（双向链接）与 Wiki 嵌入卡片「打开源文档」跳转
+    const wikiLink = clickedElement?.closest<HTMLElement>('.wiki-link[data-wiki-target], .wiki-embed-jump[data-wiki-target]');
     if (wikiLink) {
       event.preventDefault();
       const target = wikiLink.dataset.wikiTarget ?? '';

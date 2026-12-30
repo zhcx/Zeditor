@@ -33,6 +33,8 @@ import type { AgentBackendId, AgentBackendStatus } from '../../types/agent';
 import { parseAIProviderProfiles } from '../../utils/aiProviderProfiles';
 import { WebDavSettings } from '../WebDav/WebDavSettings';
 import { S3Settings } from '../WebDav/S3Settings';
+import { KeybindingsSettings } from './KeybindingsSettings';
+import type { FocusMode } from '../../utils/focusMode';
 import { WebDavHistoryDialog } from '../WebDav/WebDavHistoryDialog';
 import { ProjectContextPanel } from './ProjectContextPanel';
 import { SafePluginsPanel } from './SafePluginsPanel';
@@ -228,7 +230,7 @@ const fetchModelsFromApi = async (apiKey: string, apiEndpoint: string, provider?
   });
 };
 
-const SettingsNavIconNames = {"appearance":"palette","editor":"penLine","image":"image","export":"download","web_search":"webSearch","explorer":"folder","file_associations":"fileCheck","workflow":"workflow","converter":"fileConvert","cloud":"cloudSync","ai":"assistant","mcp":"plug","project_context":"notebook","extensions":"package","knowledge":"database"} as const satisfies Record<string, IconName>;
+const SettingsNavIconNames = {"appearance":"palette","editor":"penLine","keybindings":"terminal","image":"image","export":"download","web_search":"webSearch","explorer":"folder","file_associations":"fileCheck","workflow":"workflow","converter":"fileConvert","cloud":"cloudSync","ai":"assistant","mcp":"plug","project_context":"notebook","extensions":"package","knowledge":"database"} as const satisfies Record<string, IconName>;
 
 function SettingsNavIcon({ type }: { type: SettingsTab }) {
   return <AppIcon name={SettingsNavIconNames[type]} />;
@@ -602,6 +604,7 @@ export function SettingsPanel() {
     { id: 'converter', label: '文档转换', description: '按需安装并管理本地转换模块' },
     { id: 'appearance', label: '外观', description: '主题、界面字体与内容显示' },
     { id: 'editor', label: '编辑器', description: '编辑体验与自动保存' },
+    { id: 'keybindings', label: '快捷键', description: '自定义命令快捷键与冲突检查' },
     { id: 'image', label: '图床', description: '图片上传与存储服务' },
     { id: 'export', label: '导出', description: '文档导出与版式设置' },
     { id: 'ai', label: 'AI 助手', description: '模型、提示与伴写设置' },
@@ -968,6 +971,24 @@ export function SettingsPanel() {
                 description="源码与沉浸写作时让当前行始终保持在视口中央，减少长文编辑时的视线移动"
                 checked={localSettings.editor.typewriter === true}
                 onChange={(checked) => applyEditorDisplay({ typewriter: checked })}
+              />
+              <div className="setting-item">
+                <label htmlFor="editor-focus-mode-select">聚焦写作模式（Focus Mode）</label>
+                <select
+                  id="editor-focus-mode-select"
+                  value={localSettings.editor.focus_mode ?? 'off'}
+                  onChange={(event) => applyEditorDisplay({ focus_mode: event.target.value as FocusMode })}
+                >
+                  <option value="off">关闭</option>
+                  <option value="paragraph">段落聚焦（淡化非当前段落）</option>
+                  <option value="sentence">句子聚焦（淡化非当前句子）</option>
+                </select>
+              </div>
+              <SettingToggle
+                label="轻量 Vim 键位模式（源码模式）"
+                description="零额外依赖内置 Vim 状态机，支持 Normal / Insert / Visual / Ex 命令（:w、:q、:wq）"
+                checked={localSettings.editor.vim_mode === true}
+                onChange={(checked) => applyEditorDisplay({ vim_mode: checked })}
               />
               <SettingToggle
                 label="阅读进度"
@@ -2207,6 +2228,7 @@ export function SettingsPanel() {
             </div>
           )}
 
+          {activeTab === 'keybindings' && <KeybindingsSettings />}
           {activeTab === 'project_context' && <ProjectContextPanel />}
           {activeTab === 'extensions' && <SafePluginsPanel />}
           {activeTab === 'knowledge' && <KnowledgeSettingsPanel />}

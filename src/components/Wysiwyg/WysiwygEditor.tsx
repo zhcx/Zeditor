@@ -82,6 +82,8 @@ interface WysiwygBlockViewProps {
   /** 标题折叠：存在可折叠分节时给出折叠键。 */
   foldKey: string | null;
   folded: boolean;
+  /** 聚焦模式下是否为当前活动块。 */
+  focusActive?: boolean;
   /** 折叠缩进：点击列表标记区可折叠子项。 */
   foldIndentation: boolean;
   onToggleFold: (key: string) => void;
@@ -150,7 +152,7 @@ function observeHandleMeasure(target: Element, measure: () => void) {
 
 const WysiwygBlockView = memo(function WysiwygBlockView({
   index, kind, source, startLine, editable, skipRender, renderRevision, documentPath, workflowViewerEnabled,
-  scrollRoot, theme, foldKey, folded, foldIndentation, onToggleFold, registerElement, onBlurBlock,
+  scrollRoot, theme, foldKey, folded, focusActive, foldIndentation, onToggleFold, registerElement, onBlurBlock,
   onCommitCode, onUndoHistory, onRedoHistory, onInlineClick, onApplyBlockSource, onSourceDraftChange, onEndSourceEditing, onDeleteBlock, onInsertAfter, onMove, onDuplicate, onRetype, count,
 }: WysiwygBlockViewProps) {
   const hostRef = useRef<HTMLElement>(null);
@@ -341,7 +343,7 @@ const WysiwygBlockView = memo(function WysiwygBlockView({
   };
 
   return (
-    <div className={`wysiwyg-block-shell${kind === 'fence' ? ' has-code' : ''}${foldKey ? ' has-fold' : ''}${folded ? ' is-folded-heading' : ''}`}
+    <div className={`wysiwyg-block-shell${kind === 'fence' ? ' has-code' : ''}${foldKey ? ' has-fold' : ''}${folded ? ' is-folded-heading' : ''}${focusActive ? ' is-focus-active' : ''}`}
       data-paragraph-line={kind === 'paragraph' && !/[\r\n]/.test(source.trimEnd()) ? 'true' : undefined}>
       {foldKey && (
         <button
@@ -570,6 +572,9 @@ export function WysiwygEditor() {
   const [inlineTarget, setInlineTarget] = useState<{ target: InlineTarget; anchor: { left: number; top: number }; autoFocus?: boolean } | null>(null);
   const [contextMenu, setContextMenu] = useState<EditorContextMenuState | null>(null);
   const [imageInsertOpen, setImageInsertOpen] = useState(false);
+  const [focusBlockIndex, setFocusBlockIndex] = useState<number>(0);
+  const isReadOnlyDoc = useAppStore((state) => state.tabs.find((tab) => tab.id === state.activeTabId)?.readOnly === true);
+  const isFocusMode = (settings.editor.focus_mode ?? 'off') !== 'off';
   const imageInsertAfterRef = useRef<number | null>(null);
   const autoCompanionTimerRef = useRef<number | null>(null);
   const autoCompanionLastPromptRef = useRef('');
@@ -1305,15 +1310,24 @@ export function WysiwygEditor() {
 
   return (
     <div
-      className="wysiwyg-surface"
+      className={`wysiwyg-surface${isFocusMode ? ' is-focus-mode' : ''}${isReadOnlyDoc ? ' is-readonly-doc' : ''}`}
       ref={surfaceRef}
       spellCheck={settings.editor.spell_check}
       onWheelCapture={cancelInitialViewRestore}
       onPointerDownCapture={cancelInitialViewRestore}
       onTouchStartCapture={cancelInitialViewRestore}
       onKeyDownCapture={cancelInitialViewRestore}
+      onFocusCapture={(event) => {
+        if (!isFocusMode) return;
+        const blockEl = (event.target as Element | null)?.closest?.<HTMLElement>('[data-block-index]');
+        if (blockEl) {
+          const idx = Number(blockEl.dataset.blockIndex);
+          if (Number.isInteger(idx)) setFocusBlockIndex(idx);
+        }
+      }}
       onBlur={() => session.flushWriteBack()}
       onClick={(event) => {
+        if (isReadOnlyDoc) return;
         // 块外的留白不是编辑宿主；点击后落到末尾的空段落。
         if (event.target !== event.currentTarget && !(event.target instanceof HTMLElement && event.target.classList.contains('wysiwyg-document'))) return;
         const blocks = session.getBlocks();
@@ -1330,6 +1344,10 @@ export function WysiwygEditor() {
         }
       }}
       onBeforeInput={(event) => {
+        if (isReadOnlyDoc) {
+          event.preventDefault();
+          return;
+        }
         const type = (event.nativeEvent as InputEvent).inputType || '';
         // 浏览器自带的撤销会绕过我们的快照栈。
         if (type === 'historyUndo' || type === 'historyRedo') {
@@ -1340,6 +1358,10 @@ export function WysiwygEditor() {
         }
       }}
       onPaste={(event) => {
+        if (isReadOnlyDoc) {
+          event.preventDefault();
+          return;
+        }
         if ((event.target as Element).closest('textarea,input')) return;
         if (session.handlePaste(event.nativeEvent)) event.preventDefault();
       }}
@@ -1395,7 +1417,7 @@ export function WysiwygEditor() {
               kind={block.kind}
               source={block.source}
               startLine={block.startLine}
-              editable={block.editable}
+              editable={block.editable && !isReadOnlyDoc}
               skipRender={snapshot.skipRenderIndex === index}
               renderRevision={snapshot.blockRenderRevisions.get(index) ?? 0}
               count={blockDocument.blocks.length}
@@ -1405,6 +1427,7 @@ export function WysiwygEditor() {
               theme={theme}
               foldKey={section?.key ?? null}
               folded={Boolean(section && collapsedHeadings.has(section.key))}
+              focusActive={!isFocusMode || focusBlockIndex === index}
               foldIndentation={display.foldIndentation}
               onToggleFold={toggleHeadingFold}
               registerElement={registerElement}

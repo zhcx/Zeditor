@@ -92,7 +92,7 @@ export function parseNoteMetadata(path: string, source: string, modifiedAt: numb
       if (!parts) continue;
       links.push({ ...parts, embed: match[1] === '!', line: index + 1 + offset, excerpt: line.trim().slice(0, 240) });
     }
-    for (const match of line.matchAll(/(?:^|\s)#([\p{L}\p{N}_-]+)/gu)) bodyTags.add(match[1]);
+    for (const match of line.matchAll(/(?:^|\s)#([\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)*)/gu)) bodyTags.add(match[1]);
     const task = line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/);
     if (task) {
       const text = task[2];
@@ -101,7 +101,7 @@ export function parseNoteMetadata(path: string, source: string, modifiedAt: numb
         text: text.replace(/\s*(?:📅|@due(?:\(|:)?\s*)\d{4}-\d{2}-\d{2}\)?/gi, '').trim(),
         done: task[1].toLowerCase() === 'x',
         due,
-        tags: [...text.matchAll(/(?:^|\s)#([\p{L}\p{N}_-]+)/gu)].map(match => match[1]),
+        tags: [...text.matchAll(/(?:^|\s)#([\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)*)/gu)].map(match => match[1]),
         path: normalizedPath,
         line: index + 1 + offset,
       });
@@ -112,7 +112,7 @@ export function parseNoteMetadata(path: string, source: string, modifiedAt: numb
     path: normalizedPath,
     title,
     aliases,
-    tags: [...new Set([...stringList(properties.tags ?? properties.tag), ...bodyTags])],
+    tags: [...new Set([...stringList(properties.tags ?? properties.tag).map(t => t.replace(/^#+/, '')), ...bodyTags])],
     properties,
     headings,
     links,

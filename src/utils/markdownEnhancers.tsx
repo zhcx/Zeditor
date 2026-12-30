@@ -13,6 +13,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { Suspense, lazy } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { invoke } from '@tauri-apps/api/core';
 import { markdownRenderer, renderMarkdownToHtml } from './markdownPipeline.ts';
 import { sanitizeRenderedHtml } from './safeHtml.ts';
 import { addHeadingAnchors } from './headingAnchors.ts';
@@ -21,10 +22,19 @@ import { MARKMAP_FENCE_SELECTOR } from './markmapSource.ts';
 import { isRemoteMediaSource } from './media.ts';
 import { findImages } from './imageSyntax.ts';
 import { resolveMediaSources } from '../services/mediaAssets';
-import { resolveWikiLinkTargets } from '../services/wikiLinks';
+import { resolveWikiLinkTargets, resolveWikiTarget } from '../services/wikiLinks';
 import { parseFootnoteDefinitions, type FootnoteDefinition } from './footnotes.ts';
 import { applyHeadingNumbering } from './headingNumbering.ts';
 import { attachLinkPreview } from './linkPreview.ts';
+import { buildTocInnerHtml } from './markdownExtensions.ts';
+import {
+  extractWikiEmbedSection,
+  hasEmbedCycle,
+  isImageEmbedTarget,
+  MAX_WIKI_EMBED_DEPTH,
+  normalizeEmbedPathKey,
+} from './wikiEmbeds.ts';
+import { useAppStore } from '../stores/appStore';
 
 // 工作流查看器（含 YAML 解析器）与思维导图只在真的遇到时加载。
 const WorkflowViewer = lazy(() => import('../components/WorkflowViewer/WorkflowViewer').then(m => ({ default: m.WorkflowViewer })));
@@ -333,6 +343,10 @@ export interface EnhanceRenderedMarkdownOptions {
    * 所见即所得表面必须开启：替换成文本后「DOM → 源码」回写会丢掉图片。
    */
   keepUnresolvedImages?: boolean;
+  /** Wiki 嵌入当前递归深度（最大 3 层，防循环嵌套）。 */
+  embedDepth?: number;
+  /** Wiki 嵌入祖先路径集合（防环路）。 */
+  embedAncestors?: ReadonlySet<string>;
 }
 
 /**
@@ -751,11 +765,154 @@ export function enhanceRenderedMarkdown(root: HTMLElement, options: EnhanceRende
   const cleanupFootnotes = options.footnotes === false ? () => undefined : enhanceFootnotes(root, options.source);
   const cleanupLinkPreview = options.linkPreview ? attachLinkPreview(root, { documentPath: options.documentPath }) : () => undefined;
 
+  // `[TOC]` 目录同步：用整篇文档的标题（含自动编号设置）刷新每个目录容器。
+  root.querySelectorAll<HTMLElement>('nav.zeditor-toc[data-zeditor-toc]').forEach((nav) => {
+    nav.innerHTML = sanitizeRenderedHtml(buildTocInnerHtml(options.source, Boolean(options.autoNumberHeadings)));
+  });
+
+  // Wiki 块嵌入（Transclusion `![[笔记]]` / `![[笔记#标题]]` / `![[笔记#^块id]]`）：
+  // 异步读取目标笔记并渲染只读内嵌卡片，带最大深度 3 与循环引用守卫。
+  const embedDepth = options.embedDepth ?? 0;
+  const embedAncestors = new Set<string>(options.embedAncestors ?? []);
+  if (options.documentPath) embedAncestors.add(normalizeEmbedPathKey(options.documentPath));
+  const nestedEmbedCleanups: Array<() => void> = [];
+  const wikiEmbeds = Array.from(root.querySelectorAll<HTMLElement>('span.wiki-embed[data-wiki-embed="true"]'));
+
+  const readNoteSourceForEmbed = async (resolvedPath: string): Promise<string | null> => {
+    const normalized = normalizeEmbedPathKey(resolvedPath);
+    const openTab = useAppStore.getState().tabs.find(
+      (tab) => tab.path && normalizeEmbedPathKey(tab.path) === normalized,
+    );
+    if (openTab) return openTab.content;
+    if (!isDesktopRuntime) return null;
+    try {
+      const doc = await invoke<{ content: string }>('read_text_document', { path: resolvedPath });
+      return doc.content;
+    } catch {
+      return null;
+    }
+  };
+
+  if (wikiEmbeds.length > 0) {
+    wikiEmbeds.forEach((placeholder) => {
+      const target = placeholder.dataset.wikiTarget ?? '';
+      const anchor = placeholder.dataset.wikiAnchor || null;
+      const displayLabel = placeholder.textContent || `${target}${anchor ? `#${anchor}` : ''}`;
+
+      const renderCard = (status: 'ok' | 'missing' | 'cycle', bodyHtml: string) => {
+        if (disposed || !placeholder.isConnected) return;
+        const doc = placeholder.ownerDocument;
+        const card = doc.createElement('aside');
+        card.className = `wiki-embed-card${status !== 'ok' ? ` is-${status}` : ''}`;
+        card.dataset.wikiEmbed = 'true';
+        card.dataset.wikiTarget = target;
+        if (anchor) card.dataset.wikiAnchor = anchor;
+
+        const header = doc.createElement('div');
+        header.className = 'wiki-embed-header';
+        const title = doc.createElement('span');
+        title.className = 'wiki-embed-title';
+        title.textContent = displayLabel;
+        const jump = doc.createElement('button');
+        jump.type = 'button';
+        jump.className = 'wiki-embed-jump';
+        jump.dataset.wikiTarget = target;
+        if (anchor) jump.dataset.wikiAnchor = anchor;
+        jump.textContent = '打开源文档';
+        header.append(title, jump);
+
+        const body = doc.createElement('div');
+        body.className = 'wiki-embed-body';
+        body.innerHTML = bodyHtml;
+
+        card.append(header, body);
+        const parent = placeholder.parentElement;
+        if (parent && parent.tagName === 'P' && parent.childElementCount === 1 && parent.textContent?.trim() === displayLabel.trim()) {
+          parent.replaceWith(card);
+        } else {
+          placeholder.replaceWith(card);
+        }
+        notify();
+        return body;
+      };
+
+      if (isImageEmbedTarget(target)) {
+        if (!isDesktopRuntime) return;
+        void resolveMediaSources(options.documentPath, [target], true).then((resolved) => {
+          if (disposed || !placeholder.isConnected) return;
+          const url = resolved.get(target);
+          if (!url) {
+            renderCard('missing', '<p class="wiki-embed-status">无法读取嵌入图片。</p>');
+            return;
+          }
+          const img = placeholder.ownerDocument.createElement('img');
+          img.src = url;
+          img.alt = target;
+          img.className = 'wiki-embed-image';
+          placeholder.replaceWith(img);
+          notify();
+        });
+        return;
+      }
+
+      if (embedDepth >= MAX_WIKI_EMBED_DEPTH) {
+        renderCard('cycle', '<p class="wiki-embed-status">已达到最大嵌套嵌入深度（3 层）。</p>');
+        return;
+      }
+
+      void (async () => {
+        const resolvedPath = target
+          ? await resolveWikiTarget(target, options.documentPath)
+          : options.documentPath;
+        if (disposed) return;
+        if (!resolvedPath) {
+          renderCard('missing', '<p class="wiki-embed-status">未找到嵌入目标笔记。</p>');
+          return;
+        }
+        if (target && hasEmbedCycle(embedAncestors, resolvedPath)) {
+          renderCard('cycle', '<p class="wiki-embed-status">检测到循环嵌入，已自动终止展开。</p>');
+          return;
+        }
+        const sourceText = resolvedPath === options.documentPath
+          ? options.source
+          : await readNoteSourceForEmbed(resolvedPath);
+        if (disposed) return;
+        if (sourceText === null) {
+          renderCard('missing', '<p class="wiki-embed-status">无法读取目标笔记内容。</p>');
+          return;
+        }
+        const section = extractWikiEmbedSection(sourceText, anchor);
+        if (!section.found) {
+          renderCard('missing', '<p class="wiki-embed-status">目标笔记中未找到对应标题或块标识。</p>');
+          return;
+        }
+        const html = sanitizeRenderedHtml(renderMarkdownToHtml(section.markdown));
+        const bodyEl = renderCard('ok', html || '<p class="wiki-embed-status">（空内容）</p>');
+        if (bodyEl && !disposed) {
+          const nextAncestors = new Set(embedAncestors);
+          nextAncestors.add(normalizeEmbedPathKey(resolvedPath));
+          const cleanupNested = enhanceRenderedMarkdown(bodyEl, {
+            ...options,
+            source: section.markdown,
+            documentPath: resolvedPath,
+            autoNumberHeadings: false,
+            linkPreview: false,
+            footnotes: false,
+            embedDepth: embedDepth + 1,
+            embedAncestors: nextAncestors,
+          });
+          nestedEmbedCleanups.push(cleanupNested);
+        }
+      })();
+    });
+  }
+
   return () => {
     disposed = true;
     cleanupTables();
     cleanupFootnotes();
     cleanupLinkPreview();
+    nestedEmbedCleanups.forEach((cleanup) => cleanup());
     mermaidObserver?.disconnect();
     workflowObserver?.disconnect();
     markmapObserver?.disconnect();

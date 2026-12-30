@@ -43,6 +43,7 @@ import {
   type InlineTarget,
 } from '../../utils/inlineTargets';
 import { clipboardImageExtension, imageDialogFilters } from '../../utils/imageSyntax';
+import { findFocusRange } from '../../utils/focusMode';
 import { open as openExternal } from '@tauri-apps/plugin-shell';
 import { open as showOpenDialog } from '@tauri-apps/plugin-dialog';
 import { InlinePopup, type InlinePopupFields } from './InlinePopup';
@@ -1650,6 +1651,110 @@ export function Editor({ className, style, onActiveLineChange, onActiveLineRevea
     if (!folding) editor.trigger('zeditor-display', 'editor.unfoldAll', null);
     foldingRangesChanged.fire(markdownFoldingProvider);
   }, [foldHeadings, foldIndentation, indentGuides]);
+
+  // 聚焦模式：仅高亮当前段落或当前句子，其余文本通过 Monaco 装饰器平滑淡化。
+  const focusDecorationsRef = useRef<string[]>([]);
+  const activeTabReadOnly = useAppStore(
+    (state) => state.tabs.find((tab) => tab.id === state.activeTabId)?.readOnly === true,
+  );
+  useEffect(() => {
+    monacoRef.current?.updateOptions({ readOnly: activeTabReadOnly });
+  }, [activeTabReadOnly, editorReady]);
+
+  // 轻量自研 Vim 键位模式：仅在设置开启时按需动态导入，零外部依赖、默认零开销。
+  useEffect(() => {
+    const editor = monacoRef.current;
+    if (!editor || settings.editor.vim_mode !== true) {
+      window.dispatchEvent(new CustomEvent('zeditor-vim-status', { detail: { text: '', mode: 'insert' } }));
+      return;
+    }
+    let disposed = false;
+    let detach: (() => void) | null = null;
+    void import('./monacoVimBridge').then(({ attachMonacoVim }) => {
+      if (disposed) return;
+      detach = attachMonacoVim(editor, {
+        onStatusChange: (text, mode) => {
+          window.dispatchEvent(new CustomEvent('zeditor-vim-status', { detail: { text, mode } }));
+        },
+        onExCommand: (effect) => {
+          const store = useAppStore.getState();
+          if (effect.command === 'save') {
+            if (store.currentFile) void store.saveFile(store.currentFile);
+            else useAIStore.getState().setStatus('error', '新文档尚未命名，请先使用 Ctrl+S 另存为');
+          } else if (effect.command === 'close') {
+            const active = store.activeTabId;
+            if (active) store.closeTab(active);
+          } else if (effect.command === 'save-close') {
+            const savePromise = store.currentFile ? store.saveFile(store.currentFile) : Promise.resolve();
+            void savePromise.then(() => {
+              const active = useAppStore.getState().activeTabId;
+              if (active) useAppStore.getState().closeTab(active);
+            });
+          } else if (effect.command === 'toggle-readonly') {
+            const tab = store.tabs.find((t) => t.id === store.activeTabId);
+            if (tab && (effect.value === undefined || Boolean(tab.readOnly) !== effect.value)) {
+              store.toggleTabReadOnly(tab.id);
+            }
+          } else if (effect.command === 'focus-mode') {
+            window.dispatchEvent(new CustomEvent('zeditor-toggle-focus-mode'));
+          }
+        },
+      });
+    });
+    return () => {
+      disposed = true;
+      detach?.();
+      window.dispatchEvent(new CustomEvent('zeditor-vim-status', { detail: { text: '', mode: 'insert' } }));
+    };
+  }, [settings.editor.vim_mode, editorReady]);
+
+  useEffect(() => {
+    const editor = monacoRef.current;
+    const focusMode = settings.editor.focus_mode ?? 'off';
+    if (!editor) return;
+    if (focusMode === 'off') {
+      focusDecorationsRef.current = editor.deltaDecorations(focusDecorationsRef.current, []);
+      return;
+    }
+    const updateFocus = () => {
+      const model = editor.getModel();
+      const position = editor.getPosition();
+      if (!model || !position) return;
+      const value = model.getValue();
+      const caretOffset = model.getOffsetAt(position);
+      const focused = findFocusRange(value, caretOffset, focusMode);
+      if (!focused) {
+        focusDecorationsRef.current = editor.deltaDecorations(focusDecorationsRef.current, []);
+        return;
+      }
+      const decorations: monaco.editor.IModelDeltaDecoration[] = [];
+      if (focused.startOffset > 0) {
+        const endPos = model.getPositionAt(focused.startOffset);
+        decorations.push({
+          range: new monaco.Range(1, 1, endPos.lineNumber, endPos.column),
+          options: { inlineClassName: 'zeditor-focus-dimmed' },
+        });
+      }
+      if (focused.endOffset < value.length) {
+        const startPos = model.getPositionAt(focused.endOffset);
+        const lastLine = model.getLineCount();
+        const lastCol = model.getLineMaxColumn(lastLine);
+        decorations.push({
+          range: new monaco.Range(startPos.lineNumber, startPos.column, lastLine, lastCol),
+          options: { inlineClassName: 'zeditor-focus-dimmed' },
+        });
+      }
+      focusDecorationsRef.current = editor.deltaDecorations(focusDecorationsRef.current, decorations);
+    };
+    updateFocus();
+    const d1 = editor.onDidChangeCursorPosition(updateFocus);
+    const d2 = editor.onDidChangeModelContent(updateFocus);
+    return () => {
+      d1.dispose();
+      d2.dispose();
+      focusDecorationsRef.current = editor.deltaDecorations(focusDecorationsRef.current, []);
+    };
+  }, [settings.editor.focus_mode, editorReady]);
 
   // 打字机模式：光标移动（键入 / 方向键 / 点击定位）后把当前行垂直居中；
   // 滚轮浏览不移动光标，故不会干预阅读。依赖 editorReady 保证编辑器创建后再挂载监听。

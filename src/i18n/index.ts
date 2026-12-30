@@ -31,6 +31,20 @@ export function normalizeLanguage(value: unknown, fallback = detectSystemLanguag
 type Translation = { 'zh-CN': string; 'zh-TW': string; en: string };
 
 const entries: Record<string, Translation> = {
+  '快捷键': { 'zh-CN': '快捷键', 'zh-TW': '快捷鍵', en: 'Keybindings' },
+  '自定义快捷键': { 'zh-CN': '自定义快捷键', 'zh-TW': '自訂快捷鍵', en: 'Custom keybindings' },
+  '聚焦模式': { 'zh-CN': '聚焦模式', 'zh-TW': '聚焦模式', en: 'Focus mode' },
+  '段落聚焦': { 'zh-CN': '段落聚焦', 'zh-TW': '段落聚焦', en: 'Paragraph focus' },
+  '句子聚焦': { 'zh-CN': '句子聚焦', 'zh-TW': '句子聚焦', en: 'Sentence focus' },
+  '聚焦写作模式（Focus Mode）': { 'zh-CN': '聚焦写作模式（Focus Mode）', 'zh-TW': '聚焦寫作模式（Focus Mode）', en: 'Focus mode' },
+  '轻量 Vim 键位模式（源码模式）': { 'zh-CN': '轻量 Vim 键位模式（源码模式）', 'zh-TW': '輕量 Vim 鍵位模式（原始碼模式）', en: 'Lightweight Vim mode (Source)' },
+  '只读': { 'zh-CN': '只读', 'zh-TW': '唯讀', en: 'Read-only' },
+  '可编辑': { 'zh-CN': '可编辑', 'zh-TW': '可編輯', en: 'Editable' },
+  '打开今日日记': { 'zh-CN': '打开今日日记', 'zh-TW': '開啟今日日記', en: 'Open today’s daily note' },
+  '切换聚焦写作模式': { 'zh-CN': '切换聚焦写作模式', 'zh-TW': '切換聚焦寫作模式', en: 'Toggle focus mode' },
+  '切换文档只读锁': { 'zh-CN': '切换文档只读锁', 'zh-TW': '切換文件唯讀鎖', en: 'Toggle read-only lock' },
+  '标签层级': { 'zh-CN': '标签层级', 'zh-TW': '標籤層級', en: 'Tag hierarchy' },
+  '每日笔记（Daily Notes）': { 'zh-CN': '每日笔记（Daily Notes）', 'zh-TW': '每日筆記（Daily Notes）', en: 'Daily notes' },
   '文档区域占编辑框宽度的比例，Ctrl + 鼠标滚轮可快速调整': { 'zh-CN': '文档区域占编辑框宽度的比例，Ctrl + 鼠标滚轮可快速调整', 'zh-TW': '文件區域佔編輯框寬度的比例，Ctrl + 滑鼠滾輪可快速調整', en: 'Document width as a percentage of each pane; Ctrl + mouse wheel to adjust' },
   '4 级标题': { 'zh-CN': '4 级标题', 'zh-TW': '4 級標題', en: 'Heading 4' },
   '5 级标题': { 'zh-CN': '5 级标题', 'zh-TW': '5 級標題', en: 'Heading 5' },

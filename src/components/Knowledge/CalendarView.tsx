@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { AppIcon } from '../Icons/AppIcon.tsx';
 import { knowledgeIndexService } from '../../services/knowledgeIndex.ts';
-import { createDailyNote } from '../../services/knowledgeActions.ts';
+import { createDailyNote, todayIsoDate } from '../../services/knowledgeActions.ts';
 import { useKnowledgeStore } from '../../stores/knowledgeStore.ts';
+import { useAppStore } from '../../stores/appStore.ts';
 import { currentMonth, groupByDate, shiftMonth, useKnowledgeDocumentOpener, type KnowledgeViewProps } from './knowledgeModel.ts';
 import { KnowledgeEmpty, KnowledgeError } from './KnowledgeStates.tsx';
 
@@ -23,9 +24,9 @@ export function CalendarView({ onOpenDocument }: KnowledgeViewProps) {
     if (!activeRoot) { setCreateError('请先选择知识库根目录'); return; }
     setCreating(true); setCreateError(null);
     try {
-      const now = new Date();
-      const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const result = await createDailyNote(activeRoot, date);
+      const date = todayIsoDate();
+      const dailyConfig = useAppStore.getState().settings.knowledge?.daily_note;
+      const result = await createDailyNote(activeRoot, date, undefined, dailyConfig);
       setMonth(date.slice(0, 7));
       await openDocument(result.path);
     } catch (reason) {

@@ -1,0 +1,561 @@
+/* ======================================================================
+   Zeditor Markdown extensions: Callouts, TOC, Frontmatter, Mark, Sub/Sup, DL
+   All colors derive from workbench semantic tokens — no hardcoded hex values.
+   ====================================================================== */
+
+/* ─── [TOC] 目录 ─────────────────────────────────────────────────────── */
+
+.zeditor-toc {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-md);
+  background: color-mix(in srgb, var(--ui-bg-panel) 72%, var(--ui-bg-editor));
+}
+
+.zeditor-toc-title {
+  margin-bottom: 8px;
+  font-size: var(--ui-font-size-sm);
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.zeditor-toc-empty {
+  margin: 0;
+  font-size: var(--ui-font-size-sm);
+  color: var(--ui-text-muted);
+}
+
+.zeditor-toc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zeditor-toc-item {
+  margin: 2px 0;
+  line-height: 1.55;
+}
+
+.zeditor-toc-depth-1 { padding-left: 16px; }
+.zeditor-toc-depth-2 { padding-left: 32px; }
+.zeditor-toc-depth-3 { padding-left: 48px; }
+.zeditor-toc-depth-4 { padding-left: 64px; }
+.zeditor-toc-depth-5 { padding-left: 80px; }
+
+.zeditor-toc-item a {
+  color: var(--ui-text-primary);
+  text-decoration: none;
+  border-radius: var(--ui-radius-sm);
+  padding: 1px 4px;
+  display: inline-block;
+}
+
+.zeditor-toc-item a:hover {
+  color: var(--ui-text-link);
+  background: var(--ui-bg-hover);
+}
+
+.zeditor-toc-number {
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── Callouts / Admonitions ─────────────────────────────────────────── */
+
+.zeditor-callout {
+  --callout-color: var(--ui-accent);
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--callout-color) 28%, var(--ui-border-default));
+  border-left: 4px solid var(--callout-color);
+  border-radius: var(--ui-radius-md);
+  background: color-mix(in srgb, var(--callout-color) 8%, var(--ui-bg-editor));
+}
+
+.zeditor-callout-tip,
+.zeditor-callout-success {
+  --callout-color: var(--ui-success);
+}
+
+.zeditor-callout-warning,
+.zeditor-callout-question {
+  --callout-color: var(--ui-warning);
+}
+
+.zeditor-callout-danger,
+.zeditor-callout-failure,
+.zeditor-callout-bug {
+  --callout-color: var(--ui-error);
+}
+
+.zeditor-callout-quote,
+.zeditor-callout-example {
+  --callout-color: var(--ui-text-secondary);
+}
+
+.zeditor-callout-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--callout-color);
+  line-height: 1.4;
+}
+
+details.zeditor-callout > summary.zeditor-callout-title {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+details.zeditor-callout > summary.zeditor-callout-title::-webkit-details-marker {
+  display: none;
+}
+
+details.zeditor-callout > summary.zeditor-callout-title::after {
+  content: '▸';
+  margin-left: auto;
+  font-size: 0.85em;
+  opacity: 0.7;
+  transition: transform var(--ui-duration-fast) var(--ui-easing-standard);
+}
+
+details.zeditor-callout[open] > summary.zeditor-callout-title::after {
+  transform: rotate(90deg);
+}
+
+.zeditor-callout-body {
+  margin-top: 8px;
+  color: var(--ui-text-primary);
+}
+
+.zeditor-callout-body > :first-child {
+  margin-top: 0;
+}
+
+.zeditor-callout-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* ─── YAML Frontmatter 折叠属性卡 ────────────────────────────────────── */
+
+.zeditor-frontmatter {
+  margin: 0 0 18px;
+  padding: 8px 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: color-mix(in srgb, var(--ui-bg-panel) 65%, var(--ui-bg-editor));
+  font-size: var(--ui-font-size-sm);
+}
+
+.zeditor-frontmatter-summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+  user-select: none;
+}
+
+.zeditor-frontmatter-list {
+  margin: 10px 0 2px;
+  display: grid;
+  gap: 6px;
+}
+
+.zeditor-fm-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 140px) 1fr;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.zeditor-fm-row dt {
+  color: var(--ui-text-muted);
+  font-weight: 500;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zeditor-fm-row dd {
+  margin: 0;
+  color: var(--ui-text-primary);
+  word-break: break-word;
+}
+
+.zeditor-fm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.zeditor-fm-chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ui-accent-muted);
+  color: var(--ui-text-link);
+  font-size: var(--ui-font-size-xs);
+}
+
+/* ─── 行内高亮 / 上下标 / 定义列表 ───────────────────────────────────── */
+
+.preview-content mark,
+.wysiwyg-editor mark {
+  background: color-mix(in srgb, var(--ui-warning) 32%, transparent);
+  color: inherit;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.preview-content dl:not(.zeditor-frontmatter-list),
+.wysiwyg-editor dl:not(.zeditor-frontmatter-list) {
+  margin: 12px 0;
+}
+
+.preview-content dl:not(.zeditor-frontmatter-list) dt,
+.wysiwyg-editor dl:not(.zeditor-frontmatter-list) dt {
+  font-weight: 600;
+  color: var(--ui-text-primary);
+  margin-top: 8px;
+}
+
+.preview-content dl:not(.zeditor-frontmatter-list) dd,
+.wysiwyg-editor dl:not(.zeditor-frontmatter-list) dd {
+  margin: 2px 0 8px 20px;
+  color: var(--ui-text-secondary);
+}
+
+/* ─── Wiki 块嵌入（Transclusion） ────────────────────────────────────── */
+
+.wiki-embed {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px dashed var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.wiki-embed-card {
+  margin: 14px 0;
+  border: 1px solid var(--ui-border-default);
+  border-left: 3px solid var(--ui-accent);
+  border-radius: var(--ui-radius-md);
+  background: color-mix(in srgb, var(--ui-bg-panel) 55%, var(--ui-bg-editor));
+  overflow: hidden;
+}
+
+.wiki-embed-card.is-missing,
+.wiki-embed-card.is-cycle {
+  border-left-color: var(--ui-warning);
+}
+
+.wiki-embed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: color-mix(in srgb, var(--ui-bg-panel) 85%, var(--ui-bg-editor));
+  font-size: var(--ui-font-size-xs);
+}
+
+.wiki-embed-title {
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-embed-jump {
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-editor);
+  color: var(--ui-text-link);
+  font-size: var(--ui-font-size-xs);
+  padding: 2px 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wiki-embed-jump:hover {
+  background: var(--ui-bg-hover);
+}
+
+.wiki-embed-body {
+  padding: 10px 14px;
+}
+
+.wiki-embed-body > :first-child {
+  margin-top: 0;
+}
+
+.wiki-embed-body > :last-child {
+  margin-bottom: 0;
+}
+
+.wiki-embed-status {
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-sm);
+}
+
+.wiki-embed-image {
+  max-width: 100%;
+  border-radius: var(--ui-radius-sm);
+}
+
+/* ─── 聚焦模式（Focus Mode） / 只读锁 / 字数目标 ────────────────────── */
+
+.monaco-editor .zeditor-focus-dimmed {
+  opacity: 0.34;
+  transition: opacity var(--ui-duration-fast) var(--ui-easing-standard);
+}
+
+.wysiwyg-surface.is-focus-mode .wysiwyg-block-shell:not(.is-focus-active) {
+  opacity: 0.34;
+  transition: opacity var(--ui-duration-fast) var(--ui-easing-standard);
+}
+
+.wysiwyg-surface.is-focus-mode .wysiwyg-block-shell:hover {
+  opacity: 0.92;
+}
+
+.wysiwyg-surface.is-readonly-doc .wysiwyg-block-actions {
+  display: none;
+}
+
+.status-readonly-active {
+  color: var(--ui-warning-text);
+  font-weight: 600;
+}
+
+.status-focus-active {
+  color: var(--ui-text-link);
+  font-weight: 600;
+}
+
+.status-goal-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.status-goal-met {
+  color: var(--ui-success-text);
+  font-weight: 600;
+}
+
+.status-goal-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: var(--ui-z-dropdown);
+  width: 220px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-overlay);
+  box-shadow: var(--ui-shadow-menu);
+  display: grid;
+  gap: 8px;
+}
+
+.status-goal-popover-title {
+  font-size: var(--ui-font-size-xs);
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+}
+
+.status-goal-popover-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.status-goal-popover-row input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--ui-radius-sm);
+  font-size: var(--ui-font-size-xs);
+}
+
+.status-goal-popover-row button {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-panel);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-xs);
+  cursor: pointer;
+}
+
+.status-goal-popover-row button:hover {
+  background: var(--ui-bg-hover);
+}
+
+.tab-lock-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ui-warning-text);
+  margin-left: 4px;
+}
+
+/* ─── 自定义快捷键设置 & 轻量 Vim 状态徽标 ──────────────────────────── */
+
+.status-vim-badge {
+  padding: 0 7px;
+  border-radius: var(--ui-radius-sm);
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: var(--ui-accent-muted);
+  color: var(--ui-text-link);
+}
+
+.status-vim-badge.is-insert {
+  background: color-mix(in srgb, var(--ui-success) 18%, transparent);
+  color: var(--ui-success-text);
+}
+
+.status-vim-badge.is-visual,
+.status-vim-badge.is-visual-line {
+  background: color-mix(in srgb, var(--ui-warning) 20%, transparent);
+  color: var(--ui-warning-text);
+}
+
+.keybindings-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.keybindings-search {
+  flex: 1 1 200px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--ui-radius-sm);
+}
+
+.keybindings-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-panel);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-xs);
+  cursor: pointer;
+}
+
+.keybindings-toolbar button:hover:not(:disabled) {
+  background: var(--ui-bg-hover);
+}
+
+.keybindings-hint {
+  margin: 0 0 8px;
+  font-size: var(--ui-font-size-xs);
+  color: var(--ui-text-secondary);
+}
+
+.keybindings-error {
+  margin: 0 0 8px;
+  font-size: var(--ui-font-size-xs);
+  color: var(--ui-error-text);
+}
+
+.keybindings-list {
+  display: grid;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  overflow: hidden;
+}
+
+.keybindings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.keybindings-row:last-child {
+  border-bottom: 0;
+}
+
+.keybindings-row.is-conflict {
+  background: color-mix(in srgb, var(--ui-error) 8%, transparent);
+}
+
+.keybindings-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.keybindings-title {
+  font-size: var(--ui-font-size-sm);
+  color: var(--ui-text-primary);
+}
+
+.keybindings-category {
+  font-size: var(--ui-font-size-xs);
+  color: var(--ui-text-muted);
+}
+
+.keybindings-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.keybindings-badge,
+.keybindings-recorder,
+.keybindings-reset {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-input);
+  color: var(--ui-text-primary);
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-font-size-xs);
+  cursor: pointer;
+}
+
+.keybindings-badge.is-custom {
+  border-color: var(--ui-accent);
+  color: var(--ui-text-link);
+}
+
+.keybindings-badge.is-conflict {
+  border-color: var(--ui-error);
+  color: var(--ui-error-text);
+}
+
+.keybindings-recorder {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent-muted);
+  color: var(--ui-text-link);
+  font-family: var(--ui-font-sans);
+}
+
+.keybindings-reset {
+  font-family: var(--ui-font-sans);
+  background: transparent;
+  color: var(--ui-text-secondary);
+}

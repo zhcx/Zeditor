@@ -1,5 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import { knowledgeIndexService } from './knowledgeIndex.ts';
+import {
+  buildDailyNoteContent,
+  extractDateFromPath,
+  extractUnfinishedTasks,
+  formatDailyNotePath,
+  normalizeDailyNoteSettings,
+  todayIsoDate,
+  type DailyNoteSettings,
+} from '../utils/dailyNotes.ts';
 
 interface TextDocument { content: string; encoding: string; fileVersion?: { size: number; sha256: string } | null }
 interface CheckedSave { status: 'saved' | 'conflict'; fileVersion?: { size: number; sha256: string } | null; current?: TextDocument | null }
@@ -36,18 +45,43 @@ export async function createKnowledgeNote(root: string, title: string, invoker: 
   return { path, created };
 }
 
-export async function createDailyNote(root: string, date: string, invoker: Invoker = invoke as Invoker): Promise<{ path: string; created: boolean }> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) throw new Error('日记日期无效');
-  const path = `${root.replace(/[\\/]+$/, '')}/daily/${date}.md`;
+export async function createDailyNote(
+  root: string,
+  date: string,
+  invoker: Invoker = invoke as Invoker,
+  options?: Partial<DailyNoteSettings> | null,
+): Promise<{ path: string; created: boolean; carriedCount?: number }> {
+  const settings = normalizeDailyNoteSettings(options);
+  const path = formatDailyNotePath(root, date, settings);
   try {
     await invoker<TextDocument>('read_text_document', { path });
-    return { path, created: false };
+    return { path, created: false, carriedCount: 0 };
   } catch { /* 不存在时创建 */ }
-  const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
-  const content = `# ${date} ${weekday}\n\n## 今日重点\n\n- [ ] \n\n## 记录\n\n## 明日计划\n\n- [ ] \n`;
+
+  let carriedTasks: string[] = [];
+  if (options && settings.rollover_tasks) {
+    const folderPrefix = `${root.replace(/[\\/]+$/, '').replace(/\\/g, '/')}/${settings.folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')}/`.toLowerCase();
+    const priorNotes = knowledgeIndexService
+      .all()
+      .map((note) => ({ note, noteDate: extractDateFromPath(note.path) }))
+      .filter((entry): entry is { note: ReturnType<typeof knowledgeIndexService.all>[number]; noteDate: string } =>
+        Boolean(entry.noteDate && entry.noteDate < date && entry.note.path.replace(/\\/g, '/').toLowerCase().startsWith(folderPrefix)))
+      .sort((a, b) => b.noteDate.localeCompare(a.noteDate));
+    const latestPrior = priorNotes[0];
+    if (latestPrior) {
+      try {
+        const priorDoc = await invoker<TextDocument>('read_text_document', { path: latestPrior.note.path });
+        carriedTasks = extractUnfinishedTasks(priorDoc.content);
+      } catch { /* 读取前日日记失败不阻断新建今日日记 */ }
+    }
+  }
+
+  const content = buildDailyNoteContent(date, settings, carriedTasks);
   await invoker('read_folder', { path: root }).catch(() => []);
   const created = await invoker<boolean>('create_file_exclusive', { path, content });
-  if (!created) return { path, created: false };
+  if (!created) return { path, created: false, carriedCount: 0 };
   knowledgeIndexService.upsert(path, content);
-  return { path, created: true };
+  return { path, created: true, carriedCount: carriedTasks.length };
 }
+
+export { todayIsoDate };

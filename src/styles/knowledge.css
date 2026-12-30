@@ -435,3 +435,137 @@
 .knowledge-settings .knowledge-icon-button { border: 0 !important; background: transparent !important; color: var(--text-muted) !important; }
 .knowledge-settings-hint { margin: 0; }
 .knowledge-settings-view { padding: 12px; max-height: 480px; }
+
+/* ─── 嵌套标签树（TagTree） ──────────────────────────────────────────── */
+
+.tag-tree-section {
+  margin: 4px 6px 6px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-bg-panel) 60%, var(--ui-bg-editor));
+}
+
+.tag-tree-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.tag-tree-toggle:hover {
+  background: var(--ui-bg-hover);
+}
+
+.tag-tree-summary {
+  margin-left: auto;
+  color: var(--ui-text-muted);
+  font-weight: 500;
+}
+
+.tag-tree {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 2px 0 4px;
+}
+
+.tag-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+  min-height: 24px;
+}
+
+.tag-tree-row.is-selected {
+  background: var(--ui-bg-selected);
+}
+
+.tag-tree-chevron,
+.tag-tree-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tag-tree-chevron:hover,
+.tag-tree-edit:hover {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+}
+
+.tag-tree-edit {
+  opacity: 0;
+}
+
+.tag-tree-row:hover .tag-tree-edit,
+.tag-tree-row:focus-within .tag-tree-edit {
+  opacity: 1;
+}
+
+.tag-tree-spacer {
+  width: 18px;
+  flex-shrink: 0;
+}
+
+.tag-tree-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-xs);
+  padding: 2px 4px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.tag-tree-hash {
+  color: var(--ui-text-link);
+}
+
+.tag-tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-tree-count {
+  margin-left: auto;
+  color: var(--ui-text-muted);
+  font-size: 11px;
+}
+
+.tag-tree-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  font-size: var(--ui-font-size-xs);
+  border-radius: var(--ui-radius-sm);
+}
+
+.tag-tree-error {
+  padding: 4px 8px;
+  color: var(--ui-error-text);
+  font-size: var(--ui-font-size-xs);
+}

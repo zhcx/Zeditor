@@ -23,6 +23,7 @@ export interface KnowledgeState {
   setActiveTab: (tab: KnowledgeTab) => void;
   clearError: () => void;
   upsertCurrentContent: (path: string, content: string) => void;
+  bumpRevision: () => void;
 }
 
 function readRoots(): string[] {
@@ -118,6 +119,7 @@ export function createKnowledgeStore(index: KnowledgeIndex = knowledgeIndexServi
     },
     setActiveTab: activeTab => set({ activeTab }),
     clearError: () => set({ error: null }),
+    bumpRevision: () => set(state => ({ revision: state.revision + 1 })),
     upsertCurrentContent: (path, content) => {
       if (!path) return;
       index.upsert(path, content);

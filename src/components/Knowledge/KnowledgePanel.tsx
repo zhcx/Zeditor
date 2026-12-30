@@ -6,6 +6,7 @@ import { useKnowledgeStore } from '../../stores/knowledgeStore.ts';
 import { useAppStore } from '../../stores/appStore.ts';
 import '../../styles/knowledge.css';
 import { KnowledgeTree } from './KnowledgeTree.tsx';
+import { TagTree } from './TagTree.tsx';
 import { KnowledgeQuickNote } from './KnowledgeQuickNote.tsx';
 import { KnowledgeContextMenu, type KnowledgeContextMenuState } from './KnowledgeContextMenu.tsx';
 import { useKnowledgeActions } from './useKnowledgeActions.ts';
@@ -129,19 +130,22 @@ export function KnowledgePanel({ root, style, onOpenDocument }: KnowledgePanelPr
       {!collapsed && (activeRoot ? (
         <>
           {noteCount > 0 && (
-            <div className="knowledge-tools">
-              <input
-                className="knowledge-filter"
-                aria-label="筛选知识库笔记"
-                placeholder="筛选笔记…"
-                value={filter}
-                onChange={event => setFilter(event.target.value)}
-              />
-              <select aria-label="按标签筛选" value={tag} onChange={event => setTag(event.target.value)}>
-                <option value="">全部标签</option>
-                {tags.map(([name, count]) => <option key={name} value={name}>{`${name}（${count}）`}</option>)}
-              </select>
-            </div>
+            <>
+              <div className="knowledge-tools">
+                <input
+                  className="knowledge-filter"
+                  aria-label="筛选知识库笔记"
+                  placeholder="筛选笔记…"
+                  value={filter}
+                  onChange={event => setFilter(event.target.value)}
+                />
+                <select aria-label="按标签筛选" value={tag} onChange={event => setTag(event.target.value)}>
+                  <option value="">全部标签</option>
+                  {tags.map(([name, count]) => <option key={name} value={name}>{`${name}（${count}）`}</option>)}
+                </select>
+              </div>
+              <TagTree selectedTag={tag} onSelectTag={setTag} />
+            </>
           )}
           {quickNoteOpen && (
             <KnowledgeQuickNote

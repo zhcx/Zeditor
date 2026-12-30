@@ -160,14 +160,16 @@ function emitNode(node: InlineNode, path: number[], options: SerializeOptions, o
     return;
   }
 
-  // Wiki 链接：渲染后的 DOM 只剩显示文字，必须用 data 属性还原成 `[[…]]`。
+  // Wiki 链接与嵌入：渲染后的 DOM 只剩显示文字，必须用 data 属性还原成 `[[…]]` / `![[…]]`。
   // 显示文字被就地改写时作为别名写回，保证「改别名」也能保存。
   if (node.tag === 'span' && node.attrs['data-wiki-target'] !== undefined) {
+    const isEmbed = node.attrs['data-wiki-embed'] === 'true';
     let text = formatWikiLink({
       target: node.attrs['data-wiki-target'],
       anchor: node.attrs['data-wiki-anchor'] || null,
       label: null,
-    }, textContentOf(node.children));
+    }, isEmbed ? undefined : textContentOf(node.children));
+    if (isEmbed) text = `!${text}`;
     // 表格单元格里别名分隔符 `|` 必须转义，否则会被当成列分隔符。
     if (options.escapePipes) text = text.replace(/\|/g, '\\|');
     out.push({ text, path, kind: 'syntax', atomic: true });

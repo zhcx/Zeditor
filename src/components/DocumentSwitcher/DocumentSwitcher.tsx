@@ -18,6 +18,7 @@ import { useLibraryStore } from '../../stores/libraryStore';
 import { copyActiveAsRichText, togglePinPath } from '../../services/libraryActions';
 import { usePluginStore } from '../../stores/pluginStore';
 import { executePluginCommand } from '../../utils/pluginActions';
+import { getEffectiveShortcut } from '../../utils/keybindings';
 
 interface DocumentSwitcherProps {
   onClose: () => void;
@@ -282,16 +283,20 @@ export function DocumentSwitcher({ onClose, onRevealActivityView, query, onQuery
   const pluginCommands = usePluginStore(state => state.commands());
   // 快捷命令：全部指向应用里已有的动作（store 方法或既有 CustomEvent），
   // 标签与快捷键沿用「文件 / 功能」菜单的用词，保证与菜单一致。
+  const keybindingOverrides = useAppStore(state => state.settings.editor.keybindings);
   const commands = useMemo<QuickCommand[]>(() => [
-    { id: 'new-file', label: t('新建文件', language), shortcut: 'Ctrl+N', run: () => useAppStore.getState().addTab() },
-    { id: 'find-in-document', label: t('搜索当前文档', language), run: () => onRevealActivityView?.('search') },
-    { id: 'check-links', label: t('检查链接', language), shortcut: 'Ctrl+Alt+V', run: () => window.dispatchEvent(new CustomEvent('zeditor-check-links')) },
-    { id: 'ai-palette', label: t('AI 指令面板', language), shortcut: 'Ctrl+J', run: () => window.dispatchEvent(new CustomEvent('zeditor-ai-palette')) },
-    { id: 'presentation', label: t('演示模式', language), run: () => window.dispatchEvent(new CustomEvent('zeditor-presentation-request')) },
-    { id: 'mode-split', label: t('源码对照', language), run: () => useAppStore.getState().setMode('split') },
-    { id: 'mode-wysiwyg', label: t('所见即所得', language), shortcut: 'Ctrl+Alt+M', run: () => useAppStore.getState().setMode('wysiwyg') },
-    { id: 'mode-immersive', label: t('沉浸阅读', language), run: () => useAppStore.getState().setMode('immersive') },
-    { id: 'mode-zen', label: t('沉浸写作', language), run: () => useAppStore.getState().setMode('zen') },
+    { id: 'new-file', label: t('新建文件', language), shortcut: getEffectiveShortcut('file.new', keybindingOverrides), run: () => useAppStore.getState().addTab() },
+    { id: 'daily-note', label: '打开今日日记', shortcut: getEffectiveShortcut('file.dailyNote', keybindingOverrides), run: () => window.dispatchEvent(new CustomEvent('zeditor-open-daily-note')) },
+    { id: 'find-in-document', label: t('搜索当前文档', language), shortcut: getEffectiveShortcut('edit.findInDoc', keybindingOverrides), run: () => onRevealActivityView?.('search') },
+    { id: 'check-links', label: t('检查链接', language), shortcut: getEffectiveShortcut('knowledge.checkLinks', keybindingOverrides), run: () => window.dispatchEvent(new CustomEvent('zeditor-check-links')) },
+    { id: 'ai-palette', label: t('AI 指令面板', language), shortcut: getEffectiveShortcut('ai.palette', keybindingOverrides), run: () => window.dispatchEvent(new CustomEvent('zeditor-ai-palette')) },
+    { id: 'presentation', label: t('演示模式', language), shortcut: getEffectiveShortcut('view.presentation', keybindingOverrides), run: () => window.dispatchEvent(new CustomEvent('zeditor-presentation-request')) },
+    { id: 'mode-split', label: t('源码对照', language), shortcut: getEffectiveShortcut('view.split', keybindingOverrides), run: () => useAppStore.getState().setMode('split') },
+    { id: 'mode-wysiwyg', label: t('所见即所得', language), shortcut: getEffectiveShortcut('view.wysiwyg', keybindingOverrides), run: () => useAppStore.getState().setMode('wysiwyg') },
+    { id: 'mode-immersive', label: t('沉浸阅读', language), shortcut: getEffectiveShortcut('view.immersive', keybindingOverrides), run: () => useAppStore.getState().setMode('immersive') },
+    { id: 'mode-zen', label: t('沉浸写作', language), shortcut: getEffectiveShortcut('view.zen', keybindingOverrides), run: () => useAppStore.getState().setMode('zen') },
+    { id: 'toggle-focus-mode', label: '切换聚焦写作模式', shortcut: getEffectiveShortcut('view.toggleFocusMode', keybindingOverrides), run: () => window.dispatchEvent(new CustomEvent('zeditor-toggle-focus-mode')) },
+    { id: 'toggle-readonly', label: '切换文档只读锁', shortcut: getEffectiveShortcut('file.toggleReadOnly', keybindingOverrides), run: () => useAppStore.getState().toggleTabReadOnly() },
     { id: 'export-html', label: t('导出为 HTML', language), run: () => window.dispatchEvent(new CustomEvent('zeditor-export-request', { detail: { format: 'html' } })) },
     { id: 'export-word', label: t('导出为 Word', language), run: () => window.dispatchEvent(new CustomEvent('zeditor-export-request', { detail: { format: 'word' } })) },
     { id: 'insert-snippet', label: '插入片段', run: () => useLibraryStore.getState().setDialog('snippets') },
@@ -299,13 +304,14 @@ export function DocumentSwitcher({ onClose, onRevealActivityView, query, onQuery
     { id: 'copy-rich-text', label: '复制为富文本', run: () => { void copyActiveAsRichText(); } },
     { id: 'toggle-pin', label: '置顶当前文档', run: () => { const state = useAppStore.getState(); const tab = state.tabs.find(item => item.id === state.activeTabId); if (tab?.path) togglePinPath(tab.path, tab.title, 'file'); } },
     { id: 'split-document', label: '双文档分栏', run: () => window.dispatchEvent(new CustomEvent('zeditor-toggle-split')) },
-    { id: 'knowledge', label: '知识管理', shortcut: 'Ctrl+Shift+K', run: () => window.dispatchEvent(new CustomEvent('zeditor-open-knowledge')) },
+    { id: 'knowledge', label: '知识管理', shortcut: getEffectiveShortcut('knowledge.open', keybindingOverrides), run: () => window.dispatchEvent(new CustomEvent('zeditor-open-knowledge')) },
     { id: 'local-history', label: '本地版本历史', run: () => window.dispatchEvent(new CustomEvent('zeditor-open-history')) },
+    { id: 'keybindings', label: '自定义快捷键', run: () => { useAppStore.getState().setSettingsTab('keybindings'); useAppStore.getState().setSettingsOpen(true); } },
     { id: 'project-context', label: '项目 AI 配置', run: () => { useAppStore.getState().setSettingsTab('project_context'); useAppStore.getState().setSettingsOpen(true); } },
     { id: 'safe-plugins', label: '安全插件', run: () => { useAppStore.getState().setSettingsTab('extensions'); useAppStore.getState().setSettingsOpen(true); } },
     ...pluginCommands.map(command => ({ id: `plugin:${command.pluginId}:${command.id}`, label: `插件：${command.pluginName} · ${command.title}`, run: () => executePluginCommand(command, useAppStore.getState().editorView) })),
-    { id: 'settings', label: t('设置', language), run: () => useAppStore.getState().setSettingsOpen(true) },
-  ], [language, onRevealActivityView, pluginCommands]);
+    { id: 'settings', label: t('设置', language), shortcut: getEffectiveShortcut('app.settings', keybindingOverrides), run: () => useAppStore.getState().setSettingsOpen(true) },
+  ], [keybindingOverrides, language, onRevealActivityView, pluginCommands]);
   // 空输入只列前几条常用命令，输入 `>` 后按命令名过滤并放开条数；正常搜索时不占用结果区。
   const visibleCommands = useMemo(() => {
     if (trimmedQuery && !commandMode) return [];

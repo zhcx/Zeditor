@@ -10,18 +10,23 @@ const VIDEO_EMBED_HOSTS = new Set([
 // 关闭 DOMPurify 对 data-* 的全放行后，只放行这一份白名单——否则任意节点都能伪造
 // data-zeditor-video-src 触发 iframe 重建。
 const ALLOWED_DATA_ATTRIBUTES = [
+  'data-callout',
+  'data-callout-fold',
   'data-display',
   'data-footnote-content',
   'data-footnote-name',
+  'data-frontmatter-count',
   'data-source-line',
   'data-tex',
   'data-wiki-anchor',
+  'data-wiki-embed',
   'data-wiki-target',
   'data-zeditor-media-key',
   'data-zeditor-media-kind',
   'data-zeditor-media-poster',
   'data-zeditor-media-src',
   'data-zeditor-media-title',
+  'data-zeditor-toc',
   'data-zeditor-video-src',
   'data-zeditor-video-title',
 ];

@@ -24,6 +24,8 @@ import { isCodeFile } from '../utils/codeLanguages';
 import { documentHistory } from '../utils/documentHistory';
 import { editorSurface, editorViewMemory } from '../utils/editorViewMemory';
 import { resolveEditorControllerSurface } from '../utils/editorTransitionSafety';
+import type { FocusMode } from '../utils/focusMode';
+import type { DailyNoteSettings } from '../utils/dailyNotes';
 
 function assessDocumentPerformance(content: string, bytes?: number, previous?: DocumentPerformance): DocumentPerformance | undefined {
   const assessment = assessLargeDocument(content, bytes);
@@ -100,6 +102,14 @@ export interface Settings {
     link_preview?: boolean;
     /** 打字机模式：源码 / 沉浸写作时当前行始终保持在视口中央（默认关闭，按需开启）。 */
     typewriter?: boolean;
+    /** 聚焦模式：仅高亮当前段落或当前句子，淡化其余文本（默认关闭）。 */
+    focus_mode?: FocusMode;
+    /** 写作字数目标：> 0 时在状态栏展示目标进度。 */
+    word_count_goal?: number;
+    /** 轻量 Vim 键位模式（源码编辑器，零额外依赖）。 */
+    vim_mode?: boolean;
+    /** 自定义快捷键覆盖映射：commandId → 规范按键组合（空字符串表示解绑）。 */
+    keybindings?: Record<string, string>;
     /** 阅读进度：沉浸阅读模式顶部显示滚动进度条（默认关闭）。 */
     reading_progress?: boolean;
     favorite_emojis: string[];
@@ -194,6 +204,9 @@ export interface Settings {
   agent: AgentSettings;
   explorer: ExplorerSettings;
   workflow?: WorkflowSettings;
+  knowledge?: {
+    daily_note?: Partial<DailyNoteSettings>;
+  };
   mcp: McpSettings;
 }
 
@@ -303,6 +316,8 @@ export interface Tab {
   fileVersion?: FileVersion;
   externalChangePending?: boolean;
   performance?: DocumentPerformance;
+  /** 标签页只读锁：开启后禁止源码与所见即所得修改。 */
+  readOnly?: boolean;
 }
 
 export interface TimelineEntry {
@@ -332,7 +347,7 @@ interface CheckedSaveResult {
 
 export type UploadStatus = 'idle' | 'uploading' | 'success' | 'error';
 export type ConversionStatus = 'idle' | 'converting' | 'success' | 'error';
-export type SettingsTab = 'appearance' | 'editor' | 'image' | 'export' | 'ai' | 'web_search' | 'explorer' | 'workflow' | 'converter' | 'cloud' | 'mcp' | 'project_context' | 'extensions' | 'knowledge' | 'file_associations';
+export type SettingsTab = 'appearance' | 'editor' | 'keybindings' | 'image' | 'export' | 'ai' | 'web_search' | 'explorer' | 'workflow' | 'converter' | 'cloud' | 'mcp' | 'project_context' | 'extensions' | 'knowledge' | 'file_associations';
 
 export interface ConverterModuleStatus {
   state: 'missing' | 'installing' | 'ready' | 'update_available' | 'incompatible' | 'corrupt' | 'error';
@@ -433,6 +448,7 @@ interface AppState {
   closeTab: (id: string) => void;
   detachDeletedTab: (id: string) => void;
   setActiveTab: (id: string) => void;
+  toggleTabReadOnly: (id?: string) => void;
   updateTabContent: (id: string, content: string, origin?: 'editor' | 'external') => void;
   updateTabTitle: (id: string, path: string) => void;
   restoreTimelineEntry: (tabId: string, entryId: string) => void;
@@ -1549,6 +1565,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().updateWordCount();
       void get().checkFileVersion(id);
     }
+  },
+
+  toggleTabReadOnly: (id) => {
+    const targetId = id ?? get().activeTabId;
+    if (!targetId) return;
+    set((state) => ({
+      tabs: state.tabs.map((tab) => (tab.id === targetId ? { ...tab, readOnly: !tab.readOnly } : tab)),
+    }));
   },
 
   updateTabContent: (id, content, origin = 'external') => {

@@ -164,6 +164,7 @@ export type IconName = keyof typeof ICON_GEOMETRY;
 
 const commandIcons: Record<string, IconName> = {
   bold: 'bold', italic: 'italic', strikethrough: 'strike', highlight: 'highlight', 'inline-code': 'code', quote: 'quote',
+  'callout-note': 'info', 'callout-tip': 'checkCircle', 'callout-warning': 'warning', 'callout-fold': 'collapse',
   'unordered-list': 'list', 'ordered-list': 'listOrdered', 'task-list': 'listTodo', code: 'code', table: 'table', image: 'image',
   video: 'video', audio: 'audio', emoji: 'emoji', link: 'link', 'horizontal-rule': 'divider', 'math-inline': 'formula',
   'math-block': 'formula', footnote: 'footnote', toc: 'outline', details: 'collapse', comment: 'comment',

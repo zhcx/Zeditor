@@ -1,5 +1,6 @@
 import type { NoteMetadata } from './metadataIndex.ts';
 import { noteBasename } from './metadataIndex.ts';
+import { tagMatchesFilter } from './nestedTags.ts';
 
 export interface KnowledgeTreeNode {
   name: string;
@@ -77,7 +78,7 @@ export function filterKnowledgeNotes(
 ): NoteMetadata[] {
   const needle = query.trim().toLocaleLowerCase();
   return notes.filter(note => {
-    if (tag && !note.tags.includes(tag)) return false;
+    if (tag && !note.tags.some(noteTag => tagMatchesFilter(noteTag, tag))) return false;
     if (!needle) return true;
     return [note.title, noteBasename(note.path), note.path, ...note.tags]
       .some(value => value.toLocaleLowerCase().includes(needle));

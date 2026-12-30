@@ -10,6 +10,7 @@ import { encodingLabel } from '../../utils/textEncoding';
 import { codeLanguageLabel } from '../../utils/codeLanguages';
 import { formatShortcut } from '../../utils/platformShortcuts';
 import { resolveEditorDisplay } from '../../utils/editorDisplay';
+import { focusModeLabel, nextFocusMode } from '../../utils/focusMode';
 
 /**
  * 视图状态：状态栏按钮只在两种持久编辑方式之间切换。
@@ -50,6 +51,8 @@ export function StatusBar() {
   const activeTabId = useAppStore(state => state.activeTabId);
   const activeEncoding = useAppStore(state => state.tabs.find(tab => tab.id === state.activeTabId)?.encoding || 'utf-8');
   const modified = useAppStore(state => state.tabs.find(tab => tab.id === state.activeTabId)?.modified ?? false);
+  const activeReadOnly = useAppStore(state => state.tabs.find(tab => tab.id === state.activeTabId)?.readOnly ?? false);
+  const toggleTabReadOnly = useAppStore(state => state.toggleTabReadOnly);
   const externalChangePending = useAppStore(state => state.tabs.find(tab => tab.id === state.activeTabId)?.externalChangePending ?? false);
   // 不订阅 content：状态栏只需要字数（单独字段）和「整篇」动作。订阅 content 会让
   // 每次按键都整条状态栏重渲染，而这里读到的正文只在点击摘要/大纲时才用到。
@@ -74,8 +77,16 @@ export function StatusBar() {
   } = useAIStore(useShallow(state => ({ status: state.status, statusMessage: state.statusMessage, errorCount: state.errorCount, editMode: state.editMode, setEditMode: state.setEditMode, setProofreadPanelVisible: state.setProofreadPanelVisible, checkProofread: state.checkProofread, rewriteSelection: state.rewriteSelection, translateText: state.translateText, summarizeText: state.summarizeText, generateOutline: state.generateOutline, proposeEdit: state.proposeEdit })));
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
   const [companionMenuOpen, setCompanionMenuOpen] = useState(false);
+  const [goalPopoverOpen, setGoalPopoverOpen] = useState(false);
+  const [goalDraft, setGoalDraft] = useState('');
   const aiMenuRef = useRef<HTMLDivElement>(null);
   const companionMenuRef = useRef<HTMLDivElement>(null);
+  const goalPopoverRef = useRef<HTMLDivElement>(null);
+  const focusMode = settings.editor.focus_mode ?? 'off';
+  const wordGoal = Number(settings.editor.word_count_goal) > 0 ? Math.floor(Number(settings.editor.word_count_goal)) : 0;
+  const currentWords = Number(/^(\d+)\s*字/.exec(wordCount)?.[1] ?? 0);
+  const goalPercent = wordGoal > 0 ? Math.min(100, Math.round((currentWords / wordGoal) * 100)) : 0;
+  const goalMet = wordGoal > 0 && currentWords >= wordGoal;
   // 渲染只读选区；getSelection 会提交所见即所得的挂起输入，不能在渲染期调用。
   const selection = editorView?.state.selection.main;
   const hasSelection = Boolean(selection && !selection.empty);
@@ -119,6 +130,16 @@ export function StatusBar() {
       : (settings.editor.mode === 'wysiwyg' ? 'wysiwyg' : 'split');
   const [mcpRunning, setMcpRunning] = useState(false);
   const [mcpConnected, setMcpConnected] = useState(0);
+  const [vimStatus, setVimStatus] = useState<{ text: string; mode: string }>({ text: '', mode: 'insert' });
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ text?: string; mode?: string }>).detail;
+      setVimStatus({ text: detail?.text ?? '', mode: detail?.mode ?? 'insert' });
+    };
+    window.addEventListener('zeditor-vim-status', handler);
+    return () => window.removeEventListener('zeditor-vim-status', handler);
+  }, []);
 
   // MCP 桥接状态：绿色 = 运行中且有 AI 助手连接，灰绿 = 运行中等待连接，灰色 = 未运行。
   useEffect(() => {
@@ -141,16 +162,18 @@ export function StatusBar() {
   }, []);
 
   useEffect(() => {
-    if (!aiMenuOpen && !companionMenuOpen) return;
+    if (!aiMenuOpen && !companionMenuOpen && !goalPopoverOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (aiMenuOpen && !aiMenuRef.current?.contains(target)) setAiMenuOpen(false);
       if (companionMenuOpen && !companionMenuRef.current?.contains(target)) setCompanionMenuOpen(false);
+      if (goalPopoverOpen && !goalPopoverRef.current?.contains(target)) setGoalPopoverOpen(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setAiMenuOpen(false);
         setCompanionMenuOpen(false);
+        setGoalPopoverOpen(false);
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
@@ -159,7 +182,7 @@ export function StatusBar() {
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [aiMenuOpen, companionMenuOpen]);
+  }, [aiMenuOpen, companionMenuOpen, goalPopoverOpen]);
 
   const updateAISettings = (nextAI: Settings['ai']) => {
     const latest = useAppStore.getState().settings;
@@ -453,7 +476,97 @@ export function StatusBar() {
             <span className="status-divider" aria-hidden="true" />
           </>
         )}
-        <span className="status-item status-statistics" title={wordCount}>{wordCount}</span><span className="status-divider" aria-hidden="true" /><span className="status-item status-cursor" title="当前光标位置" aria-label={`第 ${cursor.line} 行，第 ${cursor.column} 列`}>{cursor.line}:{cursor.column}</span><span className="status-divider" aria-hidden="true" />{languageLabel && (<><span className="status-item status-language" title={`语法高亮：${languageLabel}`}>{languageLabel}</span><span className="status-divider" aria-hidden="true" /></>)}<button type="button" className="status-item status-button status-encoding" aria-label="文字编码" title="选择保存编码或用指定编码重新打开（桌面版）" disabled={!('__TAURI_INTERNALS__' in window)} onClick={() => { const tab = useAppStore.getState().getActiveTab(); if (tab) useAppStore.getState().setEncodingDialog({ mode: 'save', tabId: tab.id }); }}>{encodingLabel(activeEncoding)}<AppIcon name="chevronUp" size={12} /></button>
+        {settings.editor.vim_mode === true && vimStatus.text && (
+          <>
+            <span
+              className={`status-item status-vim-badge is-${vimStatus.mode}`}
+              title="轻量 Vim 模式状态（按 : 输入命令，Esc 返回 Normal 模式）"
+            >
+              {vimStatus.text}
+            </span>
+            <span className="status-divider" aria-hidden="true" />
+          </>
+        )}
+        <button
+          type="button"
+          className={`status-item status-button${activeReadOnly ? ' status-readonly-active' : ''}`}
+          aria-pressed={activeReadOnly}
+          title={activeReadOnly ? '当前文档已锁定为只读（点击解锁编辑）' : '锁定当前文档为只读（防误改）'}
+          onClick={() => toggleTabReadOnly()}
+        >
+          <AppIcon name="lock" size={12} />
+          <span>{activeReadOnly ? '只读' : '可编辑'}</span>
+        </button>
+        <span className="status-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className={`status-item status-button${focusMode !== 'off' ? ' status-focus-active' : ''}`}
+          aria-pressed={focusMode !== 'off'}
+          title="切换聚焦写作模式（关闭 → 段落聚焦 → 句子聚焦）"
+          onClick={() => {
+            const latest = useAppStore.getState().settings;
+            void saveSettings({ ...latest, editor: { ...latest.editor, focus_mode: nextFocusMode(latest.editor.focus_mode) } });
+          }}
+        >
+          <span>{focusModeLabel(focusMode)}</span>
+        </button>
+        <span className="status-divider" aria-hidden="true" />
+        <div className="status-goal-wrap" ref={goalPopoverRef}>
+          <button
+            type="button"
+            className={`status-item status-button status-statistics${goalMet ? ' status-goal-met' : ''}`}
+            title={wordGoal > 0 ? `${wordCount} · 目标 ${wordGoal} 字（${goalPercent}%，点击调整目标）` : `${wordCount}（点击设定写作字数目标）`}
+            onClick={() => {
+              setGoalDraft(wordGoal > 0 ? String(wordGoal) : '1000');
+              setGoalPopoverOpen((open) => !open);
+            }}
+          >
+            {wordGoal > 0 ? `${currentWords}/${wordGoal} 字 (${goalPercent}%)` : wordCount}
+          </button>
+          {goalPopoverOpen && (
+            <div className="status-goal-popover" role="dialog" aria-label="写作字数目标">
+              <div className="status-goal-popover-title">写作字数目标（0 为关闭）</div>
+              <div className="status-goal-popover-row">
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  step={100}
+                  aria-label="目标字数"
+                  value={goalDraft}
+                  onChange={(event) => setGoalDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      const next = Math.max(0, Math.floor(Number(goalDraft) || 0));
+                      const latest = useAppStore.getState().settings;
+                      void saveSettings({ ...latest, editor: { ...latest.editor, word_count_goal: next } });
+                      setGoalPopoverOpen(false);
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = Math.max(0, Math.floor(Number(goalDraft) || 0));
+                    const latest = useAppStore.getState().settings;
+                    void saveSettings({ ...latest, editor: { ...latest.editor, word_count_goal: next } });
+                    setGoalPopoverOpen(false);
+                  }}
+                >确定</button>
+                {wordGoal > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const latest = useAppStore.getState().settings;
+                      void saveSettings({ ...latest, editor: { ...latest.editor, word_count_goal: 0 } });
+                      setGoalPopoverOpen(false);
+                    }}
+                  >清除</button>
+                )}
+              </div>
+            </div>
+          )}
+        </div><span className="status-divider" aria-hidden="true" /><span className="status-item status-cursor" title="当前光标位置" aria-label={`第 ${cursor.line} 行，第 ${cursor.column} 列`}>{cursor.line}:{cursor.column}</span><span className="status-divider" aria-hidden="true" />{languageLabel && (<><span className="status-item status-language" title={`语法高亮：${languageLabel}`}>{languageLabel}</span><span className="status-divider" aria-hidden="true" /></>)}<button type="button" className="status-item status-button status-encoding" aria-label="文字编码" title="选择保存编码或用指定编码重新打开（桌面版）" disabled={!('__TAURI_INTERNALS__' in window)} onClick={() => { const tab = useAppStore.getState().getActiveTab(); if (tab) useAppStore.getState().setEncodingDialog({ mode: 'save', tabId: tab.id }); }}>{encodingLabel(activeEncoding)}<AppIcon name="chevronUp" size={12} /></button>
       </div>
     </div>
   );

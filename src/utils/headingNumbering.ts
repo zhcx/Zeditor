@@ -7,7 +7,7 @@
  */
 
 const HEADING_SELECTOR = 'h1,h2,h3,h4,h5,h6';
-const EXCLUDED_ANCESTOR = '.markmap, .workflow-viewer, .workflow-canvas-viewport, [data-no-heading-number]';
+const EXCLUDED_ANCESTOR = '.markmap, .workflow-viewer, .workflow-canvas-viewport, .wiki-embed-body, [data-no-heading-number]';
 
 export function applyHeadingNumbering(root: HTMLElement): void {
   const counters = [0, 0, 0, 0, 0, 0];

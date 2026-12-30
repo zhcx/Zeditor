@@ -63,6 +63,7 @@ export function TabsBar() {
             <span className="tab-file-icon" aria-hidden="true"><FileTypeIcon filename={tab.title} /></span>
             <span className="tab-title">
               {tab.title}
+              {tab.readOnly && <span className="tab-lock-icon" title="只读锁定" aria-label="只读锁定"><AppIcon name="lock" size={11} /></span>}
               {tab.modified && <span className="tab-modified" title="未保存修改" aria-label="未保存修改">●</span>}
             </span>
             <button type="button" className="tab-close" tabIndex={tab.id === activeTabId ? 0 : -1} aria-hidden={tab.id !== activeTabId} onClick={event => handleCloseTab(event, tab.id)} title="关闭标签页" aria-label={`关闭 ${tab.title}`}><AppIcon name="close" size={16} /></button>

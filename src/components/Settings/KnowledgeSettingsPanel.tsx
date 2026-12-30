@@ -3,6 +3,8 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { AppIcon } from '../Icons/AppIcon.tsx';
 import { knowledgeIndexService } from '../../services/knowledgeIndex.ts';
 import { useKnowledgeStore } from '../../stores/knowledgeStore.ts';
+import { useAppStore } from '../../stores/appStore.ts';
+import { normalizeDailyNoteSettings } from '../../utils/dailyNotes.ts';
 import { KnowledgeTabs } from '../Knowledge/KnowledgeTabs.tsx';
 import { DatabaseView } from '../Knowledge/DatabaseView.tsx';
 import { TasksView } from '../Knowledge/TasksView.tsx';
@@ -24,6 +26,16 @@ export function KnowledgeSettingsPanel() {
   const removeRoot = useKnowledgeStore(state => state.removeRoot);
   const scan = useKnowledgeStore(state => state.scan);
   const clearError = useKnowledgeStore(state => state.clearError);
+  const settings = useAppStore(state => state.settings);
+  const saveSettings = useAppStore(state => state.saveSettings);
+  const dailyNote = normalizeDailyNoteSettings(settings.knowledge?.daily_note);
+  const updateDailyNote = (patch: Partial<typeof dailyNote>) => {
+    const latest = useAppStore.getState().settings;
+    void saveSettings({
+      ...latest,
+      knowledge: { ...latest.knowledge, daily_note: { ...normalizeDailyNoteSettings(latest.knowledge?.daily_note), ...patch } },
+    });
+  };
   const [manual, setManual] = useState('');
   const [pickerError, setPickerError] = useState('');
 
@@ -119,6 +131,38 @@ export function KnowledgeSettingsPanel() {
       <p className="knowledge-settings-hint">仅读取 Markdown 与 frontmatter，不修改原文件。</p>
       {pickerError && <p className="knowledge-setup-error" role="alert">{pickerError}</p>}
       {error && <div className="knowledge-error" role="alert"><span>{error}</span><button type="button" onClick={clearError}>关闭</button></div>}
+
+      <div className="settings-section-divider" />
+      <div className="settings-section-title">每日笔记（Daily Notes）</div>
+      <div className="setting-item">
+        <label htmlFor="daily-note-folder">存放目录</label>
+        <input
+          id="daily-note-folder"
+          className="input"
+          value={dailyNote.folder}
+          placeholder="daily"
+          onChange={(event) => updateDailyNote({ folder: event.target.value })}
+        />
+      </div>
+      <div className="setting-item">
+        <label htmlFor="daily-note-format">路径格式（YYYY / MM / DD）</label>
+        <input
+          id="daily-note-format"
+          className="input"
+          value={dailyNote.path_format}
+          placeholder="YYYY-MM-DD 或 YYYY/MM/YYYY-MM-DD"
+          onChange={(event) => updateDailyNote({ path_format: event.target.value })}
+        />
+      </div>
+      <div className="setting-item">
+        <label htmlFor="daily-note-rollover">自动顺延前日未完成待办（- [ ]）</label>
+        <input
+          id="daily-note-rollover"
+          type="checkbox"
+          checked={dailyNote.rollover_tasks}
+          onChange={(event) => updateDailyNote({ rollover_tasks: event.target.checked })}
+        />
+      </div>
 
       <div className="settings-section-divider" />
       <div className="settings-section-title">知识库视图</div>
