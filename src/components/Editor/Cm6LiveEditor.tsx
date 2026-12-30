@@ -24,11 +24,26 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+  moveLineDown,
+  moveLineUp,
+} from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
-import { bracketMatching, indentOnInput } from '@codemirror/language';
+import {
+  bracketMatching,
+  codeFolding,
+  foldGutter,
+  foldKeymap,
+  foldService,
+  indentOnInput,
+} from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { invoke } from '@tauri-apps/api/core';
 import katex from 'katex';
 import { AppIcon } from '../Icons/AppIcon';
 import { useAppStore } from '../../stores/appStore';
@@ -38,6 +53,7 @@ import type { EditorSelectionRange } from '../../types/editor';
 import type { GhostKeyEvent } from '../../utils/reviewModel';
 import { nextFocusMode, type FocusMode } from '../../utils/focusMode';
 import { sanitizeRenderedHtml } from '../../utils/safeHtml';
+import { extractWikiEmbedSection, isImageEmbedTarget } from '../../utils/wikiEmbeds';
 import {
   computeLivePreviewOps,
   isBlockReplaceOp,
@@ -49,6 +65,9 @@ import {
   formatMarkdownTable,
   type ParsedMarkdownTable,
 } from '../../utils/cm6/tableHelpers';
+import { computeMarkdownFoldRange } from '../../utils/cm6/cm6Folding';
+import { filterSlashCommands, matchSlashCommandTrigger } from '../../utils/cm6/cm6SlashCommands';
+import { computeInlineWrapEdit, computeSmartUrlPasteEdit } from '../../utils/cm6/markdownCommands';
 import { zeditorCm6Highlight, zeditorCm6Theme } from '../../utils/cm6/cm6Theme';
 import { cm6InlineReviewField, createCm6EditorController } from '../../utils/cm6/cm6Controller';
 import { createCm6VimExtension } from '../../utils/cm6/cm6VimBridge';
@@ -434,6 +453,205 @@ class MermaidWidget extends WidgetType {
   }
 }
 
+function normalizeTitleKey(raw: string): string {
+  return raw.trim().replace(/\.(?:md|markdown)$/i, '').toLowerCase();
+}
+
+function resolveOpenOrIndexedWikiSource(
+  target: string,
+  liveActiveDocText?: string,
+): {
+  title: string;
+  tabId?: string;
+  path?: string;
+  source?: string;
+} | null {
+  const needle = normalizeTitleKey(target);
+  if (!needle) return null;
+
+  // 1. 优先匹配已打开标签页（若命中当前活动标签页，优先使用 CM6 实时文档快照，避免 store 滞后）
+  const appState = useAppStore.getState();
+  for (const tab of appState.tabs) {
+    const titleKey = normalizeTitleKey(tab.title);
+    const fileStem = tab.path ? normalizeTitleKey(tab.path.split(/[\\/]/).pop() ?? '') : '';
+    if (titleKey === needle || (fileStem && fileStem === needle)) {
+      const liveSource = tab.id === appState.activeTabId && liveActiveDocText !== undefined
+        ? liveActiveDocText
+        : tab.content;
+      return { title: tab.title, tabId: tab.id, path: tab.path ?? undefined, source: liveSource };
+    }
+  }
+
+  // 2. 回退匹配知识库索引
+  const match = knowledgeIndexService.suggest(target)[0];
+  if (match) {
+    return { title: match.title, path: match.path, source: match.searchText };
+  }
+  return null;
+}
+
+class WikiEmbedWidget extends WidgetType {
+  readonly target: string;
+  readonly anchor: string | null;
+  readonly alias: string;
+  readonly from: number;
+  readonly resolvedExcerpt: string | null;
+  readonly resolvedFound: boolean;
+  readonly resolvedTabId: string | undefined;
+  readonly resolvedPath: string | undefined;
+
+  constructor(
+    target: string,
+    anchor: string | null,
+    alias: string,
+    from: number,
+    liveDocText: string,
+  ) {
+    super();
+    this.target = target;
+    this.anchor = anchor;
+    this.alias = alias;
+    this.from = from;
+    const resolved = !isImageEmbedTarget(target)
+      ? resolveOpenOrIndexedWikiSource(target, liveDocText)
+      : null;
+    this.resolvedTabId = resolved?.tabId;
+    this.resolvedPath = resolved?.path;
+    if (resolved?.source !== undefined) {
+      const section = extractWikiEmbedSection(resolved.source, anchor);
+      this.resolvedFound = section.found && Boolean(section.markdown);
+      this.resolvedExcerpt = section.found && section.markdown
+        ? (section.markdown.length > 600 ? `${section.markdown.slice(0, 600).trimEnd()}\n…` : section.markdown)
+        : null;
+    } else {
+      this.resolvedFound = false;
+      this.resolvedExcerpt = null;
+    }
+  }
+
+  eq(other: WikiEmbedWidget): boolean {
+    return (
+      other.target === this.target
+      && other.anchor === this.anchor
+      && other.alias === this.alias
+      && other.from === this.from
+      && other.resolvedFound === this.resolvedFound
+      && other.resolvedExcerpt === this.resolvedExcerpt
+      && other.resolvedTabId === this.resolvedTabId
+      && other.resolvedPath === this.resolvedPath
+    );
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm6-live-embed-wrap';
+
+    const header = document.createElement('div');
+    header.className = 'cm6-live-embed-header';
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'cm6-live-embed-title';
+    const label = this.alias || `${this.target}${this.anchor ? `#${this.anchor}` : ''}`;
+    titleSpan.textContent = `嵌入：${label}`;
+    header.appendChild(titleSpan);
+
+    const actions = document.createElement('div');
+    actions.className = 'cm6-live-embed-actions';
+
+    if (this.resolvedTabId || this.resolvedPath) {
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'cm6-live-block-btn';
+      openBtn.textContent = '打开原笔记';
+      openBtn.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (this.resolvedTabId) {
+          useAppStore.getState().setActiveTab(this.resolvedTabId);
+        } else if (this.resolvedPath) {
+          void useAppStore.getState().openFile(this.resolvedPath);
+        }
+      });
+      actions.appendChild(openBtn);
+    }
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'cm6-live-block-btn';
+    editBtn.textContent = '编辑源码';
+    editBtn.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const pos = Math.min(this.from, view.state.doc.length);
+      view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+      view.focus();
+    });
+    actions.appendChild(editBtn);
+    header.appendChild(actions);
+    wrap.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'cm6-live-embed-body';
+    wrap.appendChild(body);
+
+    const renderPreviewText = (rawMarkdown: string) => {
+      const section = extractWikiEmbedSection(rawMarkdown, this.anchor);
+      if (!section.found || !section.markdown) {
+        body.className = 'cm6-live-embed-empty';
+        body.textContent = this.anchor
+          ? `未在「${this.target}」中找到锚点 #${this.anchor}`
+          : `「${this.target}」暂无正文内容`;
+        return;
+      }
+      const excerpt = section.markdown.length > 600
+        ? `${section.markdown.slice(0, 600).trimEnd()}\n…`
+        : section.markdown;
+      body.className = 'cm6-live-embed-body';
+      body.textContent = excerpt;
+    };
+
+    if (isImageEmbedTarget(this.target)) {
+      body.className = 'cm6-live-embed-empty';
+      body.textContent = `图片嵌入：${this.target}`;
+    } else if (!this.resolvedTabId && !this.resolvedPath) {
+      body.className = 'cm6-live-embed-empty';
+      body.textContent = `未找到目标笔记「${this.target}」（打开知识库或新建同名标签页后自动展开）`;
+    } else if (this.resolvedFound && this.resolvedExcerpt) {
+      body.textContent = this.resolvedExcerpt;
+    } else if (!this.resolvedTabId && this.resolvedPath && '__TAURI_INTERNALS__' in window) {
+      body.textContent = '正在加载嵌入内容…';
+      void invoke<{ content: string }>('read_text_document', { path: this.resolvedPath })
+        .then((doc) => {
+          if (body.isConnected) renderPreviewText(doc.content);
+        })
+        .catch(() => {
+          if (body.isConnected) {
+            body.className = 'cm6-live-embed-empty';
+            body.textContent = `无法读取目标笔记「${this.target}」`;
+          }
+        });
+    } else {
+      body.className = 'cm6-live-embed-empty';
+      body.textContent = this.anchor
+        ? `未在「${this.target}」中找到锚点 #${this.anchor}`
+        : `「${this.target}」暂无正文内容`;
+    }
+
+    body.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const pos = Math.min(this.from, view.state.doc.length);
+      view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+      view.focus();
+    });
+
+    return wrap;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
 function wikiLinkCompletions(context: CompletionContext): CompletionResult | null {
   const match = context.matchBefore(/\[\[[^\]\r\n]*/);
   if (!match) return null;
@@ -451,7 +669,76 @@ function wikiLinkCompletions(context: CompletionContext): CompletionResult | nul
   };
 }
 
-/** 跨行块级实时预览（Table / Mermaid / Block KaTeX）由 CM6 StateField 承载，支持真正的多行块级替换。 */
+function slashCommandCompletions(context: CompletionContext): CompletionResult | null {
+  const line = context.state.doc.lineAt(context.pos);
+  const before = line.text.slice(0, context.pos - line.from);
+  const trigger = matchSlashCommandTrigger(before);
+  if (!trigger) return null;
+  const matched = filterSlashCommands(trigger.query);
+  if (matched.length === 0) return null;
+  const triggerFrom = line.from + trigger.triggerOffsetInLine;
+  return {
+    from: triggerFrom,
+    filter: false,
+    options: matched.map((cmd) => ({
+      label: `/${cmd.id}  ${cmd.label}`,
+      detail: cmd.detail,
+      type: 'keyword',
+      apply(view, _completion, from, to) {
+        const built = cmd.build();
+        view.dispatch({
+          changes: { from, to, insert: built.text },
+          selection: { anchor: from + built.caretOffset, head: from + built.caretOffset },
+          scrollIntoView: true,
+        });
+      },
+    })),
+  };
+}
+
+function buildMarkdownFoldExtension(enabled: boolean): Extension {
+  if (!enabled) return [];
+  const markdownFoldService = foldService.of((state, lineStart) => {
+    const doc = state.doc;
+    const lineInfo = doc.lineAt(lineStart);
+    const lines: LineSlice[] = [];
+    for (let i = 1; i <= doc.lines; i += 1) {
+      const l = doc.line(i);
+      lines.push({ number: l.number, from: l.from, to: l.to, text: l.text });
+    }
+    return computeMarkdownFoldRange(lines, lineInfo.number - 1);
+  });
+
+  return [
+    markdownFoldService,
+    codeFolding({ placeholderText: '… 已折叠' }),
+    foldGutter({
+      markerDOM(open) {
+        const span = document.createElement('span');
+        span.className = `cm6-live-fold-marker ${open ? 'is-open' : 'is-closed'}`;
+        span.textContent = open ? '▾' : '▸';
+        span.title = open ? '折叠此区块' : '展开此区块';
+        return span;
+      },
+    }),
+  ];
+}
+
+function makeInlineWrapCommand(marker: string) {
+  return (view: EditorView): boolean => {
+    if (view.state.readOnly) return false;
+    const main = view.state.selection.main;
+    const plan = computeInlineWrapEdit(view.state.doc.toString(), main.from, main.to, marker);
+    view.dispatch({
+      changes: { from: plan.from, to: plan.to, insert: plan.insert },
+      selection: { anchor: plan.selectionFrom, head: plan.selectionTo },
+      scrollIntoView: true,
+    });
+    return true;
+  };
+}
+
+/** 跨行块级实时预览（Table / Mermaid / Block KaTeX / Wiki Embed）由 CM6 StateField 承载，支持真正的多行块级替换。 */
 function buildLiveBlockField(livePreview: boolean, themeKey: 'dark' | 'default') {
   const buildForState = (state: EditorState): DecorationSet => {
     if (!livePreview) return Decoration.none;
@@ -468,6 +755,7 @@ function buildLiveBlockField(livePreview: boolean, themeKey: 'dark' | 'default')
       focusMode: 'off',
     });
 
+    const docText = doc.toString();
     const decos: Range<Decoration>[] = [];
     for (const op of ops) {
       if (op.kind === 'block-math') {
@@ -488,6 +776,13 @@ function buildLiveBlockField(livePreview: boolean, themeKey: 'dark' | 'default')
         decos.push(
           Decoration.replace({
             widget: new MermaidWidget(op.code, op.from, themeKey),
+            block: true,
+          }).range(op.from, op.to),
+        );
+      } else if (op.kind === 'wiki-embed') {
+        decos.push(
+          Decoration.replace({
+            widget: new WikiEmbedWidget(op.target, op.anchor, op.alias, op.from, docText),
             block: true,
           }).range(op.from, op.to),
         );
@@ -660,6 +955,7 @@ export function Cm6LiveEditor() {
   const compartmentsRef = useRef<{
     livePreview: Compartment;
     liveBlocks: Compartment;
+    folding: Compartment;
     readOnly: Compartment;
     vim: Compartment;
     typewriter: Compartment;
@@ -668,6 +964,7 @@ export function Cm6LiveEditor() {
   const focusMode: FocusMode = settings.editor.focus_mode ?? 'off';
   const vimEnabled = settings.editor.vim_mode === true;
   const typewriterEnabled = settings.editor.typewriter === true;
+  const foldingEnabled = settings.editor.fold_headings !== false;
   const readableLineLength = settings.editor.readable_line_length !== false;
   const lineWidthPercent = typeof settings.editor.line_width === 'number' && settings.editor.line_width >= 40 && settings.editor.line_width <= 100
     ? settings.editor.line_width
@@ -684,12 +981,14 @@ export function Cm6LiveEditor() {
 
     const liveComp = new Compartment();
     const liveBlocksComp = new Compartment();
+    const foldingComp = new Compartment();
     const readOnlyComp = new Compartment();
     const vimComp = new Compartment();
     const typewriterComp = new Compartment();
     compartmentsRef.current = {
       livePreview: liveComp,
       liveBlocks: liveBlocksComp,
+      folding: foldingComp,
       readOnly: readOnlyComp,
       vim: vimComp,
       typewriter: typewriterComp,
@@ -725,6 +1024,21 @@ export function Cm6LiveEditor() {
           }
         }
         return false;
+      },
+      paste(event, view) {
+        if (view.state.readOnly) return false;
+        const main = view.state.selection.main;
+        if (main.empty) return false;
+        const pasted = event.clipboardData?.getData('text/plain') ?? '';
+        const plan = computeSmartUrlPasteEdit(view.state.doc.toString(), main.from, main.to, pasted);
+        if (!plan) return false;
+        event.preventDefault();
+        view.dispatch({
+          changes: { from: plan.from, to: plan.to, insert: plan.insert },
+          selection: { anchor: plan.selectionFrom, head: plan.selectionTo },
+          scrollIntoView: true,
+        });
+        return true;
       },
       keydown(event) {
         if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'e') {
@@ -789,16 +1103,28 @@ export function Cm6LiveEditor() {
         zeditorCm6Theme,
         zeditorCm6Highlight,
         cm6InlineReviewField,
-        placeholder('开始输入 Markdown（光标移离语法行即自动渲染，Ctrl/Cmd+Shift+E 热切换源码）…'),
-        autocompletion({ override: [wikiLinkCompletions] }),
+        placeholder('开始输入 Markdown（输入 / 唤起斜杠命令，Ctrl/Cmd+Shift+E 热切换源码）…'),
+        autocompletion({
+          override: [wikiLinkCompletions, slashCommandCompletions],
+          icons: false,
+        }),
         keymap.of([
+          { key: 'Mod-b', run: makeInlineWrapCommand('**') },
+          { key: 'Mod-i', run: makeInlineWrapCommand('*') },
+          { key: 'Mod-e', run: makeInlineWrapCommand('`') },
+          { key: 'Mod-Shift-h', run: makeInlineWrapCommand('==') },
+          { key: 'Mod-Shift-x', run: makeInlineWrapCommand('~~') },
+          { key: 'Alt-ArrowUp', run: moveLineUp },
+          { key: 'Alt-ArrowDown', run: moveLineDown },
           indentWithTab,
+          ...foldKeymap,
           ...defaultKeymap,
           ...historyKeymap,
           ...searchKeymap,
         ]),
         liveComp.of(buildLivePreviewPlugin(true, initialFocus)),
         liveBlocksComp.of(buildLiveBlockField(true, isDarkDocumentTheme() ? 'dark' : 'default')),
+        foldingComp.of(buildMarkdownFoldExtension(initialSettings.fold_headings !== false)),
         readOnlyComp.of([
           EditorState.readOnly.of(initialReadOnly),
           EditorView.editable.of(!initialReadOnly),
@@ -873,7 +1199,17 @@ export function Cm6LiveEditor() {
     });
   }, [livePreview, focusMode, mermaidTheme]);
 
-  // 4. Compartment 热切换：只读锁定
+  // 4. Compartment 热切换：标题与代码块折叠
+  useEffect(() => {
+    const view = viewRef.current;
+    const comps = compartmentsRef.current;
+    if (!view || !comps) return;
+    view.dispatch({
+      effects: comps.folding.reconfigure(buildMarkdownFoldExtension(foldingEnabled)),
+    });
+  }, [foldingEnabled]);
+
+  // 5. Compartment 热切换：只读锁定
   useEffect(() => {
     const view = viewRef.current;
     const comps = compartmentsRef.current;

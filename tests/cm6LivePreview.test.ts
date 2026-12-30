@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { computeLivePreviewOps, isBlockReplaceOp, type LineSlice } from '../src/utils/cm6/livePreviewRules.ts';
+import { computeMarkdownFoldRange } from '../src/utils/cm6/cm6Folding.ts';
+import { filterSlashCommands, matchSlashCommandTrigger } from '../src/utils/cm6/cm6SlashCommands.ts';
+import { computeInlineWrapEdit, computeSmartUrlPasteEdit } from '../src/utils/cm6/markdownCommands.ts';
 import {
   appendTableColumn,
   appendTableRow,
@@ -138,6 +141,11 @@ test('M2 Cm6LiveEditor is lazily wired behind experimental_cm6_live opt-in toggl
   assert.match(cm6Editor, /TableWidget/);
   assert.match(cm6Editor, /MermaidWidget/);
   assert.match(cm6Editor, /ImageWidget/);
+  assert.match(cm6Editor, /WikiEmbedWidget/);
+  assert.match(cm6Editor, /foldGutter/);
+  assert.match(cm6Editor, /slashCommandCompletions/);
+  assert.match(cm6Editor, /computeSmartUrlPasteEdit/);
+  assert.match(cm6Editor, /moveLineUp/);
   assert.match(cm6Editor, /sanitizeRenderedHtml/);
   assert.match(cm6Editor, /createCm6EditorController/);
   assert.match(cm6Editor, /createCm6VimExtension/);
@@ -213,4 +221,98 @@ test('CM6 Live Preview emits block ops for GFM tables, Mermaid diagrams, and saf
   });
   assert.equal(opsInsideTable.filter((op) => op.kind === 'table').length, 0);
   assert.ok(opsInsideTable.some((op) => op.kind === 'line' && op.className === 'cm-live-table-source'));
+});
+
+test('CM6 folding computes accurate ranges for frontmatter, headings, code fences, and math blocks', () => {
+  const doc = [
+    '---',
+    'title: 折叠测试',
+    '---',
+    '# 一级章节',
+    '第一段',
+    '```python',
+    '# 这不是标题，只是注释',
+    'print(1)',
+    '```',
+    '## 二级子节',
+    '子节正文',
+    '',
+    '# 下一个一级章节',
+    '$$',
+    'a+b',
+    '$$',
+  ].join('\n');
+  const lines = toLineSlices(doc);
+
+  // Frontmatter: 第 0 行折叠到第 2 行末尾
+  const fmFold = computeMarkdownFoldRange(lines, 0);
+  assert.deepEqual(fmFold, { from: lines[0].to, to: lines[2].to });
+
+  // 一级章节: 第 3 行应跨过代码块内 `#` 注释和二级子节，去掉空行后停在第 10 行（子节正文）
+  const h1Fold = computeMarkdownFoldRange(lines, 3);
+  assert.deepEqual(h1Fold, { from: lines[3].to, to: lines[10].to });
+
+  // 代码块内部 `#` 注释不能折叠
+  assert.equal(computeMarkdownFoldRange(lines, 6), null);
+
+  // 代码块开始行可折叠到闭合行，闭合行本身不可折叠
+  assert.deepEqual(computeMarkdownFoldRange(lines, 5), { from: lines[5].to, to: lines[8].to });
+  assert.equal(computeMarkdownFoldRange(lines, 8), null);
+
+  // 块级公式折叠
+  assert.deepEqual(computeMarkdownFoldRange(lines, 13), { from: lines[13].to, to: lines[15].to });
+});
+
+test('CM6 slash commands trigger safely and match Chinese and English queries', () => {
+  assert.deepEqual(matchSlashCommandTrigger('/'), { query: '', triggerOffsetInLine: 0 });
+  assert.deepEqual(matchSlashCommandTrigger('输入 /表格'), { query: '表格', triggerOffsetInLine: 3 });
+  // URL 和单词路径绝不误触发
+  assert.equal(matchSlashCommandTrigger('https://example.com/path'), null);
+  assert.equal(matchSlashCommandTrigger('docs/api'), null);
+
+  const zhTables = filterSlashCommands('表格');
+  assert.equal(zhTables.length, 1);
+  assert.equal(zhTables[0].id, 'table');
+
+  const dateCmd = filterSlashCommands('date')[0];
+  assert.ok(dateCmd);
+  const builtDate = dateCmd.build(new Date(2026, 11, 30));
+  assert.equal(builtDate.text, '2026-12-30');
+});
+
+test('CM6 inline wrap commands and smart URL paste preserve selections accurately', () => {
+  // 包裹普通选区
+  const wrap = computeInlineWrapEdit('你好 世界', 3, 5, '**');
+  assert.equal(wrap.insert, '**世界**');
+  assert.equal(wrap.selectionFrom, 5);
+  assert.equal(wrap.selectionTo, 7);
+
+  // 再次触发外侧已有 marker 自动解包
+  const unwrap = computeInlineWrapEdit('你好 **世界**', 5, 7, '**');
+  assert.equal(unwrap.from, 3);
+  assert.equal(unwrap.to, 9);
+  assert.equal(unwrap.insert, '世界');
+
+  // 智能 URL 粘贴包裹选中文本
+  const paste = computeSmartUrlPasteEdit('查看 官方文档 了解详情', 3, 7, 'https://zeditor.dev');
+  assert.ok(paste);
+  assert.equal(paste.insert, '[官方文档](https://zeditor.dev)');
+  // 非 URL 或多行选区不触发
+  assert.equal(computeSmartUrlPasteEdit('普通文字', 0, 4, 'not a url'), null);
+  assert.equal(computeSmartUrlPasteEdit('第一行\n第二行', 0, 7, 'https://zeditor.dev'), null);
+});
+
+test('CM6 Live Preview recognizes standalone Wiki transclusion embeds', () => {
+  const doc = '顶部\n![[架构设计#存储引擎|存储章节]]\n底部';
+  const lines = toLineSlices(doc);
+  const ops = computeLivePreviewOps(lines, [{ from: 0, to: 0 }], {
+    livePreview: true,
+    composing: false,
+    focusMode: 'off',
+  });
+  const embedOp = ops.find((op) => op.kind === 'wiki-embed');
+  assert.ok(embedOp && isBlockReplaceOp(embedOp));
+  assert.equal(embedOp.target, '架构设计');
+  assert.equal(embedOp.anchor, '存储引擎');
+  assert.equal(embedOp.alias, '存储章节');
 });

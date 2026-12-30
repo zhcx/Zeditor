@@ -42,7 +42,8 @@ export type LiveDecorationOp =
   | { kind: 'image'; from: number; to: number; alt: string; src: string }
   | { kind: 'block-math'; from: number; to: number; latex: string }
   | { kind: 'mermaid'; from: number; to: number; code: string }
-  | { kind: 'table'; from: number; to: number; table: ParsedMarkdownTable };
+  | { kind: 'table'; from: number; to: number; table: ParsedMarkdownTable }
+  | { kind: 'wiki-embed'; from: number; to: number; target: string; anchor: string | null; alias: string };
 
 export interface LivePreviewOptions {
   /** 是否开启实时预览（false 时退化为纯源码高亮，仅保留聚焦模式淡化） */
@@ -61,6 +62,7 @@ const HR_RE = /^\s*(?:---+|\*\*\*+|___+)\s*$/;
 const HEADING_RE = /^(#{1,6})([ \t]+)(.+?)(?:[ \t]+#+)?\s*$/;
 const BLOCKQUOTE_RE = /^(\s*>\s?)/;
 const CODE_FENCE_RE = /^\s*(```|~~~)(.*)$/;
+const WIKI_EMBED_LINE_RE = /^\s*!\[\[([^\]\r\n]+)\]\]\s*$/;
 
 function rangeOverlaps(aFrom: number, aTo: number, bFrom: number, bTo: number): boolean {
   return aFrom <= bTo && bFrom <= aTo;
@@ -272,7 +274,7 @@ function collectInlineOps(
 
 /** 判断某条装饰操作是否为跨行块级替换（需由 CM6 StateField 承载，而非 ViewPlugin）。 */
 export function isBlockReplaceOp(op: LiveDecorationOp): boolean {
-  return op.kind === 'block-math' || op.kind === 'mermaid' || op.kind === 'table';
+  return op.kind === 'block-math' || op.kind === 'mermaid' || op.kind === 'table' || op.kind === 'wiki-embed';
 }
 
 /**
@@ -409,6 +411,21 @@ export function computeLivePreviewOps(
     }
 
     const active = options.composing || isLineActive(line, selections);
+
+    // 独立行 Wiki 嵌入 `![[note]]` / `![[note#heading]]` / `![[note|alias]]`
+    const embedMatch = WIKI_EMBED_LINE_RE.exec(line.text);
+    if (embedMatch) {
+      const inner = embedMatch[1].trim();
+      const [pathPart, aliasPart] = inner.split('|');
+      const [rawTarget, rawAnchor] = (pathPart ?? '').split('#');
+      const target = (rawTarget ?? '').trim();
+      const anchor = rawAnchor?.trim() ? rawAnchor.trim() : null;
+      const alias = aliasPart?.trim() ?? '';
+      if (target && !isSpanActive(line.from, line.to, selections, options.composing)) {
+        ops.push({ kind: 'wiki-embed', from: line.from, to: line.to, target, anchor, alias });
+        continue;
+      }
+    }
 
     // 水平分割线
     if (HR_RE.test(line.text)) {

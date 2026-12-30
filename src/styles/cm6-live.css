@@ -434,6 +434,127 @@
   background: var(--ui-surface-subtle, rgba(128, 128, 128, 0.1));
 }
 
+/* 标题与代码块折叠 Gutter + 折叠占位符 */
+.cm6-live-shell .cm-foldGutter {
+  width: 24px;
+  padding-right: 4px;
+}
+
+.cm6-live-shell .cm-foldGutter .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cm6-live-fold-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--ui-text-muted, var(--text-muted));
+  opacity: 0.58;
+  cursor: pointer;
+  user-select: none;
+  transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.cm6-live-fold-marker.is-closed,
+.cm6-live-shell .cm-gutterElement:hover .cm6-live-fold-marker {
+  opacity: 1;
+  color: var(--ui-accent, var(--accent-color));
+  background: var(--ui-accent-soft, rgba(59, 130, 246, 0.12));
+}
+
+.cm6-live-shell .cm-foldPlaceholder {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  margin: 0 6px;
+  border: 1px solid var(--ui-border-subtle, var(--border-color));
+  border-radius: 999px;
+  background: var(--ui-surface-subtle, rgba(128, 128, 128, 0.12));
+  color: var(--ui-text-muted, var(--text-muted));
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* Wiki 嵌入实时展开卡片 */
+.cm6-live-embed-wrap {
+  margin: 12px 0;
+  border: 1px solid var(--ui-border-subtle, var(--border-color));
+  border-left: 3px solid var(--ui-accent, var(--accent-color));
+  border-radius: 8px;
+  background: var(--ui-bg-elevated, var(--bg-editor));
+  overflow: hidden;
+}
+
+.cm6-live-embed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--ui-bg-panel, var(--bg-secondary));
+  border-bottom: 1px solid var(--ui-border-subtle, var(--border-color));
+}
+
+.cm6-live-embed-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-accent, var(--accent-color));
+}
+
+.cm6-live-embed-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cm6-live-embed-body {
+  padding: 12px 14px;
+  font-size: 0.92em;
+  line-height: 1.68;
+  white-space: pre-wrap;
+  color: var(--ui-text-secondary, var(--text-primary));
+  max-height: 280px;
+  overflow-y: auto;
+  cursor: text;
+}
+
+.cm6-live-embed-empty {
+  padding: 12px 14px;
+  font-size: 12px;
+  color: var(--ui-text-muted, var(--text-muted));
+  font-style: italic;
+  cursor: text;
+}
+
+/* 斜杠命令补全菜单微调 */
+.cm6-live-shell .cm-tooltip-autocomplete {
+  min-width: 240px;
+  padding: 4px;
+}
+
+.cm6-live-shell .cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+.cm6-live-shell .cm-completionDetail {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: var(--ui-text-muted, var(--text-muted));
+  font-style: normal;
+}
+
 /* 聚焦模式淡化 */
 .cm6-live-shell .cm-live-dimmed {
   opacity: 0.28;

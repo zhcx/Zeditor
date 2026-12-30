@@ -27,10 +27,12 @@ export const zeditorCm6Theme = EditorView.theme({
     lineHeight: 'inherit',
   },
   '.cm-content': {
-    padding: '28px clamp(20px, 5vw, 56px) 42vh',
+    padding: '28px clamp(16px, 4vw, 48px) 42vh 8px',
     caretColor: 'var(--ui-accent, var(--accent-color))',
+    flex: '1 1 auto',
+    width: '100%',
     maxWidth: 'var(--cm6-content-max-width, 100%)',
-    margin: '0 auto',
+    marginRight: 'auto',
   },
   '.cm-line': {
     padding: '2px 0',
@@ -50,6 +52,8 @@ export const zeditorCm6Theme = EditorView.theme({
     backgroundColor: 'transparent',
     color: 'var(--ui-text-muted, var(--text-muted))',
     border: 'none',
+    marginLeft: 'auto',
+    paddingLeft: '12px',
   },
   '.cm-panels': {
     backgroundColor: 'var(--ui-bg-panel, var(--bg-secondary))',
