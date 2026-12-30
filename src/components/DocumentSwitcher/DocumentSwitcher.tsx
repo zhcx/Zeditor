@@ -20,6 +20,7 @@ import { usePluginStore } from '../../stores/pluginStore';
 import { executePluginCommand } from '../../utils/pluginActions';
 import { getEffectiveShortcut } from '../../utils/keybindings';
 import { createStarterCanvas, serializeJsonCanvas } from '../../utils/jsonCanvas';
+import { useKnowledgeStore } from '../../stores/knowledgeStore';
 
 interface DocumentSwitcherProps {
   onClose: () => void;
@@ -98,12 +99,22 @@ interface DiffState {
   applied: boolean;
 }
 
+interface KnowledgeDbSearchHit {
+  path: string;
+  title: string;
+  heading: string;
+  startLine: number;
+  snippet: string;
+  score: number;
+}
+
 type SwitchRow =
   | { kind: 'command'; key: string; command: QuickCommand }
   | { kind: 'commandMore'; key: string }
   | { kind: 'recent'; key: string; entry: RecentHistoryEntry }
   | { kind: 'document'; key: string; tab: Tab }
   | { kind: 'docContent'; key: string; hit: DocumentContentHit }
+  | { kind: 'kbHit'; key: string; hit: KnowledgeDbSearchHit }
   | { kind: 'file'; key: string; path: string }
   | { kind: 'match'; key: string; match: WorkspaceSearchMatch };
 
@@ -250,7 +261,9 @@ export function DocumentSwitcher({ onClose, onRevealActivityView, query, onQuery
   // 首次渲染时入口已经挂载，直接测量即可避免在 effect 里再触发一次渲染。
   const [position, setPosition] = useState<DropdownPosition>(measure);
   const [workspaceSearch, setWorkspaceSearch] = useState<WorkspaceSearchState | null>(null);
+  const [kbSearch, setKbSearch] = useState<{ query: string; hits: KnowledgeDbSearchHit[] } | null>(null);
   const [diffState, setDiffState] = useState<DiffState | null>(null);
+  const activeKnowledgeRoot = useKnowledgeStore(state => state.activeRoot);
   // 输入框在标题栏，面板只借用同一个 ref 做聚焦与键位归属判断。
   const focusSearchInput = () => searchInputRef?.current?.focus();
   const isSearchInput = useCallback(
@@ -343,22 +356,29 @@ export function DocumentSwitcher({ onClose, onRevealActivityView, query, onQuery
     () => (!commandMode && trimmedQuery ? findDocumentContentHits(tabs, trimmedQuery, caseSensitive) : []),
     [tabs, trimmedQuery, caseSensitive, commandMode],
   );
+  // 知识库 SQLite FTS5 检索（支持 tag:/path:/prop:/-排除 结构化 DSL，5 万篇内 < 5ms）。
+  const canSearchKnowledgeDb = isTauriRuntime() && Boolean(activeKnowledgeRoot) && !commandMode && trimmedQuery.length >= MIN_WORKSPACE_QUERY;
+  const activeKbHits = useMemo(
+    () => (canSearchKnowledgeDb && kbSearch?.query === trimmedQuery ? kbSearch.hits : []),
+    [canSearchKnowledgeDb, kbSearch, trimmedQuery],
+  );
   // 文件名命中也来自后端的内存匹配结果，首次遍历后同样接近即时。
   const workspaceFiles = useMemo(() => (activeSearch?.files ?? []).slice(0, MAX_FILE_ROWS), [activeSearch]);
-  // 键盘上下键在「快捷命令 + 近期文件 + 打开的文档 + 文档内容 + 工作区文件 + 工作区内容」同一条扁平轨道上移动。
+  // 键盘上下键在「快捷命令 + 近期文件 + 打开的文档 + 文档内容 + 知识库 FTS5 + 工作区文件 + 工作区内容」同一条扁平轨道上移动。
   const rows = useMemo<SwitchRow[]>(() => [
     ...visibleCommands.map(command => ({ kind: 'command' as const, key: `cmd:${command.id}`, command })),
     ...(showMoreCommands ? [{ kind: 'commandMore' as const, key: 'cmd:more' }] : []),
     ...recentFiles.map(entry => ({ kind: 'recent' as const, key: `recent:${entry.path}`, entry })),
     ...documents.map(tab => ({ kind: 'document' as const, key: `doc:${tab.id}`, tab })),
     ...docContentHits.map(hit => ({ kind: 'docContent' as const, key: `content:${hit.tabId}:${hit.line}:${hit.column}`, hit })),
+    ...activeKbHits.map((hit, idx) => ({ kind: 'kbHit' as const, key: `kb:${hit.path}:${hit.startLine}:${idx}`, hit })),
     ...workspaceFiles.map(path => ({ kind: 'file' as const, key: `file:${path}`, path })),
     ...visibleGroups.flatMap(group => group.matches.map(match => ({
       kind: 'match' as const,
       key: `match:${match.path}\u0000${match.line_number}\u0000${match.column}`,
       match,
     }))),
-  ], [visibleCommands, showMoreCommands, recentFiles, documents, docContentHits, workspaceFiles, visibleGroups]);
+  ], [visibleCommands, showMoreCommands, recentFiles, documents, docContentHits, activeKbHits, workspaceFiles, visibleGroups]);
   // 文档内容命中按文档分组展示（各文档的命中在数组里本就是连续的）。
   const docContentGroups = useMemo(() => {
     const byTab = new Map<string, DocumentContentHit[]>();
@@ -441,6 +461,29 @@ export function DocumentSwitcher({ onClose, onRevealActivityView, query, onQuery
     const timer = window.setTimeout(() => { void runWorkspaceSearch(); }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [workspaceSearchEnabled, runWorkspaceSearch]);
+
+  // 知识库 SQLite FTS5 结构化检索（100ms 轻防抖，毫秒级响应）
+  useEffect(() => {
+    if (!canSearchKnowledgeDb || !activeKnowledgeRoot) return undefined;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void invoke<KnowledgeDbSearchHit[]>('knowledge_db_search', {
+        root: activeKnowledgeRoot,
+        query: trimmedQuery,
+        limit: 12,
+      })
+        .then((hits) => {
+          if (!cancelled) setKbSearch({ query: trimmedQuery, hits });
+        })
+        .catch(() => {
+          if (!cancelled) setKbSearch({ query: trimmedQuery, hits: [] });
+        });
+    }, 100);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [canSearchKnowledgeDb, activeKnowledgeRoot, trimmedQuery]);
 
   const runReplaceSearch = useCallback(async (applyReplace: boolean) => {
     if (!canSearchWorkspace || searchOptions.query.length < MIN_WORKSPACE_QUERY || !replaceWith) return;
@@ -574,6 +617,7 @@ export function DocumentSwitcher({ onClose, onRevealActivityView, query, onQuery
     else if (row.kind === 'recent') void openRecentFile(row.entry.path);
     else if (row.kind === 'document') openDocument(row.tab.id);
     else if (row.kind === 'docContent') openDocumentContent(row.hit);
+    else if (row.kind === 'kbHit') void revealLocation(row.hit.path, row.hit.startLine, 1);
     else if (row.kind === 'file') void revealLocation(row.path, 1, 1);
     else void revealLocation(row.match.path, row.match.line_number, row.match.column);
   };
@@ -721,6 +765,37 @@ export function DocumentSwitcher({ onClose, onRevealActivityView, query, onQuery
                     );
                   })}
                 </div>
+              );
+            })}
+          </div>
+        )}
+        {activeKbHits.length > 0 && (
+          <div className="document-switcher-group" role="group" aria-label="知识库 FTS5 检索">
+            <div className="document-switcher-group-title">
+              知识库 FTS5 检索
+              <span className="document-switcher-group-status">支持 tag: / path: / prop: / -排除</span>
+              <span className="document-switcher-group-count">{activeKbHits.length}</span>
+            </div>
+            {activeKbHits.map((hit, idx) => {
+              const index = rowIndex(`kb:${hit.path}:${hit.startLine}:${idx}`);
+              return (
+                <button
+                  key={`kb:${hit.path}:${hit.startLine}:${idx}`}
+                  id={`switch-row-${index}`}
+                  type="button"
+                  role="option"
+                  aria-selected={index === selectedIndex}
+                  tabIndex={-1}
+                  className="document-switcher-item document-switcher-match"
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => void revealLocation(hit.path, hit.startLine, 1)}
+                >
+                  <span className="document-switcher-match-line">L{hit.startLine}</span>
+                  <span className="document-switcher-document">
+                    <strong>{hit.title}{hit.heading && hit.heading !== hit.title ? ` · ${hit.heading}` : ''}</strong>
+                    <small>{hit.snippet}</small>
+                  </span>
+                </button>
               );
             })}
           </div>

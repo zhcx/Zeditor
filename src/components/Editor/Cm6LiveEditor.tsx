@@ -1,15 +1,16 @@
 /**
  * Cm6LiveEditor — 下一代 CodeMirror 6 统一实时预览（Live Preview）实验内核。
  *
- * 特性（ADR-02 M2）：
- * - 基于 CM6 Compartment 实现 < 2ms 实时预览 ↔ 源码无缝热切换，不卸载实例、保留完整撤销栈；
+ * 特性（ADR-02 M2 + M3）：
+ * - 基于 CM6 Compartment 实现 < 2ms 实时预览 ↔ 源码无缝热切换（支持 Ctrl/Cmd+Shift+E），不卸载实例、保留完整撤销栈；
  * - CJK IME 组合态零中断（光标所在行或 view.composing 时自动显露原生 Markdown 源码）；
+ * - ViewPlugin（视口行级/行内装饰：标题、粗斜体、高亮、删除线、Wiki 双链、行内公式、内联图片、任务复选框）
+ *   + StateField（跨行块级无缝替换：GFM 表格带 +行/+列/对齐快捷条、KaTeX 块级公式、Mermaid 流程图）；
  * - 完整实现 Zeditor 既有 EditorController 接口，直接复用工具栏、大纲、AI 伴写与审阅 Diff；
- * - 原生集成可点击任务复选框、KaTeX 行内/块级公式、[[Wiki]] 补全与跳转、聚焦模式、打字机模式与零依赖自研 Vim 状态机；
- * - 通过 React.lazy 按需加载，默认关闭零启动开销。
+ * - 复用零依赖自研 vimEngine.ts 状态机；通过 React.lazy 按需加载，默认关闭零启动开销。
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Compartment, EditorState, type Extension, type Range } from '@codemirror/state';
+import { Compartment, EditorState, StateField, type Extension, type Range } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
@@ -36,11 +37,52 @@ import { knowledgeIndexService } from '../../services/knowledgeIndex';
 import type { EditorSelectionRange } from '../../types/editor';
 import type { GhostKeyEvent } from '../../utils/reviewModel';
 import { nextFocusMode, type FocusMode } from '../../utils/focusMode';
-import { computeLivePreviewOps, type LineSlice } from '../../utils/cm6/livePreviewRules';
+import { sanitizeRenderedHtml } from '../../utils/safeHtml';
+import {
+  computeLivePreviewOps,
+  isBlockReplaceOp,
+  type LineSlice,
+} from '../../utils/cm6/livePreviewRules';
+import {
+  appendTableColumn,
+  appendTableRow,
+  formatMarkdownTable,
+  type ParsedMarkdownTable,
+} from '../../utils/cm6/tableHelpers';
 import { zeditorCm6Highlight, zeditorCm6Theme } from '../../utils/cm6/cm6Theme';
 import { cm6InlineReviewField, createCm6EditorController } from '../../utils/cm6/cm6Controller';
 import { createCm6VimExtension } from '../../utils/cm6/cm6VimBridge';
 import '../../styles/cm6-live.css';
+
+// Mermaid SVG 渲染缓存（按 theme + code 缓存，避免光标在其他行移动时重复渲染图表）
+const mermaidSvgCache = new Map<string, string>();
+const MAX_MERMAID_CACHE = 40;
+let mermaidRenderSeq = 0;
+
+function isDarkDocumentTheme(): boolean {
+  const theme = document.documentElement.dataset.theme ?? '';
+  return theme === 'dark' || theme.endsWith('-dark');
+}
+
+class CalloutBadgeWidget extends WidgetType {
+  readonly calloutType: string;
+
+  constructor(calloutType: string) {
+    super();
+    this.calloutType = calloutType;
+  }
+
+  eq(other: CalloutBadgeWidget): boolean {
+    return other.calloutType === this.calloutType;
+  }
+
+  toDOM(): HTMLElement {
+    const badge = document.createElement('span');
+    badge.className = `cm6-live-callout-badge cm6-live-callout-badge-${this.calloutType}`;
+    badge.textContent = this.calloutType.toUpperCase();
+    return badge;
+  }
+}
 
 class CheckboxWidget extends WidgetType {
   readonly checked: boolean;
@@ -94,20 +136,31 @@ class HrWidget extends WidgetType {
 class MathWidget extends WidgetType {
   readonly latex: string;
   readonly displayMode: boolean;
+  readonly blockFrom: number;
 
-  constructor(latex: string, displayMode: boolean) {
+  constructor(latex: string, displayMode: boolean, blockFrom = 0) {
     super();
     this.latex = latex;
     this.displayMode = displayMode;
+    this.blockFrom = blockFrom;
   }
 
   eq(other: MathWidget): boolean {
-    return other.latex === this.latex && other.displayMode === this.displayMode;
+    return other.latex === this.latex && other.displayMode === this.displayMode && other.blockFrom === this.blockFrom;
   }
 
-  toDOM(): HTMLElement {
-    const el = document.createElement('span');
+  toDOM(view: EditorView): HTMLElement {
+    const el = document.createElement(this.displayMode ? 'div' : 'span');
     el.className = this.displayMode ? 'cm6-live-math-block' : 'cm6-live-math-inline';
+    if (this.displayMode) {
+      el.title = '点击展开 LaTeX 源码编辑';
+      el.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        const pos = Math.min(this.blockFrom, view.state.doc.length);
+        view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+        view.focus();
+      });
+    }
     try {
       katex.render(this.latex, el, {
         displayMode: this.displayMode,
@@ -119,6 +172,265 @@ class MathWidget extends WidgetType {
       el.textContent = this.latex;
     }
     return el;
+  }
+
+  ignoreEvent(): boolean {
+    return this.displayMode;
+  }
+}
+
+class ImageWidget extends WidgetType {
+  readonly alt: string;
+  readonly src: string;
+  readonly from: number;
+
+  constructor(alt: string, src: string, from: number) {
+    super();
+    this.alt = alt;
+    this.src = src;
+    this.from = from;
+  }
+
+  eq(other: ImageWidget): boolean {
+    return other.alt === this.alt && other.src === this.src && other.from === this.from;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const fig = document.createElement('span');
+    fig.className = 'cm6-live-image-figure';
+    fig.title = '点击编辑图片语法';
+
+    const img = document.createElement('img');
+    img.className = 'cm6-live-image';
+    img.src = this.src;
+    img.alt = this.alt;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.addEventListener('error', () => {
+      img.style.display = 'none';
+      const fallback = document.createElement('span');
+      fallback.className = 'cm6-live-image-fallback';
+      fallback.textContent = `[图片无法加载：${this.alt || this.src}]`;
+      fig.appendChild(fallback);
+    });
+    fig.appendChild(img);
+
+    if (this.alt) {
+      const cap = document.createElement('span');
+      cap.className = 'cm6-live-image-caption';
+      cap.textContent = this.alt;
+      fig.appendChild(cap);
+    }
+
+    fig.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const pos = Math.min(this.from, view.state.doc.length);
+      view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+      view.focus();
+    });
+    return fig;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+class TableWidget extends WidgetType {
+  readonly table: ParsedMarkdownTable;
+  readonly from: number;
+  readonly to: number;
+  readonly signature: string;
+
+  constructor(table: ParsedMarkdownTable, from: number, to: number) {
+    super();
+    this.table = table;
+    this.from = from;
+    this.to = to;
+    this.signature = JSON.stringify(table);
+  }
+
+  eq(other: TableWidget): boolean {
+    return other.signature === this.signature && other.from === this.from && other.to === this.to;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm6-live-table-wrap';
+
+    const actions = document.createElement('div');
+    actions.className = 'cm6-live-block-actions';
+
+    const dispatchTable = (nextTable: ParsedMarkdownTable) => {
+      if (view.state.readOnly) return;
+      const formatted = formatMarkdownTable(nextTable);
+      const safeFrom = Math.min(this.from, view.state.doc.length);
+      const safeTo = Math.min(this.to, view.state.doc.length);
+      view.dispatch({
+        changes: { from: safeFrom, to: safeTo, insert: formatted },
+      });
+    };
+
+    const addBtn = (label: string, onClick: () => void) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cm6-live-block-btn';
+      btn.textContent = label;
+      btn.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClick();
+      });
+      actions.appendChild(btn);
+    };
+
+    addBtn('+ 行', () => dispatchTable(appendTableRow(this.table)));
+    addBtn('+ 列', () => dispatchTable(appendTableColumn(this.table)));
+    addBtn('对齐', () => dispatchTable(this.table));
+    addBtn('编辑源码', () => {
+      const pos = Math.min(this.from, view.state.doc.length);
+      view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+      view.focus();
+    });
+
+    wrap.appendChild(actions);
+
+    const scroller = document.createElement('div');
+    scroller.className = 'cm6-live-table-scroll';
+    const tableEl = document.createElement('table');
+    tableEl.className = 'cm6-live-table';
+
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    this.table.header.forEach((cell, colIdx) => {
+      const th = document.createElement('th');
+      const align = this.table.alignments[colIdx];
+      if (align) th.style.textAlign = align;
+      th.textContent = cell;
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    tableEl.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    this.table.rows.forEach((row) => {
+      const tr = document.createElement('tr');
+      row.forEach((cell, colIdx) => {
+        const td = document.createElement('td');
+        const align = this.table.alignments[colIdx];
+        if (align) td.style.textAlign = align;
+        td.textContent = cell || '\u00A0';
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    tableEl.appendChild(tbody);
+
+    tableEl.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const pos = Math.min(this.from, view.state.doc.length);
+      view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+      view.focus();
+    });
+
+    scroller.appendChild(tableEl);
+    wrap.appendChild(scroller);
+    return wrap;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+class MermaidWidget extends WidgetType {
+  readonly code: string;
+  readonly from: number;
+  readonly themeKey: 'dark' | 'default';
+
+  constructor(code: string, from: number, themeKey: 'dark' | 'default') {
+    super();
+    this.code = code;
+    this.from = from;
+    this.themeKey = themeKey;
+  }
+
+  eq(other: MermaidWidget): boolean {
+    return other.code === this.code && other.from === this.from && other.themeKey === this.themeKey;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm6-live-mermaid-wrap';
+
+    const header = document.createElement('div');
+    header.className = 'cm6-live-block-actions';
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'cm6-live-block-btn';
+    editBtn.textContent = 'Mermaid · 编辑源码';
+    editBtn.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const pos = Math.min(this.from, view.state.doc.length);
+      view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+      view.focus();
+    });
+    header.appendChild(editBtn);
+    wrap.appendChild(header);
+
+    const canvas = document.createElement('div');
+    canvas.className = 'cm6-live-mermaid-canvas';
+    canvas.textContent = '正在渲染 Mermaid 图表…';
+    wrap.appendChild(canvas);
+
+    const themeKey = this.themeKey;
+    const cacheKey = `${themeKey}\u0000${this.code}`;
+    const cached = mermaidSvgCache.get(cacheKey);
+    if (cached) {
+      canvas.innerHTML = cached;
+    } else {
+      const renderId = `cm6-mermaid-${++mermaidRenderSeq}`;
+      void import('mermaid')
+        .then(async (mod) => {
+          const mermaid = mod.default;
+          mermaid.initialize({
+            startOnLoad: false,
+            theme: themeKey,
+            securityLevel: 'strict',
+            htmlLabels: false,
+            flowchart: { htmlLabels: false },
+          });
+          const { svg } = await mermaid.render(renderId, this.code);
+          const safeSvg = sanitizeRenderedHtml(svg, { allowSvgStyle: true });
+          if (mermaidSvgCache.size >= MAX_MERMAID_CACHE) {
+            const firstKey = mermaidSvgCache.keys().next().value;
+            if (firstKey !== undefined) mermaidSvgCache.delete(firstKey);
+          }
+          mermaidSvgCache.set(cacheKey, safeSvg);
+          if (canvas.isConnected) {
+            canvas.innerHTML = safeSvg;
+          }
+        })
+        .catch(() => {
+          if (canvas.isConnected) {
+            canvas.className = 'cm6-live-mermaid-error';
+            canvas.textContent = 'Mermaid 语法暂未完整（点击上方“编辑源码”继续修改）';
+          }
+        });
+    }
+
+    canvas.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const pos = Math.min(this.from, view.state.doc.length);
+      view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+      view.focus();
+    });
+
+    return wrap;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
   }
 }
 
@@ -139,13 +451,72 @@ function wikiLinkCompletions(context: CompletionContext): CompletionResult | nul
   };
 }
 
+/** 跨行块级实时预览（Table / Mermaid / Block KaTeX）由 CM6 StateField 承载，支持真正的多行块级替换。 */
+function buildLiveBlockField(livePreview: boolean, themeKey: 'dark' | 'default') {
+  const buildForState = (state: EditorState): DecorationSet => {
+    if (!livePreview) return Decoration.none;
+    const doc = state.doc;
+    const selections = state.selection.ranges.map((r) => ({ from: r.from, to: r.to }));
+    const allLines: LineSlice[] = [];
+    for (let i = 1; i <= doc.lines; i += 1) {
+      const line = doc.line(i);
+      allLines.push({ number: line.number, from: line.from, to: line.to, text: line.text });
+    }
+    const ops = computeLivePreviewOps(allLines, selections, {
+      livePreview: true,
+      composing: false,
+      focusMode: 'off',
+    });
+
+    const decos: Range<Decoration>[] = [];
+    for (const op of ops) {
+      if (op.kind === 'block-math') {
+        decos.push(
+          Decoration.replace({
+            widget: new MathWidget(op.latex, true, op.from),
+            block: true,
+          }).range(op.from, op.to),
+        );
+      } else if (op.kind === 'table') {
+        decos.push(
+          Decoration.replace({
+            widget: new TableWidget(op.table, op.from, op.to),
+            block: true,
+          }).range(op.from, op.to),
+        );
+      } else if (op.kind === 'mermaid') {
+        decos.push(
+          Decoration.replace({
+            widget: new MermaidWidget(op.code, op.from, themeKey),
+            block: true,
+          }).range(op.from, op.to),
+        );
+      }
+    }
+    return Decoration.set(decos, true);
+  };
+
+  return StateField.define<DecorationSet>({
+    create(state) {
+      return buildForState(state);
+    },
+    update(decos, tr) {
+      if (tr.docChanged || tr.selection) {
+        return buildForState(tr.state);
+      }
+      return decos;
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
+}
+
+/** 视口级单行/行内实时预览（标题、粗斜体、高亮、链接、图片、任务框、行内公式、Focus Mode）。 */
 function buildLivePreviewPlugin(livePreview: boolean, focusMode: FocusMode) {
   const computeForView = (view: EditorView): DecorationSet => {
     const doc = view.state.doc;
     const selections = view.state.selection.ranges.map((r) => ({ from: r.from, to: r.to }));
     const visibleLines = new Map<number, LineSlice>();
 
-    // 若存在 Frontmatter 或可见区上下有跨行 $$ 公式，多带前后 12 行上下文
     for (const range of view.visibleRanges) {
       const startLine = Math.max(1, doc.lineAt(range.from).number - 12);
       const endLine = Math.min(doc.lines, doc.lineAt(range.to).number + 12);
@@ -172,6 +543,7 @@ function buildLivePreviewPlugin(livePreview: boolean, focusMode: FocusMode) {
 
     const decos: Range<Decoration>[] = [];
     for (const op of ops) {
+      if (isBlockReplaceOp(op)) continue;
       switch (op.kind) {
         case 'line':
           decos.push(Decoration.line({ class: op.className }).range(op.from));
@@ -191,10 +563,17 @@ function buildLivePreviewPlugin(livePreview: boolean, focusMode: FocusMode) {
             );
           }
           break;
+        case 'callout-badge':
+          decos.push(
+            Decoration.replace({
+              widget: new CalloutBadgeWidget(op.calloutType),
+            }).range(op.from, op.to),
+          );
+          break;
         case 'checkbox':
           decos.push(
             Decoration.replace({
-              widget: new CheckboxWidget(op.checked, op.from),
+              widget: new CheckboxWidget(op.checked, op.bracketPos),
             }).range(op.from, op.to),
           );
           break;
@@ -212,13 +591,11 @@ function buildLivePreviewPlugin(livePreview: boolean, focusMode: FocusMode) {
             }).range(op.from, op.to),
           );
           break;
-        case 'block-math':
-          // 在闭合 $$ 行尾挂载块级渲染视图（不跨行替换，避免 ViewPlugin 限制）
+        case 'image':
           decos.push(
-            Decoration.widget({
-              widget: new MathWidget(op.latex, true),
-              side: 1,
-            }).range(op.to),
+            Decoration.replace({
+              widget: new ImageWidget(op.alt, op.src, op.from),
+            }).range(op.from, op.to),
           );
           break;
       }
@@ -261,6 +638,17 @@ export function Cm6LiveEditor() {
 
   const [livePreview, setLivePreview] = useState(true);
   const [vimStatus, setVimStatus] = useState('');
+  const [mermaidTheme, setMermaidTheme] = useState<'dark' | 'default'>(() => (isDarkDocumentTheme() ? 'dark' : 'default'));
+
+  // 监听文档根元素 data-theme 变化，切明暗主题时自动用对应配色重绘 Mermaid
+  useEffect(() => {
+    const syncTheme = () => {
+      setMermaidTheme(isDarkDocumentTheme() ? 'dark' : 'default');
+    };
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -271,6 +659,7 @@ export function Cm6LiveEditor() {
 
   const compartmentsRef = useRef<{
     livePreview: Compartment;
+    liveBlocks: Compartment;
     readOnly: Compartment;
     vim: Compartment;
     typewriter: Compartment;
@@ -294,11 +683,13 @@ export function Cm6LiveEditor() {
     if (!host) return;
 
     const liveComp = new Compartment();
+    const liveBlocksComp = new Compartment();
     const readOnlyComp = new Compartment();
     const vimComp = new Compartment();
     const typewriterComp = new Compartment();
     compartmentsRef.current = {
       livePreview: liveComp,
+      liveBlocks: liveBlocksComp,
       readOnly: readOnlyComp,
       vim: vimComp,
       typewriter: typewriterComp,
@@ -336,6 +727,11 @@ export function Cm6LiveEditor() {
         return false;
       },
       keydown(event) {
+        if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'e') {
+          event.preventDefault();
+          setLivePreview((prev) => !prev);
+          return true;
+        }
         if (reviewKeyListenersRef.current.size === 0) return false;
         const payload: GhostKeyEvent = {
           key: event.key,
@@ -393,7 +789,7 @@ export function Cm6LiveEditor() {
         zeditorCm6Theme,
         zeditorCm6Highlight,
         cm6InlineReviewField,
-        placeholder('开始输入 Markdown（光标移离语法行即自动渲染，Ctrl/Cmd+点击可跳转 Wiki 链接）…'),
+        placeholder('开始输入 Markdown（光标移离语法行即自动渲染，Ctrl/Cmd+Shift+E 热切换源码）…'),
         autocompletion({ override: [wikiLinkCompletions] }),
         keymap.of([
           indentWithTab,
@@ -402,6 +798,7 @@ export function Cm6LiveEditor() {
           ...searchKeymap,
         ]),
         liveComp.of(buildLivePreviewPlugin(true, initialFocus)),
+        liveBlocksComp.of(buildLiveBlockField(true, isDarkDocumentTheme() ? 'dark' : 'default')),
         readOnlyComp.of([
           EditorState.readOnly.of(initialReadOnly),
           EditorView.editable.of(!initialReadOnly),
@@ -463,15 +860,18 @@ export function Cm6LiveEditor() {
     }
   }, [content]);
 
-  // 3. Compartment 热切换：Live Preview ↔ Source + Focus Mode（< 2ms，不丢撤销栈）
+  // 3. Compartment 热切换：Live Preview ↔ Source + Focus Mode + 主题同步（< 2ms，不丢撤销栈）
   useEffect(() => {
     const view = viewRef.current;
     const comps = compartmentsRef.current;
     if (!view || !comps) return;
     view.dispatch({
-      effects: comps.livePreview.reconfigure(buildLivePreviewPlugin(livePreview, focusMode)),
+      effects: [
+        comps.livePreview.reconfigure(buildLivePreviewPlugin(livePreview, focusMode)),
+        comps.liveBlocks.reconfigure(buildLiveBlockField(livePreview, mermaidTheme)),
+      ],
     });
-  }, [livePreview, focusMode]);
+  }, [livePreview, focusMode, mermaidTheme]);
 
   // 4. Compartment 热切换：只读锁定
   useEffect(() => {
@@ -588,6 +988,7 @@ export function Cm6LiveEditor() {
               type="button"
               className={`cm6-live-mode-btn ${livePreview ? 'is-active' : ''}`}
               aria-pressed={livePreview}
+              title="实时预览模式 (Ctrl/Cmd+Shift+E)"
               onClick={() => setLivePreview(true)}
             >
               实时预览
@@ -596,6 +997,7 @@ export function Cm6LiveEditor() {
               type="button"
               className={`cm6-live-mode-btn ${!livePreview ? 'is-active' : ''}`}
               aria-pressed={!livePreview}
+              title="纯源码视图 (Ctrl/Cmd+Shift+E)"
               onClick={() => setLivePreview(false)}
             >
               源码视图

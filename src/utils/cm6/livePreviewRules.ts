@@ -5,9 +5,15 @@
  * 1. 仅在可视视口行范围内运行，单帧计算 < 1ms，万行文档保持 60fps。
  * 2. CJK IME 绝对安全：只要光标/选区触及该行，或编辑器处于 IME 组合态（composing），
  *    立即保留原始 Markdown 标记不隐藏、不替换，绝不打断输入法组合串。
- * 3. 纯函数实现，不依赖 DOM，可由 node:test 100% 单元测试覆盖。
+ * 3. 支持行内样式、标题、引用/Callout、任务复选框、分割线、图片、行内/块级 KaTeX、
+ *    GFM 表格与 Mermaid 围栏块的统一规则计算；纯函数实现，不依赖 DOM。
  */
 import { findFocusRange, type FocusMode } from '../focusMode.ts';
+import {
+  isTableSeparatorLine,
+  parseMarkdownTable,
+  type ParsedMarkdownTable,
+} from './tableHelpers.ts';
 
 export interface TextRange {
   from: number;
@@ -29,10 +35,14 @@ export type LiveDecorationOp =
   | { kind: 'line'; from: number; className: string }
   | { kind: 'hide'; from: number; to: number }
   | { kind: 'mark'; from: number; to: number; className: string; attrs?: Record<string, string> }
-  | { kind: 'checkbox'; from: number; to: number; checked: boolean }
+  | { kind: 'callout-badge'; from: number; to: number; calloutType: string }
+  | { kind: 'checkbox'; from: number; to: number; bracketPos: number; checked: boolean }
   | { kind: 'hr'; from: number; to: number }
   | { kind: 'inline-math'; from: number; to: number; latex: string }
-  | { kind: 'block-math'; from: number; to: number; latex: string };
+  | { kind: 'image'; from: number; to: number; alt: string; src: string }
+  | { kind: 'block-math'; from: number; to: number; latex: string }
+  | { kind: 'mermaid'; from: number; to: number; code: string }
+  | { kind: 'table'; from: number; to: number; table: ParsedMarkdownTable };
 
 export interface LivePreviewOptions {
   /** 是否开启实时预览（false 时退化为纯源码高亮，仅保留聚焦模式淡化） */
@@ -45,12 +55,12 @@ export interface LivePreviewOptions {
   fullText?: string;
 }
 
-const CALLOUT_HEADER_RE = /^(\s*>\s*)\[!([A-Za-z0-9_-]+)\]([+-])?(?:\s+(.*))?$/;
-const TASK_LIST_RE = /^(\s*(?:[-*+]|\d+\.)\s+)\[([ xX])\](\s+)(.*)$/;
+const CALLOUT_HEADER_RE = /^(\s*>\s*)(\[!([A-Za-z0-9_-]+)\][+-]?)(?:\s+(.*))?$/;
+const TASK_LIST_RE = /^(\s*)((?:[-*+]|\d+\.)\s+)\[([ xX])\](\s+)(.*)$/;
 const HR_RE = /^\s*(?:---+|\*\*\*+|___+)\s*$/;
 const HEADING_RE = /^(#{1,6})([ \t]+)(.+?)(?:[ \t]+#+)?\s*$/;
 const BLOCKQUOTE_RE = /^(\s*>\s?)/;
-const CODE_FENCE_RE = /^\s*(```|~~~)/;
+const CODE_FENCE_RE = /^\s*(```|~~~)(.*)$/;
 
 function rangeOverlaps(aFrom: number, aTo: number, bFrom: number, bTo: number): boolean {
   return aFrom <= bTo && bFrom <= aTo;
@@ -75,7 +85,14 @@ function isSpanActive(from: number, to: number, selections: readonly TextRange[]
   return false;
 }
 
-/** 扫描行内 Markdown 语法（粗体、斜体、删除线、高亮、行内代码、链接、Wiki 链接、行内公式）。 */
+function isSafePreviewImageSrc(src: string): boolean {
+  const clean = src.trim();
+  if (!clean) return false;
+  if (/^(?:javascript|vbscript|file):/i.test(clean)) return false;
+  return /^(?:https?:\/\/|data:image\/|asset:\/\/|\/|\.\.?\/|[^:\s]+\.(?:png|jpe?g|gif|webp|svg|bmp|avif)(?:[?#].*)?$)/i.test(clean);
+}
+
+/** 扫描行内 Markdown 语法（粗体、斜体、删除线、高亮、行内代码、图片、链接、Wiki 链接、行内公式）。 */
 function collectInlineOps(
   line: LineSlice,
   startOffsetInLine: number,
@@ -131,7 +148,28 @@ function collectInlineOps(
       }
     }
 
-    // 3. Wiki 链接 [[target]] 或 [[target|alias]]（跳过 ![[embed]] 图片/嵌入，保持源码可见）
+    // 3. 图片 ![alt](src)
+    if (ch === '!' && text[i + 1] === '[' && text[i + 2] !== '[') {
+      const closeBracket = text.indexOf(']', i + 2);
+      if (closeBracket >= i + 2 && text[closeBracket + 1] === '(') {
+        const closeParen = text.indexOf(')', closeBracket + 2);
+        if (closeParen > closeBracket + 2) {
+          const alt = text.slice(i + 2, closeBracket).trim();
+          const rawTarget = text.slice(closeBracket + 2, closeParen).trim();
+          // 剥离可选标题 `"title"`
+          const src = rawTarget.replace(/\s+["'][^"']*["']\s*$/, '').replace(/^<|>$/g, '').trim();
+          const from = line.from + i;
+          const to = line.from + closeParen + 1;
+          if (isSafePreviewImageSrc(src) && !isSpanActive(from, to, selections, composing)) {
+            out.push({ kind: 'image', from, to, alt, src });
+          }
+          i = closeParen + 1;
+          continue;
+        }
+      }
+    }
+
+    // 4. Wiki 链接 [[target]] 或 [[target|alias]]（跳过 ![[embed]] 嵌入）
     if (ch === '[' && text[i + 1] === '[' && (i === 0 || text[i - 1] !== '!')) {
       const closeIdx = text.indexOf(']]', i + 2);
       if (closeIdx > i + 2) {
@@ -160,7 +198,7 @@ function collectInlineOps(
       }
     }
 
-    // 4. 标准链接 [label](url)（跳过 ![alt](src) 图片）
+    // 5. 标准链接 [label](url)
     if (ch === '[' && text[i + 1] !== '[' && (i === 0 || text[i - 1] !== '!')) {
       const closeBracket = text.indexOf(']', i + 1);
       if (closeBracket > i + 1 && text[closeBracket + 1] === '(') {
@@ -186,7 +224,7 @@ function collectInlineOps(
       }
     }
 
-    // 5. 双字符包裹：**bold** / ~~strike~~ / ==highlight==
+    // 6. 双字符包裹：**bold** / ~~strike~~ / ==highlight==
     if (
       (ch === '*' && text[i + 1] === '*')
       || (ch === '~' && text[i + 1] === '~')
@@ -212,7 +250,7 @@ function collectInlineOps(
       }
     }
 
-    // 6. 单星号斜体 *italic*（不匹配列表项 `* `）
+    // 7. 单星号斜体 *italic*（不匹配列表项 `* `）
     if (ch === '*' && text[i + 1] !== '*' && text[i + 1] !== ' ' && text[i + 1] !== undefined) {
       const closeIdx = text.indexOf('*', i + 1);
       if (closeIdx > i + 1 && text[closeIdx - 1] !== ' ') {
@@ -230,6 +268,11 @@ function collectInlineOps(
 
     i += 1;
   }
+}
+
+/** 判断某条装饰操作是否为跨行块级替换（需由 CM6 StateField 承载，而非 ViewPlugin）。 */
+export function isBlockReplaceOp(op: LiveDecorationOp): boolean {
+  return op.kind === 'block-math' || op.kind === 'mermaid' || op.kind === 'table';
 }
 
 /**
@@ -253,9 +296,10 @@ export function computeLivePreviewOps(
     }
   }
 
-  let inFence = false;
+  let fenceState: { marker: string; lang: string; from: number; lines: string[] } | null = null;
   let inFrontmatter = false;
-  let mathBlockStart: { from: number; lineIdx: number; lines: string[] } | null = null;
+  let mathBlockStart: { from: number; lines: string[] } | null = null;
+  let activeCalloutType: string | null = null;
 
   for (let idx = 0; idx < lines.length; idx += 1) {
     const line = lines[idx];
@@ -282,13 +326,32 @@ export function computeLivePreviewOps(
       continue;
     }
 
-    // 围栏代码块跳过 Live Preview 隐藏
-    if (CODE_FENCE_RE.test(line.text)) {
-      inFence = !inFence;
-      ops.push({ kind: 'line', from: line.from, className: 'cm-live-codefence' });
+    // 围栏代码块（支持 ```mermaid 块级实时预览，其余代码块保留代码样式）
+    const fenceMatch = CODE_FENCE_RE.exec(line.text);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      const info = fenceMatch[2].trim().toLowerCase();
+      if (!fenceState) {
+        fenceState = { marker, lang: info.split(/\s+/)[0] ?? '', from: line.from, lines: [] };
+        ops.push({ kind: 'line', from: line.from, className: 'cm-live-codefence' });
+      } else if (fenceState.marker === marker && !info) {
+        const blockFrom = fenceState.from;
+        const blockTo = line.to;
+        const lang = fenceState.lang;
+        const code = fenceState.lines.join('\n').trim();
+        ops.push({ kind: 'line', from: line.from, className: 'cm-live-codefence' });
+        if (lang === 'mermaid' && code && !isSpanActive(blockFrom, blockTo, selections, options.composing)) {
+          ops.push({ kind: 'mermaid', from: blockFrom, to: blockTo, code });
+        }
+        fenceState = null;
+      } else {
+        fenceState.lines.push(line.text);
+        ops.push({ kind: 'line', from: line.from, className: 'cm-live-codeblock-line' });
+      }
       continue;
     }
-    if (inFence) {
+    if (fenceState) {
+      fenceState.lines.push(line.text);
       ops.push({ kind: 'line', from: line.from, className: 'cm-live-codeblock-line' });
       continue;
     }
@@ -296,7 +359,7 @@ export function computeLivePreviewOps(
     // 块级公式 $$ ... $$
     if (trimmed === '$$') {
       if (!mathBlockStart) {
-        mathBlockStart = { from: line.from, lineIdx: idx, lines: [] };
+        mathBlockStart = { from: line.from, lines: [] };
       } else {
         const latex = mathBlockStart.lines.join('\n').trim();
         const blockFrom = mathBlockStart.from;
@@ -311,6 +374,38 @@ export function computeLivePreviewOps(
     if (mathBlockStart) {
       mathBlockStart.lines.push(line.text);
       continue;
+    }
+
+    // GFM 管道表格块（表头 + 分隔行 + 连续表格行）
+    if (
+      line.text.includes('|')
+      && idx + 1 < lines.length
+      && isTableSeparatorLine(lines[idx + 1].text)
+    ) {
+      let endIdx = idx + 1;
+      while (
+        endIdx + 1 < lines.length
+        && lines[endIdx + 1].text.trim().length > 0
+        && lines[endIdx + 1].text.includes('|')
+      ) {
+        endIdx += 1;
+      }
+      const rawTableLines = lines.slice(idx, endIdx + 1).map((item) => item.text);
+      const parsed = parseMarkdownTable(rawTableLines);
+      if (parsed) {
+        const tableFrom = line.from;
+        const tableTo = lines[endIdx].to;
+        if (!isSpanActive(tableFrom, tableTo, selections, options.composing)) {
+          ops.push({ kind: 'table', from: tableFrom, to: tableTo, table: parsed });
+        } else {
+          // 光标在表格内时，给每行加等宽表格源码提示样式，避免列对齐抖动
+          for (let r = idx; r <= endIdx; r += 1) {
+            ops.push({ kind: 'line', from: lines[r].from, className: 'cm-live-table-source' });
+          }
+        }
+        idx = endIdx;
+        continue;
+      }
     }
 
     const active = options.composing || isLineActive(line, selections);
@@ -336,25 +431,42 @@ export function computeLivePreviewOps(
       continue;
     }
 
+    // 非引用行时重置当前 Callout 续行上下文
+    if (!BLOCKQUOTE_RE.test(line.text)) {
+      activeCalloutType = null;
+    }
+
     // Callout 头部 > [!NOTE]+ 标题
     const calloutMatch = CALLOUT_HEADER_RE.exec(line.text);
     if (calloutMatch) {
-      const calloutType = calloutMatch[2].toLowerCase();
+      const calloutType = calloutMatch[3].toLowerCase();
+      activeCalloutType = calloutType;
       ops.push({
         kind: 'line',
         from: line.from,
         className: `cm-live-quote cm-live-callout cm-live-callout-${calloutType}`,
       });
       if (!active) {
-        ops.push({ kind: 'hide', from: line.from, to: line.from + calloutMatch[1].length });
+        const quotePrefixLen = calloutMatch[1].length;
+        const badgeLen = calloutMatch[2].length;
+        ops.push({ kind: 'hide', from: line.from, to: line.from + quotePrefixLen });
+        ops.push({
+          kind: 'callout-badge',
+          from: line.from + quotePrefixLen,
+          to: line.from + quotePrefixLen + badgeLen,
+          calloutType,
+        });
       }
       continue;
     }
 
-    // 普通引用块
+    // 普通引用块（或 Callout 续行）
     const quoteMatch = BLOCKQUOTE_RE.exec(line.text);
     if (quoteMatch) {
-      ops.push({ kind: 'line', from: line.from, className: 'cm-live-quote' });
+      const quoteClass = activeCalloutType
+        ? `cm-live-quote cm-live-callout-body cm-live-callout-${activeCalloutType}`
+        : 'cm-live-quote';
+      ops.push({ kind: 'line', from: line.from, className: quoteClass });
       if (!active) {
         ops.push({ kind: 'hide', from: line.from, to: line.from + quoteMatch[1].length });
       }
@@ -362,19 +474,22 @@ export function computeLivePreviewOps(
       continue;
     }
 
-    // 任务清单 - [ ] / - [x]
+    // 任务清单 - [ ] / - [x]（合并隐藏 `- ` 列表符号与 `[ ]`，替换为原生复选框）
     const taskMatch = TASK_LIST_RE.exec(line.text);
     if (taskMatch) {
-      const checked = taskMatch[2].toLowerCase() === 'x';
-      const boxStart = line.from + taskMatch[1].length;
-      const boxEnd = boxStart + 3; // `[ ]` or `[x]`
+      const checked = taskMatch[3].toLowerCase() === 'x';
+      const indentLen = taskMatch[1].length;
+      const bulletLen = taskMatch[2].length;
+      const replaceFrom = line.from + indentLen;
+      const bracketPos = replaceFrom + bulletLen;
+      const boxEnd = bracketPos + 3; // `[ ]` or `[x]`
       if (checked) {
         ops.push({ kind: 'line', from: line.from, className: 'cm-live-task-done' });
       }
       if (!active) {
-        ops.push({ kind: 'checkbox', from: boxStart, to: boxEnd, checked });
+        ops.push({ kind: 'checkbox', from: replaceFrom, to: boxEnd, bracketPos, checked });
       }
-      collectInlineOps(line, taskMatch[1].length + 3 + taskMatch[3].length, selections, options.composing, ops);
+      collectInlineOps(line, indentLen + bulletLen + 3 + taskMatch[4].length, selections, options.composing, ops);
       continue;
     }
 

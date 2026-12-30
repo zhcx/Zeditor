@@ -38,4 +38,8 @@ test('M1 Rust SQLite WAL + CJK FTS5 + notify engine is wired end-to-end', () => 
 
   const appTsx = read('src/App.tsx');
   assert.match(appTsx, /zeditor-knowledge-delta/);
+
+  const switcherTsx = read('src/components/DocumentSwitcher/DocumentSwitcher.tsx');
+  assert.match(switcherTsx, /knowledge_db_search/);
+  assert.match(switcherTsx, /知识库 FTS5 检索/);
 });
