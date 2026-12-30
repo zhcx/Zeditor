@@ -1,7 +1,7 @@
 import { SLASH_COMMANDS, type SlashCommandInsertion } from '../slashCommands.ts';
 import type { BlockRetypeTarget } from './blockOps.ts';
 
-export type BlockInsertKind = BlockRetypeTarget | 'table' | 'image' | 'link' | 'video' | 'audio' | 'divider' | 'details' | 'toc' | 'comment' | 'mermaid' | 'gantt' | 'sequence' | 'state' | 'class-diagram' | 'markmap';
+export type BlockInsertKind = BlockRetypeTarget | 'table' | 'callout-note' | 'callout-tip' | 'callout-warning' | 'image' | 'link' | 'video' | 'audio' | 'divider' | 'details' | 'toc' | 'comment' | 'mermaid' | 'gantt' | 'sequence' | 'state' | 'class-diagram' | 'markmap';
 
 export const BLOCK_RETYPE_ITEMS: ReadonlyArray<{ target: BlockRetypeTarget; label: string }> = [
   { target: 'paragraph', label: '正文' },
@@ -22,6 +22,9 @@ export const BLOCK_RETYPE_ITEMS: ReadonlyArray<{ target: BlockRetypeTarget; labe
 export const BLOCK_INSERT_ITEMS: ReadonlyArray<{ kind: BlockInsertKind; label: string }> = [
   ...BLOCK_RETYPE_ITEMS.map(({ target, label }) => ({ kind: target, label: target === 'paragraph' ? '段落' : label })),
   { kind: 'table', label: '表格' },
+  { kind: 'callout-note', label: '提示框（Note）' },
+  { kind: 'callout-tip', label: '技巧提示（Tip）' },
+  { kind: 'callout-warning', label: '警告提示（Warning）' },
   { kind: 'image', label: '图片' },
   { kind: 'link', label: '链接' },
   { kind: 'video', label: '视频' },

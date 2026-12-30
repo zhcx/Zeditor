@@ -19,6 +19,10 @@ import { open } from '@tauri-apps/plugin-shell';
 import { toggleTaskLine } from '../../utils/taskList';
 import { renderMarkdownToHtml } from '../../utils/markdownPipeline';
 import { enhanceRenderedMarkdown } from '../../utils/markdownEnhancers';
+import { patchPreviewContainer } from '../../utils/domPatch';
+import { buildTocInnerHtml } from '../../utils/markdownExtensions';
+import { sanitizeRenderedHtml } from '../../utils/safeHtml';
+import { writeClipboardText } from '../../utils/clipboard';
 import './code-language.css';
 
 // 工作流查看器（含 YAML 解析器）只在真的遇到工作流时加载，不进入首帧关键路径。
@@ -88,6 +92,9 @@ export function Preview({ className, style, onScrollContainerReady, onContentRen
     return () => window.removeEventListener('zeditor-theme-change', handleThemeChange);
   }, []);
 
+  const lastFullRenderKeyRef = useRef('');
+  const persistentCleanupsRef = useRef<Array<() => void>>([]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
@@ -97,35 +104,106 @@ export function Preview({ className, style, onScrollContainerReady, onContentRen
       openMenu: (event, index) => setImageMenu({ x: event.clientX, y: event.clientY, index }),
     };
 
-    // 渲染与增强都在共享管线里：与所见即所得模式共用同一套规则。
-    container.innerHTML = renderMarkdownToHtml(deferredContent, { sourceLineAnchors: true });
-    container.querySelectorAll('pre > code').forEach(code => {
-      const pre = code.parentElement;
-      if (!pre) return;
-      const language = Array.from(code.classList).find(name => name.startsWith('language-'))?.slice(9) || '纯文本';
-      const label = container.ownerDocument.createElement('span');
-      label.className = 'preview-code-language';
-      label.textContent = language;
-      label.title = `代码语言：${language}`;
-      pre.classList.add('preview-code-block');
-      pre.prepend(label);
-    });
-    onContentRendered?.();
+    const html = renderMarkdownToHtml(deferredContent, { sourceLineAnchors: true });
+    const fullRenderKey = `${currentFile ?? ''}|${mermaidThemeVersion}|${workflowViewerEnabled}|${settings.editor.auto_number_headings === true}|${settings.editor.link_preview !== false}`;
+    const forceFull = lastFullRenderKeyRef.current !== fullRenderKey;
+    lastFullRenderKeyRef.current = fullRenderKey;
 
-    return enhanceRenderedMarkdown(container, {
-      scrollRoot: cardRef.current,
-      source: deferredContent,
-      documentPath: currentFile,
-      workflowViewerEnabled,
-      theme: resolvedThemeRef.current,
-      autoNumberHeadings: settings.editor.auto_number_headings === true,
-      linkPreview: settings.editor.link_preview !== false,
-      onContentRendered,
-      onJumpToLine: (line) => workflowJumpRef.current?.(line),
-      onOpenImageEditor: (index) => imageInteractionRef.current.openEditor(index),
-      onOpenImageMenu: (event, index) => imageInteractionRef.current.openMenu(event, index),
-    });
+    const { fullReplaced, changedElements } = patchPreviewContainer(container, html, forceFull);
+
+    // 仅对变更的代码块补挂语言标签与一键复制按钮，避免重复插入
+    const decorateCodeHeaders = (scope: Element) => {
+      const codeNodes = scope.matches('pre')
+        ? Array.from(scope.querySelectorAll(':scope > code'))
+        : Array.from(scope.querySelectorAll('pre > code'));
+      codeNodes.forEach((code) => {
+        const pre = code.parentElement;
+        if (!pre || pre.querySelector(':scope > .preview-code-language')) return;
+        const language = Array.from(code.classList).find((name) => name.startsWith('language-'))?.slice(9) || '纯文本';
+        const label = container.ownerDocument.createElement('span');
+        label.className = 'preview-code-language';
+        label.textContent = language;
+        label.title = `代码语言：${language}`;
+
+        const copyBtn = container.ownerDocument.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'preview-code-copy';
+        copyBtn.textContent = '复制';
+        copyBtn.title = '复制代码内容';
+        copyBtn.setAttribute('aria-label', `复制 ${language} 代码`);
+        copyBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          void writeClipboardText(code.textContent ?? '').then((ok) => {
+            if (!ok) return;
+            copyBtn.textContent = '已复制 ✓';
+            copyBtn.classList.add('is-copied');
+            window.setTimeout(() => {
+              copyBtn.textContent = '复制';
+              copyBtn.classList.remove('is-copied');
+            }, 1600);
+          });
+        });
+
+        pre.classList.add('preview-code-block');
+        pre.prepend(copyBtn);
+        pre.prepend(label);
+      });
+    };
+
+    if (fullReplaced) {
+      persistentCleanupsRef.current.forEach((fn) => fn());
+      persistentCleanupsRef.current = [];
+      decorateCodeHeaders(container);
+      onContentRendered?.();
+      const cleanup = enhanceRenderedMarkdown(container, {
+        scrollRoot: cardRef.current,
+        source: deferredContent,
+        documentPath: currentFile,
+        workflowViewerEnabled,
+        theme: resolvedThemeRef.current,
+        autoNumberHeadings: settings.editor.auto_number_headings === true,
+        linkPreview: settings.editor.link_preview !== false,
+        onContentRendered,
+        onJumpToLine: (line) => workflowJumpRef.current?.(line),
+        onOpenImageEditor: (index) => imageInteractionRef.current.openEditor(index),
+        onOpenImageMenu: (event, index) => imageInteractionRef.current.openMenu(event, index),
+      });
+      persistentCleanupsRef.current.push(cleanup);
+    } else if (changedElements.length > 0) {
+      changedElements.forEach((el) => {
+        decorateCodeHeaders(el);
+        if (el instanceof HTMLElement) {
+          const cleanup = enhanceRenderedMarkdown(el, {
+            scrollRoot: cardRef.current,
+            source: deferredContent,
+            documentPath: currentFile,
+            workflowViewerEnabled,
+            theme: resolvedThemeRef.current,
+            autoNumberHeadings: false,
+            linkPreview: settings.editor.link_preview !== false,
+            onContentRendered,
+            onJumpToLine: (line) => workflowJumpRef.current?.(line),
+            onOpenImageEditor: (index) => imageInteractionRef.current.openEditor(index),
+            onOpenImageMenu: (event, index) => imageInteractionRef.current.openMenu(event, index),
+          });
+          persistentCleanupsRef.current.push(cleanup);
+        }
+      });
+      // 若文档有 [TOC]，用最新标题列表轻量刷新（不重跑整篇 enhancer）
+      container.querySelectorAll<HTMLElement>('nav.zeditor-toc[data-zeditor-toc]').forEach((nav) => {
+        nav.innerHTML = sanitizeRenderedHtml(buildTocInnerHtml(deferredContent, settings.editor.auto_number_headings === true));
+      });
+      onContentRendered?.();
+    }
+
+    return undefined;
   }, [deferredContent, mermaidThemeVersion, onContentRendered, currentFile, workflowViewerEnabled, settings.editor.auto_number_headings, settings.editor.link_preview]);
+
+  useEffect(() => () => {
+    persistentCleanupsRef.current.forEach((fn) => fn());
+    persistentCleanupsRef.current = [];
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;

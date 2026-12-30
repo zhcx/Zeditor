@@ -179,6 +179,28 @@ export function WebDavHistoryDialog({
     }
   };
 
+  /** 将远端版本内容同步拉取到当前编辑区（保留撤销栈，不静默覆写磁盘）。 */
+  const pullIntoCurrentDocument = async (documentId: string, version: WebDavVersion) => {
+    setDownloadingId(version.id);
+    setError('');
+    setRestoredPath('');
+    try {
+      const downloaded = await downloadVersion(documentId, version.id, settings);
+      const store = useAppStore.getState();
+      const editor = store.editorView;
+      if (editor) {
+        editor.replaceRange(0, editor.state.doc.length, downloaded.content);
+      } else {
+        store.setContent(downloaded.content);
+      }
+      onClose();
+    } catch (pullError) {
+      setError(String(pullError).slice(0, 240));
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   /** 双击文档行：加载该文档版本列表并直接打开最新版本。 */
   const openLatestVersion = async (document: WebDavDocumentSummary) => {
     if (openingRef.current) return;
@@ -279,6 +301,17 @@ export function WebDavHistoryDialog({
                   <span className="webdav-version-hash">{version.sha256.slice(0, 12)}</span>
                 </div>
                 <div className="webdav-version-actions">
+                  {mode === 'current' && version.assets === undefined && (
+                    <button
+                      type="button"
+                      className="button webdav-version-pull"
+                      title="把该云端版本同步到当前文档（支持 Ctrl+Z 撤销）"
+                      disabled={downloadingId === version.id || !isTauriRuntime() || activeDocumentId === ''}
+                      onClick={() => void pullIntoCurrentDocument(activeDocumentId, version)}
+                    >
+                      {downloadingId === version.id ? '同步中…' : '同步到当前'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="button webdav-version-open"

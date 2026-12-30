@@ -780,6 +780,35 @@ export function SettingsPanel() {
                   </>
                 );
               })()}
+              <div className="setting-item">
+                <label>正文排版风格<small>一键切换预览与所见即所得的阅读/写作排版节奏</small></label>
+                <div className="editorial-preset-group" role="group" aria-label="正文排版风格">
+                  {([
+                    { id: 'modern', label: '现代均衡' },
+                    { id: 'serif', label: '书刊衬线' },
+                    { id: 'compact', label: '紧凑技术' },
+                  ] as const).map((preset) => {
+                    const active = (localSettings.appearance.editorial_preset ?? 'modern') === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className={`editorial-preset-btn${active ? ' is-active' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          document.documentElement.dataset.editorialPreset = preset.id;
+                          setLocalSettings({
+                            ...localSettings,
+                            appearance: { ...localSettings.appearance, editorial_preset: preset.id },
+                          });
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="setting-item font-setting-item">
                 <label>
                   界面字体

@@ -21,6 +21,7 @@ import {
 } from '../../utils/recentHistory';
 import { DocumentSearchPanel } from './DocumentSearchPanel';
 import { BacklinksSection } from './BacklinksSection';
+import { GitSection } from './GitSection';
 import {
   OPENABLE_FILE_EXTENSIONS,
   isConvertibleDocumentName,
@@ -1080,6 +1081,8 @@ function ExplorerSidebar({ style }: SidebarProps) {
           </section>
 
           <BacklinksSection documentPath={currentFile} />
+
+          <GitSection workspacePath={workspaceFolders[0]?.path ?? currentFile} />
 
           <PinnedSection />
 

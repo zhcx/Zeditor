@@ -63,6 +63,7 @@ import { useKnowledgeStore } from './stores/knowledgeStore';
 import './styles/main.css';
 import './styles/workbench.css';
 import './styles/markdown-extensions.css';
+import './styles/editorial-polish.css';
 import './styles/comfort.css';
 import './styles/icons.css';
 import './styles/typography.css';
@@ -1000,6 +1001,10 @@ function App() {
     window.addEventListener('zeditor-add-review-note', openReviewNote);
     return () => window.removeEventListener('zeditor-add-review-note', openReviewNote);
   }, [mode, setSidebarVisible]);
+
+  useEffect(() => {
+    document.documentElement.dataset.editorialPreset = settings.appearance.editorial_preset ?? 'modern';
+  }, [settings.appearance.editorial_preset]);
 
   useEffect(() => {
     const openKnowledge = () => revealActivityView('explorer');

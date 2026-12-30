@@ -21,10 +21,12 @@ export interface BlockActionsProps {
   onMove: (from: number, to: number) => void;
   onDuplicate: (index: number) => void;
   onRetype: (index: number, target: BlockRetypeTarget) => void;
+  onDragStart?: (index: number) => void;
+  onDragEnd?: () => void;
   count: number;
 }
 
-export function BlockActions({ index, kind, editable, onEditSource, onDelete, onInsertAfter, onMove, onDuplicate, onRetype, count }: BlockActionsProps) {
+export function BlockActions({ index, kind, editable, onEditSource, onDelete, onInsertAfter, onMove, onDuplicate, onRetype, onDragStart, onDragEnd, count }: BlockActionsProps) {
   // 只有承载文本、可以安全改写行首前缀的块才能转换（表格 / 代码块 / HTML 等自带结构）。
   const canRetype = editable && kind !== 'table' && kind !== 'fence' && kind !== 'html' && kind !== 'other';
   const [open, setOpen] = useState(false);
@@ -56,8 +58,29 @@ export function BlockActions({ index, kind, editable, onEditSource, onDelete, on
     onHover: (next: boolean) => setSubmenu(current => (next ? id : current === id ? null : current)),
   });
   return (
-    <div ref={rootRef} className={`wysiwyg-block-actions${open ? ' is-open' : ''}`} contentEditable={false} onMouseDown={event => event.preventDefault()}>
-      <button className="wysiwyg-block-handle" type="button" aria-label={`第 ${index + 1} 块操作`} aria-expanded={open} title="块操作：插入、转换、移动、复制和删除" onClick={() => setOpen(value => !value)}><AppIcon name="grip" size={18} /></button>
+    <div ref={rootRef} className={`wysiwyg-block-actions${open ? ' is-open' : ''}`} contentEditable={false}>
+      <button
+        className="wysiwyg-block-handle"
+        type="button"
+        draggable={count > 1}
+        aria-label={`第 ${index + 1} 块操作`}
+        aria-expanded={open}
+        title="拖动重排块顺序，点击打开块操作菜单"
+        onDragStart={(event) => {
+          setOpen(false);
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', String(index));
+          onDragStart?.(index);
+        }}
+        onDragEnd={() => onDragEnd?.()}
+        onMouseDown={(event) => {
+          // 保留拖拽能力：仅非拖拽点击时不抢编辑器焦点
+          if (count <= 1) event.preventDefault();
+        }}
+        onClick={() => setOpen(value => !value)}
+      >
+        <AppIcon name="grip" size={18} />
+      </button>
       {open && <div className="wysiwyg-block-menu" role="menu" aria-label="块操作">
         <ContextSubmenu label="转换为" icon="heading" direction="right" disabled={!canRetype} {...submenuHandlers('retype')}>
           {BLOCK_RETYPE_ITEMS.map(item => (

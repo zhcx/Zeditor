@@ -37,6 +37,8 @@ import { createWysiwygController } from './WysiwygController';
 import { WysiwygCodeBlock } from './WysiwygCodeBlock';
 import { BlockActions, type BlockInsertKind, type BlockRetypeTarget } from './BlockActions';
 import { BlockSourceEditor } from './BlockSourceEditor';
+import { WysiwygMathBlock } from './WysiwygMathBlock';
+import { computeDropMoveIndex, isMathBlockSource } from '../../utils/wysiwyg/mathBlock';
 import { footnoteTargetEdits, imageSpecMarkdown, inlineTargetMarkdown } from './inlineEditing';
 import { WysiwygChrome } from './WysiwygChrome';
 import { ProofreadHighlights } from './ProofreadHighlights';
@@ -84,6 +86,13 @@ interface WysiwygBlockViewProps {
   folded: boolean;
   /** 聚焦模式下是否为当前活动块。 */
   focusActive?: boolean;
+  /** 拖拽排序时的落点高亮状态。 */
+  dropIndicator?: 'before' | 'after' | null;
+  dragging?: boolean;
+  onDragStartBlock?: (index: number) => void;
+  onDragOverBlock?: (index: number, position: 'before' | 'after') => void;
+  onDropBlock?: (index: number, position: 'before' | 'after') => void;
+  onDragEndBlock?: () => void;
   /** 折叠缩进：点击列表标记区可折叠子项。 */
   foldIndentation: boolean;
   onToggleFold: (key: string) => void;
@@ -152,7 +161,7 @@ function observeHandleMeasure(target: Element, measure: () => void) {
 
 const WysiwygBlockView = memo(function WysiwygBlockView({
   index, kind, source, startLine, editable, skipRender, renderRevision, documentPath, workflowViewerEnabled,
-  scrollRoot, theme, foldKey, folded, focusActive, foldIndentation, onToggleFold, registerElement, onBlurBlock,
+  scrollRoot, theme, foldKey, folded, focusActive, dropIndicator, dragging, onDragStartBlock, onDragOverBlock, onDropBlock, onDragEndBlock, foldIndentation, onToggleFold, registerElement, onBlurBlock,
   onCommitCode, onUndoHistory, onRedoHistory, onInlineClick, onApplyBlockSource, onSourceDraftChange, onEndSourceEditing, onDeleteBlock, onInsertAfter, onMove, onDuplicate, onRetype, count,
 }: WysiwygBlockViewProps) {
   const hostRef = useRef<HTMLElement>(null);
@@ -164,6 +173,8 @@ const WysiwygBlockView = memo(function WysiwygBlockView({
   const [codeSelection, setCodeSelection] = useState<{ from: number; to: number; preserveFocus?: boolean } | null>(null);
   // 非文本块（表格 / 图表 / 公式 / HTML 等）的就地源码编辑开关。
   const [sourceEditing, setSourceEditing] = useState(false);
+  const [mathEditing, setMathEditing] = useState(false);
+  const isMathBlock = isMathBlockSource(source);
   const [sourceSelection, setSourceSelection] = useState<{ from: number; to: number } | null>(null);
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -343,8 +354,25 @@ const WysiwygBlockView = memo(function WysiwygBlockView({
   };
 
   return (
-    <div className={`wysiwyg-block-shell${kind === 'fence' ? ' has-code' : ''}${foldKey ? ' has-fold' : ''}${folded ? ' is-folded-heading' : ''}${focusActive ? ' is-focus-active' : ''}`}
-      data-paragraph-line={kind === 'paragraph' && !/[\r\n]/.test(source.trimEnd()) ? 'true' : undefined}>
+    <div
+      className={`wysiwyg-block-shell${kind === 'fence' ? ' has-code' : ''}${foldKey ? ' has-fold' : ''}${folded ? ' is-folded-heading' : ''}${focusActive ? ' is-focus-active' : ''}${dragging ? ' is-dragging' : ''}${dropIndicator ? ` is-drop-${dropIndicator}` : ''}`}
+      data-paragraph-line={kind === 'paragraph' && !/[\r\n]/.test(source.trimEnd()) ? 'true' : undefined}
+      onDragOver={(event) => {
+        if (!onDragOverBlock) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        const rect = event.currentTarget.getBoundingClientRect();
+        const position = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+        onDragOverBlock(index, position);
+      }}
+      onDrop={(event) => {
+        if (!onDropBlock) return;
+        event.preventDefault();
+        const rect = event.currentTarget.getBoundingClientRect();
+        const position = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+        onDropBlock(index, position);
+      }}
+    >
       {foldKey && (
         <button
           type="button"
@@ -359,6 +387,13 @@ const WysiwygBlockView = memo(function WysiwygBlockView({
         </button>
       )}
       {kind === 'fence' && <WysiwygCodeBlock index={index} code={extractFenceCode(source)} language={extractFenceLanguage(source)} onCommit={onCommitCode} editing={codeEditing} selection={codeSelection} onUndo={onUndoHistory} onRedo={onRedoHistory} onEditingChange={setCodeEditing} />}
+      {mathEditing && isMathBlock && (
+        <WysiwygMathBlock
+          source={source}
+          onApply={(next) => { setMathEditing(false); onApplyBlockSource(index, next); }}
+          onClose={() => { setMathEditing(false); onEndSourceEditing(index); }}
+        />
+      )}
       {sourceEditing && (
         <BlockSourceEditor
           initialSelection={sourceSelection}
@@ -371,7 +406,7 @@ const WysiwygBlockView = memo(function WysiwygBlockView({
       )}
       <section
         ref={hostRef}
-        className={`wysiwyg-block ${editable ? 'is-editable' : 'is-readonly'}${kind === 'fence' && codeEditing ? ' is-code-editing' : ''}${sourceEditing ? ' is-source-editing' : ''}`}
+        className={`wysiwyg-block ${editable ? 'is-editable' : 'is-readonly'}${kind === 'fence' && codeEditing ? ' is-code-editing' : ''}${sourceEditing || mathEditing ? ' is-source-editing' : ''}`}
         data-block-index={index}
         data-block-kind={kind}
         data-source-line={startLine}
@@ -383,6 +418,7 @@ const WysiwygBlockView = memo(function WysiwygBlockView({
         onClick={(event) => {
           if (toggleListFoldAt(event)) return;
           if (kind === 'fence') { setCodeEditing(true); return; }
+          if (isMathBlock) { setMathEditing(true); return; }
           const handled = onInlineClick(event);
           // 没有其他交互面的只读块（HTML 块、解析不出结构的块）：点击直接就地编辑源码，
           // 不必先展开悬停菜单。媒体与公式有自己的交互，不在此列。
@@ -393,12 +429,14 @@ const WysiwygBlockView = memo(function WysiwygBlockView({
         index={index}
         kind={kind}
         editable={editable}
-        onEditSource={() => setSourceEditing(true)}
+        onEditSource={() => { if (isMathBlock) setMathEditing(true); else setSourceEditing(true); }}
         onDelete={onDeleteBlock}
         onInsertAfter={onInsertAfter}
         onMove={onMove}
         onDuplicate={onDuplicate}
         onRetype={onRetype}
+        onDragStart={onDragStartBlock}
+        onDragEnd={onDragEndBlock}
         count={count}
       />
     </div>
@@ -573,6 +611,8 @@ export function WysiwygEditor() {
   const [contextMenu, setContextMenu] = useState<EditorContextMenuState | null>(null);
   const [imageInsertOpen, setImageInsertOpen] = useState(false);
   const [focusBlockIndex, setFocusBlockIndex] = useState<number>(0);
+  const [dragSourceIndex, setDragSourceIndex] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ index: number; position: 'before' | 'after' } | null>(null);
   const isReadOnlyDoc = useAppStore((state) => state.tabs.find((tab) => tab.id === state.activeTabId)?.readOnly === true);
   const isFocusMode = (settings.editor.focus_mode ?? 'off') !== 'off';
   const imageInsertAfterRef = useRef<number | null>(null);
@@ -1428,6 +1468,20 @@ export function WysiwygEditor() {
               foldKey={section?.key ?? null}
               folded={Boolean(section && collapsedHeadings.has(section.key))}
               focusActive={!isFocusMode || focusBlockIndex === index}
+              dragging={dragSourceIndex === index}
+              dropIndicator={dropTarget?.index === index ? dropTarget.position : null}
+              onDragStartBlock={isReadOnlyDoc ? undefined : (idx) => { setDragSourceIndex(idx); setDropTarget(null); }}
+              onDragOverBlock={dragSourceIndex === null ? undefined : (idx, position) => {
+                if (idx === dragSourceIndex) { setDropTarget(null); return; }
+                setDropTarget((prev) => (prev && prev.index === idx && prev.position === position ? prev : { index: idx, position }));
+              }}
+              onDropBlock={dragSourceIndex === null ? undefined : (idx, position) => {
+                const dest = computeDropMoveIndex(dragSourceIndex, idx, position, blockDocument.blocks.length);
+                setDragSourceIndex(null);
+                setDropTarget(null);
+                if (dest !== null) handleMoveBlock(dragSourceIndex, dest);
+              }}
+              onDragEndBlock={() => { setDragSourceIndex(null); setDropTarget(null); }}
               foldIndentation={display.foldIndentation}
               onToggleFold={toggleHeadingFold}
               registerElement={registerElement}

@@ -1,0 +1,532 @@
+/* ======================================================================
+   Zeditor Editorial Polish & High-Performance Visual Layer
+   100% pure semantic tokens — works harmoniously in Light & Dark themes
+   and respects user theme overrides automatically.
+   ====================================================================== */
+
+/* ─── 1. 大文档原生视口加速（Chromium / WebView2 硬件级跳过离屏重排） ──── */
+
+.preview-document > :not(table):not(details):not(.workflow-embed-mount):not(.markmap-embed-mount) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
+}
+
+.wysiwyg-block-shell:not(:focus-within):not(.is-dragging) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+
+/* ─── 2. 出版级正文排版与视觉呼吸感 ─────────────────────────────────── */
+
+.preview-document.markdown-body,
+.wysiwyg-document {
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+.preview-document.markdown-body h1,
+.wysiwyg-document h1 {
+  letter-spacing: -0.022em;
+  font-weight: 700;
+  padding-bottom: 0.28em;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.preview-document.markdown-body h2,
+.wysiwyg-document h2 {
+  letter-spacing: -0.016em;
+  font-weight: 650;
+  padding-bottom: 0.22em;
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-border-subtle) 75%, transparent);
+}
+
+.preview-document.markdown-body h3,
+.wysiwyg-document h3 {
+  letter-spacing: -0.01em;
+  font-weight: 620;
+}
+
+.preview-document.markdown-body hr,
+.wysiwyg-document hr {
+  height: 1px;
+  border: 0;
+  margin: 26px 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--ui-border-default) 18%,
+    var(--ui-border-default) 82%,
+    transparent
+  );
+}
+
+.preview-document.markdown-body :not(pre) > code,
+.wysiwyg-document :not(pre) > code {
+  padding: 0.14em 0.42em;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--ui-border-default) 65%, transparent);
+  background: color-mix(in srgb, var(--ui-bg-code) 86%, var(--ui-bg-editor));
+  font-size: 0.89em;
+}
+
+.preview-document.markdown-body blockquote,
+.wysiwyg-document blockquote {
+  border-left: 3.5px solid color-mix(in srgb, var(--ui-accent) 68%, var(--ui-border-strong));
+  background: color-mix(in srgb, var(--ui-bg-panel) 55%, var(--ui-bg-editor));
+  border-radius: 0 var(--ui-radius-md) var(--ui-radius-md) 0;
+  padding: 10px 16px;
+}
+
+.preview-document.markdown-body img,
+.wysiwyg-document img {
+  border-radius: var(--ui-radius-md);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--ui-text-primary) 7%, transparent);
+}
+
+/* 精致表格：圆角框架 + 舒适内边距 + 柔和行悬停 */
+.preview-document.markdown-body table,
+.wysiwyg-document table {
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-md);
+  overflow: hidden;
+}
+
+.preview-document.markdown-body th,
+.wysiwyg-document th {
+  background: color-mix(in srgb, var(--ui-bg-panel) 88%, var(--ui-bg-editor));
+  font-weight: 600;
+  padding: 9px 14px;
+}
+
+.preview-document.markdown-body td,
+.wysiwyg-document td {
+  padding: 8px 14px;
+}
+
+.preview-document.markdown-body tbody tr:hover td {
+  background: color-mix(in srgb, var(--ui-bg-hover) 55%, transparent);
+}
+
+/* 任务列表勾选后的柔和视觉反馈 */
+.preview-document.markdown-body li.task-list-item:has(> input[type="checkbox"]:checked),
+.wysiwyg-document li.task-list-item:has(> input[type="checkbox"]:checked) {
+  color: var(--ui-text-muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--ui-text-muted) 55%, transparent);
+}
+
+.preview-document.markdown-body li.task-list-item > input[type="checkbox"],
+.wysiwyg-document li.task-list-item > input[type="checkbox"] {
+  accent-color: var(--ui-accent);
+  cursor: pointer;
+}
+
+/* ─── 3. 代码块一键复制按钮 ─────────────────────────────────────────── */
+
+.preview-code-block {
+  position: relative;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+}
+
+.preview-code-copy {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 2;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-bg-overlay) 88%, transparent);
+  color: var(--ui-text-secondary);
+  font-family: var(--ui-font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--ui-duration-fast) var(--ui-easing-standard),
+    background-color var(--ui-duration-fast) var(--ui-easing-standard),
+    color var(--ui-duration-fast) var(--ui-easing-standard);
+}
+
+.preview-code-block:hover .preview-code-copy,
+.preview-code-copy:focus-visible,
+.preview-code-copy.is-copied {
+  opacity: 1;
+}
+
+.preview-code-copy:hover {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+}
+
+.preview-code-copy.is-copied {
+  border-color: var(--ui-success);
+  color: var(--ui-success-text);
+}
+
+/* ─── 4. WYSIWYG 块级公式实时编辑器 & 拖拽重排指示线 ────────────────── */
+
+.wysiwyg-math-editor {
+  margin: 10px 0;
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 45%, var(--ui-border-default));
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-overlay);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--ui-text-primary) 9%, transparent);
+  overflow: hidden;
+}
+
+.wysiwyg-math-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: color-mix(in srgb, var(--ui-bg-panel) 85%, var(--ui-bg-editor));
+}
+
+.wysiwyg-math-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-text-link);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ui-accent-muted);
+}
+
+.wysiwyg-math-snippets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1;
+}
+
+.wysiwyg-math-chip {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-editor);
+  color: var(--ui-text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.wysiwyg-math-chip:hover {
+  border-color: var(--ui-border-strong);
+  color: var(--ui-text-primary);
+  background: var(--ui-bg-hover);
+}
+
+.wysiwyg-math-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.wysiwyg-math-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-panel);
+  color: var(--ui-text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wysiwyg-math-btn.is-primary {
+  border-color: var(--ui-accent-solid);
+  background: var(--ui-accent-solid);
+  color: var(--ui-text-inverse);
+}
+
+.wysiwyg-math-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0 !important;
+  border-bottom: 1px solid var(--ui-border-subtle) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 10px 12px;
+  background: var(--ui-bg-code) !important;
+  color: var(--ui-text-primary) !important;
+  font-family: var(--ui-font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.wysiwyg-math-preview {
+  padding: 14px 16px;
+  text-align: center;
+  min-height: 44px;
+  overflow-x: auto;
+  background: var(--ui-bg-editor);
+}
+
+.wysiwyg-math-empty {
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-sm);
+}
+
+.wysiwyg-block-shell.is-dragging {
+  opacity: 0.42;
+}
+
+.wysiwyg-block-shell.is-drop-before,
+.wysiwyg-block-shell.is-drop-after {
+  position: relative;
+}
+
+.wysiwyg-block-shell.is-drop-before::before,
+.wysiwyg-block-shell.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--ui-accent);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.wysiwyg-block-shell.is-drop-before::before {
+  top: -2px;
+}
+
+.wysiwyg-block-shell.is-drop-after::after {
+  bottom: -2px;
+}
+
+/* ─── 5. 精致磨砂浮层质感（菜单 / 命令面板 / 浮动条） ────────────────── */
+
+.menu-dropdown,
+.submenu-dropdown,
+.context-menu,
+.document-switcher,
+.slash-command-menu,
+.toolbar-floating,
+.status-goal-popover {
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  background: color-mix(in srgb, var(--ui-bg-overlay) 92%, transparent);
+}
+
+/* ─── 6. 三套一键出版排版风格预设（Modern / Editorial Serif / Compact） ─ */
+
+:root[data-editorial-preset="serif"] .preview-document.markdown-body,
+:root[data-editorial-preset="serif"] .wysiwyg-document {
+  font-family: var(--font-reading, Georgia, serif);
+  line-height: 1.88;
+}
+
+:root[data-editorial-preset="serif"] .preview-document.markdown-body p,
+:root[data-editorial-preset="serif"] .wysiwyg-document p {
+  margin-top: 0.95em;
+  margin-bottom: 0.95em;
+}
+
+:root[data-editorial-preset="compact"] .preview-document.markdown-body,
+:root[data-editorial-preset="compact"] .wysiwyg-document {
+  line-height: 1.54;
+}
+
+:root[data-editorial-preset="compact"] .preview-document.markdown-body p,
+:root[data-editorial-preset="compact"] .wysiwyg-document p {
+  margin-top: 0.45em;
+  margin-bottom: 0.45em;
+}
+
+:root[data-editorial-preset="compact"] .preview-document.markdown-body th,
+:root[data-editorial-preset="compact"] .preview-document.markdown-body td,
+:root[data-editorial-preset="compact"] .wysiwyg-document th,
+:root[data-editorial-preset="compact"] .wysiwyg-document td {
+  padding: 5px 10px;
+}
+
+/* ─── 7. 侧栏轻量 Git 写作面板 ──────────────────────────────────────── */
+
+.git-sync-badge {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ui-accent-muted);
+  color: var(--ui-text-link);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.git-section-body {
+  padding: 6px 8px 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.git-toolbar {
+  display: flex;
+  gap: 4px;
+}
+
+.git-toolbar button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-editor);
+  color: var(--ui-text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.git-toolbar button:hover:not(:disabled) {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+}
+
+.git-commit-box {
+  display: flex;
+  gap: 4px;
+}
+
+.git-commit-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--ui-radius-sm);
+  font-size: var(--ui-font-size-xs);
+}
+
+.git-commit-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-accent-solid);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-accent-solid);
+  color: var(--ui-text-inverse);
+  font-size: var(--ui-font-size-xs);
+  cursor: pointer;
+}
+
+.git-feedback {
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: var(--ui-radius-sm);
+}
+
+.git-feedback.is-ok {
+  background: color-mix(in srgb, var(--ui-success) 14%, transparent);
+  color: var(--ui-success-text);
+}
+
+.git-feedback.is-err {
+  background: color-mix(in srgb, var(--ui-error) 14%, transparent);
+  color: var(--ui-error-text);
+}
+
+.git-entries {
+  display: grid;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.git-entry-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: var(--ui-radius-sm);
+}
+
+.git-entry-row:hover {
+  background: var(--ui-bg-hover);
+}
+
+.git-status-tag {
+  width: 16px;
+  text-align: center;
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.git-status-tag.is-m { color: var(--ui-warning-text); }
+.git-status-tag.is-a { color: var(--ui-success-text); }
+.git-status-tag.is-d { color: var(--ui-error-text); }
+.git-status-tag.is-untracked { color: var(--ui-text-link); }
+
+.git-entry-path {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-xs);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.git-entry-open {
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+}
+
+.git-entry-open:hover {
+  color: var(--ui-text-primary);
+}
+
+.git-diff-preview {
+  margin: 4px 0 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-code);
+  color: var(--ui-text-secondary);
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre;
+}
+
+.editorial-preset-group {
+  display: flex;
+  gap: 6px;
+}
+
+.editorial-preset-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-input);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  cursor: pointer;
+}
+
+.editorial-preset-btn.is-active {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent-muted);
+  color: var(--ui-text-link);
+  font-weight: 600;
+}

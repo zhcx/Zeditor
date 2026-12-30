@@ -70,6 +70,8 @@ export interface Settings {
     font_family: string;
     font_size: number;
     line_height: number;
+    /** 正文排版风格预设：modern（现代均衡）、serif（书刊衬线）、compact（紧凑技术）。 */
+    editorial_preset?: 'modern' | 'serif' | 'compact';
     /** 主题设置面板写入的按主题 token 覆盖：theme id → token 名（不带 --）→ 值。可选，缺省即无覆盖。 */
     theme_overrides?: Record<string, Record<string, string>>;
   };

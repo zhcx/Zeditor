@@ -21,8 +21,10 @@ mod converter;
 mod export_image;
 mod file_associations;
 mod file_version;
+mod git_panel;
 mod image;
 mod imaging;
+mod knowledge;
 mod local_history;
 mod mcp;
 mod pdf;
@@ -440,6 +442,12 @@ fn main() {
             commands::remove_recent_file,
             commands::read_folder,
             commands::read_folder_readonly,
+            knowledge::scan_knowledge_folder,
+            git_panel::git_panel_status,
+            git_panel::git_panel_diff,
+            git_panel::git_panel_commit,
+            git_panel::git_panel_pull,
+            git_panel::git_panel_push,
             commands::create_file,
             commands::create_file_exclusive,
             commands::create_directory,

@@ -3,28 +3,43 @@ import { MetadataIndex, normalizeNotePath, parseNoteMetadata, type NoteMetadata 
 
 interface FileNode { name: string; path: string; isDirectory: boolean; children?: FileNode[] | null }
 interface TextDocument { content: string; encoding: string }
+interface KnownFileStamp { mtimeMs: number; size: number }
+interface ScannedMarkdownFile { path: string; mtimeMs: number; size: number; content: string }
+interface KnowledgeScanResult {
+  changed: ScannedMarkdownFile[];
+  unchangedPaths: string[];
+  scanned: number;
+  truncated: boolean;
+  errors: string[];
+}
 type Invoker = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 const SKIP_DIRECTORIES = new Set(['.git', 'node_modules', 'target', '.zeditor']);
 const MAX_SCAN_FILES = 3000;
+const isDesktopRuntime = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-/** 工作区元数据扫描与单篇增量更新；完整扫描由用户或侧栏刷新触发。 */
+/** 工作区元数据扫描与单篇增量更新；桌面端优先使用 Rust 原生单次 IPC 增量扫描。 */
 export class KnowledgeIndexService {
   private index = new MetadataIndex();
   private generation = 0;
   private completedScan = false;
   private invoker: Invoker;
+  private useNativeBatchScan: boolean;
+  /** 记录已扫描文件的 (mtimeMs, size)，二次扫描跳过未改动文件的磁盘读取与解析。 */
+  private fileStamps = new Map<string, KnownFileStamp>();
   /** 扫描进行中发生的增量编辑，扫描收尾时合并进新索引，避免旧快照覆盖。 */
   private pendingUpserts = new Map<string, NoteMetadata>();
   private pendingRemovals = new Set<string>();
 
-  constructor(invoker: Invoker = invoke as Invoker) {
-    this.invoker = invoker;
+  constructor(invoker?: Invoker) {
+    this.invoker = invoker ?? (invoke as Invoker);
+    this.useNativeBatchScan = invoker === undefined && isDesktopRuntime();
   }
 
   hasCompletedScan(): boolean { return this.completedScan; }
   clear(): void {
     this.cancel();
     this.index = new MetadataIndex();
+    this.fileStamps.clear();
     this.completedScan = false;
   }
 
@@ -73,6 +88,48 @@ export class KnowledgeIndexService {
     const generation = ++this.generation;
     this.pendingUpserts.clear();
     this.pendingRemovals.clear();
+
+    // 桌面端快路径：单次 Rust IPC 批量增量扫描（跳过 mtime+size 未变文件，支持 10,000 篇）。
+    if (this.useNativeBatchScan) {
+      try {
+        const knownStamps: Record<string, KnownFileStamp> = {};
+        for (const [path, stamp] of this.fileStamps) knownStamps[path] = stamp;
+        const result = await this.invoker<KnowledgeScanResult>('scan_knowledge_folder', {
+          root,
+          knownStamps,
+        });
+        if (generation !== this.generation) {
+          return { scanned: result.scanned, errors: result.errors, cancelled: true, truncated: result.truncated };
+        }
+        const next = new MetadataIndex();
+        const nextStamps = new Map<string, KnownFileStamp>();
+        for (const unchangedPath of result.unchangedPaths) {
+          const normalized = normalizeNotePath(unchangedPath);
+          const existing = this.index.get(unchangedPath) ?? this.index.get(normalized);
+          if (existing) {
+            next.upsert(existing);
+            const stamp = this.fileStamps.get(normalized) ?? this.fileStamps.get(unchangedPath);
+            if (stamp) nextStamps.set(normalized, stamp);
+          }
+        }
+        for (const file of result.changed) {
+          const normalized = normalizeNotePath(file.path);
+          next.upsert(parseNoteMetadata(file.path, file.content, file.mtimeMs));
+          nextStamps.set(normalized, { mtimeMs: file.mtimeMs, size: file.size });
+        }
+        for (const path of this.pendingRemovals) next.remove(path);
+        for (const metadata of this.pendingUpserts.values()) next.upsert(metadata);
+        this.pendingUpserts.clear();
+        this.pendingRemovals.clear();
+        this.index = next;
+        this.fileStamps = nextStamps;
+        this.completedScan = true;
+        return { scanned: result.scanned, errors: result.errors, cancelled: false, truncated: result.truncated };
+      } catch {
+        // 回退至逐目录兼容扫描路径
+      }
+    }
+
     const next = new MetadataIndex();
     const errors: string[] = [];
     const queue = [root];
