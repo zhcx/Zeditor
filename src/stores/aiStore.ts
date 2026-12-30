@@ -98,6 +98,8 @@ export interface CompanionSuggestion {
   style: string;
 }
 
+import type { RagCitation } from '../utils/knowledgeRag';
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -106,6 +108,7 @@ export interface ChatMessage {
   attachments?: ChatMessageAttachment[];
   reasoning?: string;
   search?: ChatSearchContext;
+  ragCitations?: RagCitation[];
 }
 
 export interface ChatConversation {
@@ -445,7 +448,7 @@ interface AIState {
   setProofreadPanelVisible: (visible: boolean) => void;
   setChatbotVisible: (visible: boolean) => void;
   toggleChatbot: () => void;
-  sendChatMessage: (content: string, attachments?: ChatMessageAttachment[], selection?: { provider: AIProviderId; model: string; searchContext?: string; searchPreview?: ChatSearchContext; workspaceContext?: WorkspaceContextPayload | null }) => Promise<void>;
+  sendChatMessage: (content: string, attachments?: ChatMessageAttachment[], selection?: { provider: AIProviderId; model: string; searchContext?: string; searchPreview?: ChatSearchContext; ragContext?: string; ragCitations?: RagCitation[]; workspaceContext?: WorkspaceContextPayload | null }) => Promise<void>;
   stopChatMessage: () => void;
   clearChatHistory: () => void;
   newChatConversation: () => void;
@@ -1343,6 +1346,7 @@ ${beforeText.slice(-2000)}`,
             content: '',
             timestamp,
             search: selection?.searchPreview,
+            ragCitations: selection?.ragCitations,
           },
         ],
         chatbotLoading: true,
@@ -1352,7 +1356,7 @@ ${beforeText.slice(-2000)}`,
       try {
         if (!browserSettings.enabled) throw new Error('请先在设置中启用 AI 助手');
         if (!browserSettings.api_key.trim() && providerNeedsKey(browserSettings.provider)) throw new Error('请先配置 API 密钥');
-        const requestContent = [messageContent, selection?.workspaceContext?.content ? `[本地工作区上下文：${selection.workspaceContext.retrievalOnly ? '仅检索片段' : '所选内容'}]\n${selection.workspaceContext.content}` : '', selection?.searchContext ? `[网络搜索上下文]\n${selection.searchContext}` : ''].filter(Boolean).join('\n\n---\n\n');
+        const requestContent = [messageContent, selection?.workspaceContext?.content ? `[本地工作区上下文：${selection.workspaceContext.retrievalOnly ? '仅检索片段' : '所选内容'}]\n${selection.workspaceContext.content}` : '', selection?.ragContext ? `[本地知识库 RAG 检索]\n${selection.ragContext}` : '', selection?.searchContext ? `[网络搜索上下文]\n${selection.searchContext}` : ''].filter(Boolean).join('\n\n---\n\n');
         const response = await fetch('/api/ai-chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1429,7 +1433,7 @@ ${beforeText.slice(-2000)}`,
       search: selection?.searchPreview,
     };
 
-    const requestContent = [messageContent, selection?.workspaceContext?.content ? `[本地工作区上下文：${selection.workspaceContext.retrievalOnly ? '仅检索片段' : '所选内容'}]\n${selection.workspaceContext.content}` : '', selection?.searchContext ? `[网络搜索上下文]\n${selection.searchContext}` : ''].filter(Boolean).join('\n\n---\n\n');
+    const requestContent = [messageContent, selection?.workspaceContext?.content ? `[本地工作区上下文：${selection.workspaceContext.retrievalOnly ? '仅检索片段' : '所选内容'}]\n${selection.workspaceContext.content}` : '', selection?.ragContext ? `[本地知识库 RAG 检索]\n${selection.ragContext}` : '', selection?.searchContext ? `[网络搜索上下文]\n${selection.searchContext}` : ''].filter(Boolean).join('\n\n---\n\n');
     const prevMessages = get().chatbotMessages;
     const assistantId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     const requestId = `${assistantId}-${++chatRequestSequence}`;
@@ -1440,6 +1444,7 @@ ${beforeText.slice(-2000)}`,
       content: '',
       timestamp: Date.now(),
       search: selection?.searchPreview,
+      ragCitations: selection?.ragCitations,
     };
     ensureActiveConversation();
     set({

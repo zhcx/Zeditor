@@ -38,6 +38,7 @@ const PresentationView = lazy(() => import('./components/Presentation/Presentati
 const AIPalette = lazy(() => import('./components/AIPalette/AIPalette').then(m => ({ default: m.AIPalette })));
 const DocumentSwitcher = lazy(() => import('./components/DocumentSwitcher/DocumentSwitcher').then(m => ({ default: m.DocumentSwitcher })));
 const WysiwygEditor = lazy(() => import('./components/Wysiwyg/WysiwygEditor').then(m => ({ default: m.WysiwygEditor })));
+const CanvasEditor = lazy(() => import('./components/Canvas/CanvasEditor').then(m => ({ default: m.CanvasEditor })));
 const ModeChooserDialog = lazy(() => import('./components/Onboarding/ModeChooserDialog').then(m => ({ default: m.ModeChooserDialog })));
 const EncodingDialog = lazy(() => import('./components/Encoding/EncodingDialog').then(m => ({ default: m.EncodingDialog })));
 const LibraryDialogs = lazy(() => import('./components/Library/LibraryDialogs').then(m => ({ default: m.LibraryDialogs })));
@@ -60,6 +61,8 @@ import { keyboardEventToShortcut, resolveKeybindings } from './utils/keybindings
 import { nextFocusMode } from './utils/focusMode';
 import { createDailyNote, todayIsoDate } from './services/knowledgeActions';
 import { useKnowledgeStore } from './stores/knowledgeStore';
+import { isCanvasFilePath } from './utils/jsonCanvas';
+import { applyCssSnippetsToDocument } from './utils/cssSnippets';
 import './styles/main.css';
 import './styles/workbench.css';
 import './styles/markdown-extensions.css';
@@ -192,6 +195,10 @@ function App() {
   const closeAiPalette = useCallback(() => setAiPaletteVisible(false), []);
   const [activityView, setActivityView] = useState<ActivityView>('explorer');
   const [documentSwitcherVisible, setDocumentSwitcherVisible] = useState(false);
+  const [canvasRawTabId, setCanvasRawTabId] = useState<string | null>(null);
+  const activeTabForCanvas = useAppStore((state) => state.tabs.find((tab) => tab.id === state.activeTabId));
+  const isCanvasDoc = isCanvasFilePath(activeTabForCanvas?.path || activeTabForCanvas?.title);
+  const isCanvasActive = isCanvasDoc && canvasRawTabId !== activeTabForCanvas?.id;
   // 查询值由 App 持有：输入框本身在标题栏（面板内不再放第二个输入框）。
   const [switcherQuery, setSwitcherQuery] = useState('');
   const switcherInputRef = useRef<HTMLInputElement>(null);
@@ -1007,6 +1014,17 @@ function App() {
   }, [settings.appearance.editorial_preset]);
 
   useEffect(() => {
+    applyCssSnippetsToDocument(settings.appearance.css_snippets);
+  }, [settings.appearance.css_snippets]);
+
+  // 多窗口参数 `?openFile=...`：新窗口启动后自动打开指定文档。
+  useEffect(() => {
+    const target = new URLSearchParams(window.location.search).get('openFile');
+    if (!target) return;
+    void useAppStore.getState().openFile(target).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     const openKnowledge = () => revealActivityView('explorer');
     const openHistory = () => revealActivityView('history');
     const toggleSplit = () => {
@@ -1469,12 +1487,31 @@ function App() {
           <div className="workspace-shell">
         <main className={`main-content ${mode}`}>
           <SplitEditorWorkspace>
-          {mode === 'split' || mode === 'source' ? (
+          {isCanvasActive && activeTabForCanvas ? (
+            <section className="document-pane wysiwyg-workspace-pane">
+              <div className="document-pane-tabs">
+                <TabsBar />
+              </div>
+              <Suspense fallback={<div className="editor-container editor-pane"><div className="editor-loading-placeholder" role="status">正在加载视觉白板…</div></div>}>
+                <CanvasEditor
+                  source={activeTabForCanvas.content}
+                  onChange={(next) => useAppStore.getState().setContent(next)}
+                  onToggleRawJson={() => setCanvasRawTabId(activeTabForCanvas.id)}
+                />
+              </Suspense>
+            </section>
+          ) : mode === 'split' || mode === 'source' ? (
             <>
               <section className="document-pane editor-workspace-pane" style={{ flex: mode === 'source' ? 1 : splitRatio }}>
                 <div className="document-pane-tabs">
                   <TabsBar />
                 </div>
+                {isCanvasDoc && (
+                  <div className="canvas-return-banner">
+                    <span>正在查看 JSON Canvas 源码</span>
+                    <button type="button" onClick={() => setCanvasRawTabId(null)}>返回视觉白板</button>
+                  </div>
+                )}
                 <LargeDocumentBanner />
                 {settings.editor.pin_toolbar && (
                   <div className="editor-pane-toolbar">

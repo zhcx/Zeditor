@@ -34,6 +34,8 @@ import { parseAIProviderProfiles } from '../../utils/aiProviderProfiles';
 import { WebDavSettings } from '../WebDav/WebDavSettings';
 import { S3Settings } from '../WebDav/S3Settings';
 import { KeybindingsSettings } from './KeybindingsSettings';
+import { CssSnippetsPanel } from './CssSnippetsPanel';
+import { applyCssSnippetsToDocument } from '../../utils/cssSnippets';
 import type { FocusMode } from '../../utils/focusMode';
 import { WebDavHistoryDialog } from '../WebDav/WebDavHistoryDialog';
 import { ProjectContextPanel } from './ProjectContextPanel';
@@ -808,6 +810,19 @@ export function SettingsPanel() {
                     );
                   })}
                 </div>
+              </div>
+              <div className="setting-item is-stacked">
+                <label>CSS 片段与 Typora 主题热加载<small>自定义正文与界面样式，支持导入 Typora .css 主题文件</small></label>
+                <CssSnippetsPanel
+                  snippets={localSettings.appearance.css_snippets ?? []}
+                  onChange={(next) => {
+                    applyCssSnippetsToDocument(next);
+                    setLocalSettings({
+                      ...localSettings,
+                      appearance: { ...localSettings.appearance, css_snippets: next },
+                    });
+                  }}
+                />
               </div>
               <div className="setting-item font-setting-item">
                 <label>

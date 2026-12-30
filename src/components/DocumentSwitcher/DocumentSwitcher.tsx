@@ -19,6 +19,7 @@ import { copyActiveAsRichText, togglePinPath } from '../../services/libraryActio
 import { usePluginStore } from '../../stores/pluginStore';
 import { executePluginCommand } from '../../utils/pluginActions';
 import { getEffectiveShortcut } from '../../utils/keybindings';
+import { createStarterCanvas, serializeJsonCanvas } from '../../utils/jsonCanvas';
 
 interface DocumentSwitcherProps {
   onClose: () => void;
@@ -286,6 +287,9 @@ export function DocumentSwitcher({ onClose, onRevealActivityView, query, onQuery
   const keybindingOverrides = useAppStore(state => state.settings.editor.keybindings);
   const commands = useMemo<QuickCommand[]>(() => [
     { id: 'new-file', label: t('新建文件', language), shortcut: getEffectiveShortcut('file.new', keybindingOverrides), run: () => useAppStore.getState().addTab() },
+    { id: 'new-window', label: '新建窗口（多窗口工作区）', run: () => { if ('__TAURI_INTERNALS__' in window) void invoke('open_new_window', { filePath: null }).catch(() => undefined); else window.open(window.location.href, '_blank'); } },
+    { id: 'detach-window', label: '在新窗口打开当前文档', run: () => { const path = useAppStore.getState().currentFile; if ('__TAURI_INTERNALS__' in window) void invoke('open_new_window', { filePath: path }).catch(() => undefined); else window.open(window.location.href, '_blank'); } },
+    { id: 'new-canvas', label: '新建视觉白板（.canvas）', run: () => useAppStore.getState().addTab({ title: '未命名白板.canvas', content: serializeJsonCanvas(createStarterCanvas()), modified: true }) },
     { id: 'daily-note', label: '打开今日日记', shortcut: getEffectiveShortcut('file.dailyNote', keybindingOverrides), run: () => window.dispatchEvent(new CustomEvent('zeditor-open-daily-note')) },
     { id: 'find-in-document', label: t('搜索当前文档', language), shortcut: getEffectiveShortcut('edit.findInDoc', keybindingOverrides), run: () => onRevealActivityView?.('search') },
     { id: 'check-links', label: t('检查链接', language), shortcut: getEffectiveShortcut('knowledge.checkLinks', keybindingOverrides), run: () => window.dispatchEvent(new CustomEvent('zeditor-check-links')) },

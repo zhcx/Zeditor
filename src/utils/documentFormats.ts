@@ -13,6 +13,7 @@ export const DIRECTLY_EDITABLE_EXTENSIONS = [
   'md',
   'markdown',
   'mdx',
+  'canvas',
   'txt',
   'text',
   'json',

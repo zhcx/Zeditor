@@ -530,3 +530,201 @@
   color: var(--ui-text-link);
   font-weight: 600;
 }
+
+/* ─── 本地知识库 RAG 引用溯源卡片 ───────────────────────────────────── */
+
+.chatbot-rag-preview {
+  margin-top: 6px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: color-mix(in srgb, var(--ui-bg-panel) 78%, var(--ui-bg-editor));
+  overflow: hidden;
+}
+
+.chatbot-rag-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  font-size: var(--ui-font-size-xs);
+}
+
+.chatbot-rag-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-text-secondary);
+}
+
+.chatbot-rag-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-link);
+  font-size: var(--ui-font-size-xs);
+  cursor: pointer;
+}
+
+.chatbot-rag-list {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+}
+
+.chatbot-rag-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-editor);
+  color: var(--ui-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chatbot-rag-card:hover {
+  border-color: var(--ui-accent);
+  background: var(--ui-bg-hover);
+}
+
+.chatbot-rag-index {
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ui-text-link);
+  flex-shrink: 0;
+}
+
+.chatbot-rag-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.chatbot-rag-body strong {
+  font-size: var(--ui-font-size-xs);
+  color: var(--ui-text-primary);
+}
+
+.chatbot-rag-body span {
+  font-size: 11px;
+  color: var(--ui-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.chatbot-rag-body small {
+  font-size: 10px;
+  color: var(--ui-text-muted);
+}
+
+/* ─── CSS Snippets 管理与白板源码返回条 ─────────────────────────────── */
+
+.css-snippets-panel {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.css-snippets-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.css-snippets-actions button,
+.css-snippet-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-panel);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-xs);
+  cursor: pointer;
+}
+
+.css-snippets-actions button:hover,
+.css-snippet-row button:hover {
+  background: var(--ui-bg-hover);
+}
+
+.css-snippet-row button.is-danger {
+  color: var(--ui-error-text);
+}
+
+.css-snippets-notice,
+.css-snippets-empty {
+  margin: 0;
+  font-size: var(--ui-font-size-xs);
+  color: var(--ui-text-secondary);
+}
+
+.css-snippets-list {
+  display: grid;
+  gap: 6px;
+}
+
+.css-snippet-item {
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  padding: 6px 8px;
+  background: color-mix(in srgb, var(--ui-bg-panel) 50%, var(--ui-bg-editor));
+  display: grid;
+  gap: 6px;
+}
+
+.css-snippet-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.css-snippet-name {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--ui-radius-sm);
+  font-size: var(--ui-font-size-xs);
+}
+
+.css-snippet-editor {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: var(--ui-radius-sm);
+  font-family: var(--ui-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.canvas-return-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-accent-muted);
+  color: var(--ui-text-link);
+  font-size: var(--ui-font-size-xs);
+}
+
+.canvas-return-banner button {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-accent);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-editor);
+  color: var(--ui-text-link);
+  font-size: var(--ui-font-size-xs);
+  cursor: pointer;
+}

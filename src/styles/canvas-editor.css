@@ -1,0 +1,280 @@
+/* ======================================================================
+   Zeditor JSON Canvas 1.0 Infinite Whiteboard & Force Graph Group Styles
+   ====================================================================== */
+
+.canvas-editor-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  background: var(--ui-bg-editor);
+}
+
+.canvas-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-panel);
+  z-index: 5;
+}
+
+.canvas-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-editor);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-xs);
+  cursor: pointer;
+}
+
+.canvas-toolbar button:hover:not(:disabled) {
+  background: var(--ui-bg-hover);
+}
+
+.canvas-toolbar button.is-active {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent-muted);
+  color: var(--ui-text-link);
+}
+
+.canvas-toolbar button.is-danger {
+  color: var(--ui-error-text);
+}
+
+.canvas-toolbar-spacer {
+  flex: 1;
+}
+
+.canvas-zoom-label {
+  font-size: var(--ui-font-size-xs);
+  color: var(--ui-text-secondary);
+  min-width: 38px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas-color-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+
+.canvas-color-dot {
+  width: 14px !important;
+  height: 14px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+}
+
+.canvas-color-dot.color-1 { background: var(--ui-error) !important; }
+.canvas-color-dot.color-2 { background: var(--ui-warning) !important; }
+.canvas-color-dot.color-3 { background: color-mix(in srgb, var(--ui-warning) 75%, var(--ui-success)) !important; }
+.canvas-color-dot.color-4 { background: var(--ui-success) !important; }
+.canvas-color-dot.color-5 { background: var(--ui-accent) !important; }
+.canvas-color-dot.color-6 { background: var(--ui-text-secondary) !important; }
+
+.canvas-stage {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  background-image: radial-gradient(color-mix(in srgb, var(--ui-border-strong) 45%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.canvas-stage:active {
+  cursor: grabbing;
+}
+
+.canvas-viewport {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+.canvas-edges-svg {
+  position: absolute;
+  left: -1000px;
+  top: -1000px;
+  pointer-events: none;
+  color: var(--ui-border-strong);
+  overflow: visible;
+}
+
+.canvas-edge-label {
+  fill: var(--ui-text-secondary);
+  font-size: 12px;
+}
+
+.canvas-card {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-overlay);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--ui-text-primary) 8%, transparent);
+  padding: 12px 14px;
+  cursor: move;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.canvas-card.type-group {
+  background: color-mix(in srgb, var(--ui-bg-panel) 45%, transparent);
+  border-style: dashed;
+  z-index: 0;
+}
+
+.canvas-card.is-selected {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+
+.canvas-card.is-connecting {
+  border-color: var(--ui-success);
+}
+
+.canvas-card.color-1 { border-top: 4px solid var(--ui-error); }
+.canvas-card.color-2 { border-top: 4px solid var(--ui-warning); }
+.canvas-card.color-4 { border-top: 4px solid var(--ui-success); }
+.canvas-card.color-5 { border-top: 4px solid var(--ui-accent); }
+
+.canvas-card-markdown {
+  flex: 1;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ui-text-primary);
+}
+
+.canvas-card-markdown > :first-child { margin-top: 0; }
+.canvas-card-markdown > :last-child { margin-bottom: 0; }
+
+.canvas-card-textarea {
+  flex: 1;
+  width: 100%;
+  resize: none;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-family: var(--ui-font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ui-text-primary);
+}
+
+.canvas-card-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ui-text-primary);
+  font-size: 13px;
+}
+
+.canvas-card-file small {
+  display: block;
+  color: var(--ui-text-muted);
+  font-size: 11px;
+}
+
+.canvas-group-label {
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+  font-size: 13px;
+}
+
+.canvas-group-input {
+  height: 24px;
+  padding: 0 6px;
+  font-size: 13px;
+  border-radius: var(--ui-radius-sm);
+}
+
+.canvas-resize-handle {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
+  border-right: 2px solid var(--ui-border-strong);
+  border-bottom: 2px solid var(--ui-border-strong);
+  opacity: 0.55;
+}
+
+.canvas-note-picker {
+  position: absolute;
+  top: 44px;
+  left: 80px;
+  z-index: 20;
+  width: 280px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-overlay);
+  box-shadow: var(--ui-shadow-menu);
+}
+
+.canvas-note-picker-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+  margin-bottom: 6px;
+}
+
+.canvas-note-picker-list {
+  display: grid;
+  gap: 2px;
+}
+
+.canvas-note-picker-list button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text-primary);
+  padding: 5px 8px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.canvas-note-picker-list button:hover {
+  background: var(--ui-bg-hover);
+}
+
+.canvas-note-picker-empty {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  padding: 8px 4px;
+}
+
+.canvas-error-banner {
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--ui-error) 14%, transparent);
+  color: var(--ui-error-text);
+  font-size: 12px;
+}
+
+/* 知识图谱力导向节点分组色与固定态 */
+.knowledge-graph-node.is-group-0 circle:first-of-type { stroke: var(--ui-accent); }
+.knowledge-graph-node.is-group-1 circle:first-of-type { stroke: var(--ui-success); }
+.knowledge-graph-node.is-group-2 circle:first-of-type { stroke: var(--ui-warning); }
+.knowledge-graph-node.is-group-3 circle:first-of-type { stroke: var(--ui-error); }
+.knowledge-graph-node.is-pinned circle:first-of-type { stroke-width: 2.5; }

@@ -16,6 +16,11 @@ import { ChatSelectMenu } from './ChatSelectMenu';
 import type { AIRuntime } from '../../types/agent';
 import { listConfiguredAIProviders, parseAIProviderProfiles, resolveConfiguredAIProvider } from '../../utils/aiProviderProfiles';
 import { buildAutomaticEditorContext, formatAssistantInsertion } from '../../utils/assistantEditor';
+import { retrieveKnowledgeRag } from '../../services/knowledgeRag';
+import { knowledgeIndexService } from '../../services/knowledgeIndex';
+import { useKnowledgeStore } from '../../stores/knowledgeStore';
+import { openWikiBacklink } from '../../services/wikiLinks';
+import type { RagCitation } from '../../utils/knowledgeRag';
 
 const md = new MarkdownIt({ html: false, breaks: true, linkify: true });
 
@@ -189,6 +194,9 @@ function ApiChatPanel({ onRuntimeChange }: { onRuntimeChange: (runtime: AIRuntim
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   const [webSearchActive, setWebSearchActive] = useState(false);
   const [webSearchLoading, setWebSearchLoading] = useState(false);
+  const [ragActive, setRagActive] = useState(false);
+  const knowledgeRevision = useKnowledgeStore((state) => state.revision);
+  const hasKnowledgeNotes = useMemo(() => { void knowledgeRevision; return knowledgeIndexService.all().length > 0; }, [knowledgeRevision]);
   const [workspaceContext, setWorkspaceContext] = useState<WorkspaceContextPayload | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyRef = useRef<HTMLDivElement>(null);
@@ -316,8 +324,21 @@ function ApiChatPanel({ onRuntimeChange }: { onRuntimeChange: (runtime: AIRuntim
       restoreDraft();
       return;
     }
-    sendChatMessage(text, attachments, { provider: chatProvider, model: chatModel, searchContext, searchPreview, workspaceContext });
-  }, [inputValue, pendingAttachments, chatbotLoading, sendChatMessage, chatProvider, chatModel, settings.web_search, webSearchActive, webSearchEnabled, webSearchLoading, workspaceContext]);
+    let ragContext: string | undefined;
+    let ragCitations: RagCitation[] | undefined;
+    if (ragActive && hasKnowledgeNotes && text) {
+      const retrieved = await retrieveKnowledgeRag(text, 5);
+      if (useAIStore.getState().activeChatConversationId !== conversationAtSend) {
+        restoreDraft();
+        return;
+      }
+      if (retrieved.citations.length > 0) {
+        ragContext = retrieved.context;
+        ragCitations = retrieved.citations;
+      }
+    }
+    sendChatMessage(text, attachments, { provider: chatProvider, model: chatModel, searchContext, searchPreview, ragContext, ragCitations, workspaceContext });
+  }, [inputValue, pendingAttachments, chatbotLoading, sendChatMessage, chatProvider, chatModel, settings.web_search, webSearchActive, webSearchEnabled, webSearchLoading, workspaceContext, ragActive, hasKnowledgeNotes]);
 
   const selectedProfile = providerProfiles[chatProvider];
   const selectedDefinition = AI_PROVIDER_DEFINITIONS.find((item) => item.id === chatProvider);
@@ -635,6 +656,16 @@ function ApiChatPanel({ onRuntimeChange }: { onRuntimeChange: (runtime: AIRuntim
             <span className="chatbot-toolbar-icon"><ComposerIcon type="search" /></span>
             <span className="chatbot-tool-label">{webSearchActive ? '已开启' : '搜索'}</span>
           </button>
+          <button
+            className={`chatbot-toolbar-btn web-search-btn ${hasKnowledgeNotes && ragActive ? 'active' : ''}`}
+            onClick={() => setRagActive((active) => !active)}
+            disabled={!hasKnowledgeNotes}
+            aria-pressed={hasKnowledgeNotes && ragActive}
+            title={hasKnowledgeNotes ? (ragActive ? '知识库 RAG 检索已开启：自动召回相关笔记片段并附带溯源引用' : '开启本地知识库 RAG 问答') : '请先在「设置 → 知识库」扫描笔记目录'}
+          >
+            <span className="chatbot-toolbar-icon"><AppIcon name="database" size={14} /></span>
+            <span className="chatbot-tool-label">{ragActive && hasKnowledgeNotes ? '知识库' : 'RAG'}</span>
+          </button>
           <div className="reasoning-dropdown" ref={reasoningMenuRef}>
             <button
               className={`chatbot-toolbar-btn reasoning-btn reasoning-${reasoningEffort}`}
@@ -877,11 +908,52 @@ function ChatBubble({ message }: { message: ChatMessage }) {
           </div>
         </div>
         {message.search && <WebSearchPreview response={message.search} />}
+        {!isUser && message.ragCitations && message.ragCitations.length > 0 && (
+          <RagCitationsPreview citations={message.ragCitations} />
+        )}
         <div className={`chatbot-message-time ${isUser ? 'user' : 'assistant'}`}>
           {timeStr}
         </div>
       </div>
       {isUser && <div className="chatbot-avatar user-avatar">我</div>}
     </div>
+  );
+}
+
+function RagCitationsPreview({ citations }: { citations: RagCitation[] }) {
+  const [expanded, setExpanded] = useState(true);
+  return (
+    <section className="chatbot-rag-preview" aria-label="知识库引用溯源">
+      <div className="chatbot-rag-header">
+        <span className="chatbot-rag-title">
+          <AppIcon name="database" size={13} />
+          <strong>知识库引用溯源（{citations.length} 处）</strong>
+        </span>
+        <button type="button" className="chatbot-rag-toggle" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? '收起' : '展开'}
+        </button>
+      </div>
+      {expanded && (
+        <div className="chatbot-rag-list">
+          {citations.map((item) => (
+            <button
+              key={`${item.path}:${item.startLine}:${item.index}`}
+              type="button"
+              className="chatbot-rag-card"
+              title={`点击打开「${item.title}」并定位到第 ${item.startLine} 行`}
+              onClick={() => void openWikiBacklink(item.path, item.startLine)}
+            >
+              <span className="chatbot-rag-index">[{item.index}]</span>
+              <span className="chatbot-rag-body">
+                <strong>{item.title} · {item.heading}</strong>
+                <span>{item.snippet}</span>
+                <small>第 {item.startLine}–{item.endLine} 行</small>
+              </span>
+              <AppIcon name="arrowUpRight" size={14} />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

@@ -101,6 +101,36 @@ fn unix_time_millis() -> u64 {
         .unwrap_or(0)
 }
 
+static EXTRA_WINDOW_SEQ: AtomicU64 = AtomicU64::new(1);
+
+#[tauri::command]
+fn open_new_window(app: tauri::AppHandle, file_path: Option<String>) -> Result<String, String> {
+    let seq = EXTRA_WINDOW_SEQ.fetch_add(1, Ordering::SeqCst);
+    let label = format!("zeditor-win-{seq}");
+    let url = match file_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(path) => {
+            let encoded = urlencoding::encode(path);
+            tauri::WebviewUrl::App(PathBuf::from(format!("index.html?openFile={encoded}")))
+        }
+        None => tauri::WebviewUrl::App(PathBuf::from("index.html")),
+    };
+    let builder = tauri::WebviewWindowBuilder::new(&app, &label, url)
+        .title("Zeditor")
+        .inner_size(1200.0, 800.0)
+        .min_inner_size(800.0, 600.0)
+        .resizable(true)
+        .decorations(false)
+        .center();
+    builder
+        .build()
+        .map_err(|err| format!("创建新窗口失败：{err}"))?;
+    Ok(label)
+}
+
 #[tauri::command]
 fn exit_application(app: tauri::AppHandle, exit_state: State<'_, ExitState>) {
     exit_state.allow_exit.store(true, Ordering::SeqCst);
@@ -154,6 +184,7 @@ const OPENABLE_TEXT_EXTENSIONS: &[&str] = &[
     "md",
     "markdown",
     "mdx",
+    "canvas",
     "txt",
     "text",
     "json",
@@ -395,6 +426,7 @@ fn main() {
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
             exit_application,
+            open_new_window,
             mark_frontend_ready,
             acknowledge_exit_request,
             reset_exit_request,

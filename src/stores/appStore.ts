@@ -26,6 +26,7 @@ import { editorSurface, editorViewMemory } from '../utils/editorViewMemory';
 import { resolveEditorControllerSurface } from '../utils/editorTransitionSafety';
 import type { FocusMode } from '../utils/focusMode';
 import type { DailyNoteSettings } from '../utils/dailyNotes';
+import type { CssSnippet } from '../utils/cssSnippets';
 
 function assessDocumentPerformance(content: string, bytes?: number, previous?: DocumentPerformance): DocumentPerformance | undefined {
   const assessment = assessLargeDocument(content, bytes);
@@ -72,6 +73,8 @@ export interface Settings {
     line_height: number;
     /** 正文排版风格预设：modern（现代均衡）、serif（书刊衬线）、compact（紧凑技术）。 */
     editorial_preset?: 'modern' | 'serif' | 'compact';
+    /** 用户自定义 CSS 片段（支持 Typora 主题 CSS 自动适配与安全热加载）。 */
+    css_snippets?: CssSnippet[];
     /** 主题设置面板写入的按主题 token 覆盖：theme id → token 名（不带 --）→ 值。可选，缺省即无覆盖。 */
     theme_overrides?: Record<string, Record<string, string>>;
   };
