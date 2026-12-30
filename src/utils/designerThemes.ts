@@ -1,5 +1,5 @@
 /**
- * designerThemes — 大师级精选配色预设（对标 Linear / Zed / Craft / Bear）。
+ * designerThemes — Zeditor 精选明暗美学配色预设。
  *
  * 严格复用 Zeditor 既有 `theme_overrides` + `resolveEffectiveVars` 派生管线：
  * - 不修改内置 `light` / `dark` 基础主题契约；
@@ -21,10 +21,10 @@ export interface DesignerThemePreset {
 
 export const DESIGNER_THEME_PRESETS: readonly DesignerThemePreset[] = [
   {
-    id: 'linear-obsidian',
-    name: '曜石极夜',
-    nameEn: 'Linear Obsidian',
-    description: '纯中性曜石黑与靛蓝微光，零冷蓝疲劳',
+    id: 'carbon-night',
+    name: '玄墨极夜',
+    nameEn: 'Carbon Night',
+    description: '纯中性玄墨黑与靛蓝微光，久写不累',
     mode: 'dark',
     swatches: ['#121318', '#0C0D10', '#818CF8'],
     overrides: {
@@ -51,10 +51,10 @@ export const DESIGNER_THEME_PRESETS: readonly DesignerThemePreset[] = [
     },
   },
   {
-    id: 'zed-espresso',
+    id: 'warm-espresso',
     name: '暖炭咖啡',
-    nameEn: 'Zed Espresso',
-    description: '温润焦炭与琥珀金，深夜长文极度护眼',
+    nameEn: 'Warm Espresso',
+    description: '温润焦炭底色与琥珀金，深夜长文护眼',
     mode: 'dark',
     swatches: ['#1A1714', '#12100E', '#E5A93C'],
     overrides: {
@@ -111,9 +111,9 @@ export const DESIGNER_THEME_PRESETS: readonly DesignerThemePreset[] = [
     },
   },
   {
-    id: 'craft-ivory',
+    id: 'archival-ivory',
     name: '象牙手账',
-    nameEn: 'Craft Ivory',
+    nameEn: 'Archival Ivory',
     description: '温润典藏象牙纸面，书籍般柔和质感',
     mode: 'light',
     swatches: ['#FFFDF9', '#F5F1EA', '#2563EB'],
@@ -141,10 +141,10 @@ export const DESIGNER_THEME_PRESETS: readonly DesignerThemePreset[] = [
     },
   },
   {
-    id: 'bear-alabaster',
+    id: 'gallery-alabaster',
     name: '极简白瓷',
-    nameEn: 'Bear Alabaster',
-    description: '画廊级纯白纸张配绯红强调，锐利优雅',
+    nameEn: 'Gallery Alabaster',
+    description: '画廊级纯白纸张配绯红点缀，锐利优雅',
     mode: 'light',
     swatches: ['#FFFFFF', '#F5F5F7', '#D9465F'],
     overrides: {
@@ -171,9 +171,9 @@ export const DESIGNER_THEME_PRESETS: readonly DesignerThemePreset[] = [
     },
   },
   {
-    id: 'sage-editorial',
+    id: 'sage-paper',
     name: '墨韵青纸',
-    nameEn: 'Sage Editorial',
+    nameEn: 'Sage Paper',
     description: '淡雅青灰护眼宣纸与深松绿，专注沉浸',
     mode: 'light',
     swatches: ['#FCFDFC', '#EFF4F1', '#0F766E'],
@@ -206,7 +206,7 @@ export function presetsForThemeMode(mode: ThemeMode): DesignerThemePreset[] {
   return DESIGNER_THEME_PRESETS.filter((preset) => preset.mode === mode);
 }
 
-/** 检测当前主题覆盖是否精准匹配某一套大师预设。 */
+/** 检测当前主题覆盖是否精准匹配某一套预设。 */
 export function detectActiveDesignerPreset(
   mode: ThemeMode,
   overrides: Record<string, string> | undefined,

@@ -36,20 +36,33 @@ test('Windows bundles register Markdown, text and code files', () => {
   assert.equal(script.rank, 'Alternate')
   assert.equal(script.role, 'Viewer')
 
-  assert.ok(existsSync('src-tauri/icons/markdown-file.ico'))
-  assert.ok(windowsConfig.bundle.resources.includes('icons/markdown-file.ico'))
+  const canvas = byName('Zeditor.Canvas')
+  assert.deepEqual(canvas?.ext, ['canvas'])
+
+  const iconEntries = [
+    { progId: 'Zeditor.Markdown', icon: 'markdown-file.ico', componentRef: 'MarkdownFileAssociationIcon' },
+    { progId: 'Zeditor.Text', icon: 'text-file.ico', componentRef: 'TextFileAssociationIcon' },
+    { progId: 'Zeditor.Code', icon: 'code-file.ico', componentRef: 'CodeFileAssociationIcon' },
+    { progId: 'Zeditor.Script', icon: 'script-file.ico', componentRef: 'ScriptFileAssociationIcon' },
+    { progId: 'Zeditor.Canvas', icon: 'canvas-file.ico', componentRef: 'CanvasFileAssociationIcon' },
+  ]
+
   assert.match(windowsConfig.bundle.windows.nsis.installerHooks, /markdown-file-association\.nsh$/)
   assert.match(windowsConfig.bundle.windows.wix.fragmentPaths[0], /markdown-file-association\.wxs$/)
-  assert.ok(windowsConfig.bundle.windows.wix.componentRefs.includes('MarkdownFileAssociationIcon'))
 
   const hooks = read('src-tauri/windows/markdown-file-association.nsh')
-  assert.match(hooks, /Zeditor\.Markdown\\DefaultIcon/)
-  assert.match(hooks, /markdown-file\.ico/)
+  const wix = read('src-tauri/windows/markdown-file-association.wxs')
   assert.match(hooks, /UPDATEFILEASSOC/)
 
-  const wix = read('src-tauri/windows/markdown-file-association.wxs')
-  assert.match(wix, /Zeditor\.Markdown\\DefaultIcon/)
-  assert.match(wix, /markdown-file\.ico,0/)
+  for (const entry of iconEntries) {
+    assert.ok(existsSync(`src-tauri/icons/${entry.icon}`), `missing ${entry.icon}`)
+    assert.ok(windowsConfig.bundle.resources.includes(`icons/${entry.icon}`), `unbundled ${entry.icon}`)
+    assert.ok(windowsConfig.bundle.windows.wix.componentRefs.includes(entry.componentRef), `missing WiX ref ${entry.componentRef}`)
+    assert.match(hooks, new RegExp(`${entry.progId.replace('.', '\\.')}\\\\DefaultIcon`))
+    assert.match(hooks, new RegExp(entry.icon.replace('.', '\\.')))
+    assert.match(wix, new RegExp(`${entry.progId.replace('.', '\\.')}\\\\DefaultIcon`))
+    assert.match(wix, new RegExp(`${entry.icon.replace('.', '\\.')},0`))
+  }
 })
 
 test('desktop startup and later launches forward supported paths to the editor', () => {

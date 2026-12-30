@@ -87,6 +87,13 @@
         "mimeType": "text/plain",
         "role": "Viewer",
         "rank": "Alternate"
+      },
+      {
+        "ext": ["canvas"],
+        "name": "Zeditor.Canvas",
+        "description": "JSON Canvas Whiteboard",
+        "mimeType": "application/json",
+        "role": "Editor"
       }
     ],
     "icon": [

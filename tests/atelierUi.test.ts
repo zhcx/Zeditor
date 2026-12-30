@@ -48,4 +48,13 @@ test('Atelier flagship UI layer and designer presets are wired cleanly', () => {
   assert.match(atelierCss, /\.app \.document-pane-tabs \.tab\.active/);
   assert.match(atelierCss, /\.app \.cm6-live-header/);
   assert.match(atelierCss, /backdrop-filter:\s*blur/);
+
+  // 外观说明与配色方案不得出现第三方竞品 App 名称
+  const thirdPartyApps = /\b(?:Linear|Craft|Bear|Typora|Obsidian|Notion|Raycast|Arc|Zed)\b/i;
+  const designerThemesTs = read('src/utils/designerThemes.ts');
+  assert.doesNotMatch(designerThemesTs, thirdPartyApps);
+  assert.doesNotMatch(atelierCss, thirdPartyApps);
+  assert.doesNotMatch(settingsTsx, /参考\s*Linear|参考\s*Craft|参考\s*Bear|参考\s*Zed/i);
+  const cssSnippetsTsx = read('src/components/Settings/CssSnippetsPanel.tsx');
+  assert.doesNotMatch(cssSnippetsTsx, /导入 \.css \/ Typora|导入 Typora|已自动适配 Typora/);
 });

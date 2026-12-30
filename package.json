@@ -13,6 +13,7 @@
     "generate:theme": "node scripts/generate-theme-data.mjs",
     "icons:app": "node scripts/generate-icons.cjs",
     "icons:markdown": "node scripts/generate-markdown-file-icon.cjs",
+    "icons:associations": "node scripts/generate-file-association-icons.cjs",
     "mcp:sidecar": "node scripts/prepare-mcp-sidecar.mjs",
     "test": "node --test tests/*.test.ts",
     "lint": "eslint .",

@@ -1,7 +1,7 @@
 import { DIRECTLY_EDITABLE_EXTENSIONS } from './documentFormats.ts';
 
 export type FileIconShape =
-  | 'archive' | 'audio' | 'binary' | 'book' | 'brace' | 'code' | 'config'
+  | 'archive' | 'audio' | 'binary' | 'book' | 'brace' | 'canvas' | 'code' | 'config'
   | 'database' | 'docker' | 'document' | 'font' | 'git' | 'image'
   | 'language' | 'lock' | 'mail' | 'markdown' | 'notebook' | 'office'
   | 'package' | 'sheet' | 'terminal' | 'video';
@@ -61,6 +61,7 @@ const languageIcons: Record<string, FileIconDescriptor> = {
 
 const extensionIcons: Record<string, FileIconDescriptor> = {
   md: { kind: 'markdown', shape: 'markdown' }, markdown: { kind: 'markdown', shape: 'markdown' }, mdx: { kind: 'markdown', shape: 'markdown' },
+  canvas: { kind: 'canvas', shape: 'canvas' },
   txt: { kind: 'text', shape: 'document' }, log: { kind: 'log', shape: 'document' }, diff: { kind: 'diff', shape: 'document' }, patch: { kind: 'diff', shape: 'document' },
   json: { kind: 'json', shape: 'brace' }, jsonc: { kind: 'json', shape: 'brace' }, jsonl: { kind: 'json', shape: 'brace' },
   yaml: { kind: 'yaml', shape: 'language', label: 'Y' }, yml: { kind: 'yaml', shape: 'language', label: 'Y' },

@@ -762,10 +762,10 @@ export function SettingsPanel() {
                     )}
                     <div className="setting-item is-stacked">
                       <label>
-                        大师美学配色方案
-                        <small>参考 Linear / Zed / Craft / Bear 调校的一键配色（即时预览，保存后生效）</small>
+                        精选美学配色方案
+                        <small>多套明暗配色预设，点击即可实时预览，保存后持久化</small>
                       </label>
-                      <div className="designer-preset-grid" role="group" aria-label="大师美学配色方案">
+                      <div className="designer-preset-grid" role="group" aria-label="精选美学配色方案">
                         <button
                           type="button"
                           className={`designer-preset-card ${!hasThemeOverrides(themeId, overrides) ? 'is-active' : ''}`}

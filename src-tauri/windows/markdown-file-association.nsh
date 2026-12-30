@@ -40,6 +40,10 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   WriteRegStr SHCTX "Software\Classes\Zeditor.Markdown\DefaultIcon" "" "$\"$INSTDIR\icons\markdown-file.ico$\",0"
+  WriteRegStr SHCTX "Software\Classes\Zeditor.Text\DefaultIcon" "" "$\"$INSTDIR\icons\text-file.ico$\",0"
+  WriteRegStr SHCTX "Software\Classes\Zeditor.Code\DefaultIcon" "" "$\"$INSTDIR\icons\code-file.ico$\",0"
+  WriteRegStr SHCTX "Software\Classes\Zeditor.Script\DefaultIcon" "" "$\"$INSTDIR\icons\script-file.ico$\",0"
+  WriteRegStr SHCTX "Software\Classes\Zeditor.Canvas\DefaultIcon" "" "$\"$INSTDIR\icons\canvas-file.ico$\",0"
   !insertmacro UPDATEFILEASSOC
   ; 必须在所有 APP_ASSOCIATE 之后执行：把脚本类扩展的默认打开方式还原。
   !insertmacro ZEDITOR_FIX_SCRIPT_ASSOCIATIONS

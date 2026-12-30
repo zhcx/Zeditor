@@ -47,7 +47,7 @@ export function CssSnippetsPanel({ snippets, onChange }: CssSnippetsPanelProps) 
     onChange([...snippets, next]);
     setEditingId(id);
     const details = [
-      adapted ? '已自动适配 Typora #write 选择器' : '',
+      adapted ? '已自动适配外部 #write 容器选择器' : '',
       warnings.length > 0 ? warnings[0] : '',
     ].filter(Boolean).join('；');
     setNotice(`已导入「${next.name}」${details ? `（${details}）` : ''}`);
@@ -68,7 +68,7 @@ export function CssSnippetsPanel({ snippets, onChange }: CssSnippetsPanelProps) 
         <div className="css-snippets-actions">
           <button type="button" onClick={addBlank}><AppIcon name="plus" size={14} />新建 CSS 片段</button>
           <button type="button" onClick={() => fileInputRef.current?.click()}>
-            <AppIcon name="upload" size={14} />导入 .css / Typora 主题
+            <AppIcon name="upload" size={14} />导入外部 .css 样式
           </button>
           <input
             ref={fileInputRef}
@@ -86,7 +86,7 @@ export function CssSnippetsPanel({ snippets, onChange }: CssSnippetsPanelProps) 
 
       {snippets.length === 0 ? (
         <p className="css-snippets-empty">
-          暂无 CSS 片段。支持直接导入 Typora 主题 `.css` 文件（自动适配 `#write` 容器）或编写自定义排版样式，开启后实时热加载。
+          暂无 CSS 片段。支持直接导入外部 `.css` 主题样式（自动适配 `#write` 容器）或编写自定义排版样式，开启后实时热加载。
         </p>
       ) : (
         <div className="css-snippets-list">

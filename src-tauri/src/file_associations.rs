@@ -163,20 +163,26 @@ pub fn get_file_association_settings() -> FileAssociationSettings {
     FileAssociationSettings { platform, groups }
 }
 
+fn icon_file_for_group(group_name: &str) -> Option<&'static str> {
+    match group_name {
+        "Zeditor.Markdown" => Some("markdown-file.ico"),
+        "Zeditor.Text" => Some("text-file.ico"),
+        "Zeditor.Code" => Some("code-file.ico"),
+        "Zeditor.Script" => Some("script-file.ico"),
+        "Zeditor.Canvas" => Some("canvas-file.ico"),
+        _ => None,
+    }
+}
+
 #[cfg(windows)]
-fn set_hkcu_value(ext: &str, open_with: bool, value_name: &str, value: &str) -> Result<(), String> {
+fn write_hkcu_registry_sz(subkey_path: &str, value_name: &str, value: &str) -> Result<(), String> {
     use windows::core::PCWSTR;
     use windows::Win32::System::Registry::{
         RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE,
         REG_OPTION_NON_VOLATILE, REG_SZ,
     };
 
-    let subkey = if open_with {
-        format!("Software\\Classes\\.{}\\OpenWithProgids", ext)
-    } else {
-        format!("Software\\Classes\\.{}", ext)
-    };
-    let subkey = wide_str(&subkey);
+    let subkey = wide_str(subkey_path);
     let value_name = wide_str(value_name);
     let mut key = HKEY::default();
     let status = unsafe {
@@ -209,6 +215,47 @@ fn set_hkcu_value(ext: &str, open_with: bool, value_name: &str, value: &str) -> 
     }
 }
 
+#[cfg(windows)]
+fn set_hkcu_value(ext: &str, open_with: bool, value_name: &str, value: &str) -> Result<(), String> {
+    let subkey = if open_with {
+        format!("Software\\Classes\\.{}\\OpenWithProgids", ext)
+    } else {
+        format!("Software\\Classes\\.{}", ext)
+    };
+    write_hkcu_registry_sz(&subkey, value_name, value)
+}
+
+#[cfg(windows)]
+fn sync_group_default_icon(group_name: &str) {
+    let Some(icon_file) = icon_file_for_group(group_name) else {
+        return;
+    };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(exe_dir) = exe.parent() else {
+        return;
+    };
+    let icon_path = exe_dir.join("icons").join(icon_file);
+    if !icon_path.is_file() {
+        return;
+    }
+    let icon_value = format!("\"{}\",0", icon_path.display());
+    let _ = write_hkcu_registry_sz(
+        &format!("Software\\Classes\\{group_name}\\DefaultIcon"),
+        "",
+        &icon_value,
+    );
+}
+
+#[cfg(windows)]
+fn notify_shell_associations_changed() {
+    use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+    unsafe {
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+    }
+}
+
 /// 打开/关闭某一分组：开启时把 `.ext` 的默认值写成该分组自己的 ProgID，
 /// 关闭时把默认值清空（右键「打开方式」由 OpenWithProgids 保留）。
 #[tauri::command]
@@ -220,6 +267,9 @@ pub fn set_file_association_group_enabled(group_name: String, enabled: bool) -> 
             .iter()
             .find(|item| item.name == group_name)
             .ok_or_else(|| format!("未知的文件关联分组：{group_name}"))?;
+        if enabled {
+            sync_group_default_icon(&group.name);
+        }
         for ext in &group.extensions {
             if enabled {
                 set_hkcu_value(ext, false, "", &group.name)?;
@@ -231,6 +281,7 @@ pub fn set_file_association_group_enabled(group_name: String, enabled: bool) -> 
                 }
             }
         }
+        notify_shell_associations_changed();
         Ok(())
     }
     #[cfg(not(windows))]

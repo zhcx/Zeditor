@@ -15,6 +15,58 @@
           />
         </RegistryKey>
       </Component>
+      <Component Id="TextFileAssociationIcon" Guid="*">
+        <RegistryKey
+          Root="HKCR"
+          Key="Zeditor.Text\DefaultIcon"
+          Action="createAndRemoveOnUninstall"
+        >
+          <RegistryValue
+            Type="string"
+            Value="[INSTALLDIR]icons\text-file.ico,0"
+            KeyPath="yes"
+          />
+        </RegistryKey>
+      </Component>
+      <Component Id="CodeFileAssociationIcon" Guid="*">
+        <RegistryKey
+          Root="HKCR"
+          Key="Zeditor.Code\DefaultIcon"
+          Action="createAndRemoveOnUninstall"
+        >
+          <RegistryValue
+            Type="string"
+            Value="[INSTALLDIR]icons\code-file.ico,0"
+            KeyPath="yes"
+          />
+        </RegistryKey>
+      </Component>
+      <Component Id="ScriptFileAssociationIcon" Guid="*">
+        <RegistryKey
+          Root="HKCR"
+          Key="Zeditor.Script\DefaultIcon"
+          Action="createAndRemoveOnUninstall"
+        >
+          <RegistryValue
+            Type="string"
+            Value="[INSTALLDIR]icons\script-file.ico,0"
+            KeyPath="yes"
+          />
+        </RegistryKey>
+      </Component>
+      <Component Id="CanvasFileAssociationIcon" Guid="*">
+        <RegistryKey
+          Root="HKCR"
+          Key="Zeditor.Canvas\DefaultIcon"
+          Action="createAndRemoveOnUninstall"
+        >
+          <RegistryValue
+            Type="string"
+            Value="[INSTALLDIR]icons\canvas-file.ico,0"
+            KeyPath="yes"
+          />
+        </RegistryKey>
+      </Component>
     </DirectoryRef>
   </Fragment>
 </Wix>

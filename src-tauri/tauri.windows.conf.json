@@ -1,14 +1,26 @@
 {
   "bundle": {
     "externalBin": [],
-    "resources": ["icons/markdown-file.ico"],
+    "resources": [
+      "icons/markdown-file.ico",
+      "icons/text-file.ico",
+      "icons/code-file.ico",
+      "icons/script-file.ico",
+      "icons/canvas-file.ico"
+    ],
     "windows": {
       "nsis": {
         "installerHooks": "windows/markdown-file-association.nsh"
       },
       "wix": {
         "fragmentPaths": ["windows/markdown-file-association.wxs"],
-        "componentRefs": ["MarkdownFileAssociationIcon"]
+        "componentRefs": [
+          "MarkdownFileAssociationIcon",
+          "TextFileAssociationIcon",
+          "CodeFileAssociationIcon",
+          "ScriptFileAssociationIcon",
+          "CanvasFileAssociationIcon"
+        ]
       }
     }
   }

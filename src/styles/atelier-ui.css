@@ -1,7 +1,7 @@
 /* ======================================================================
    Zeditor Atelier Design System — Flagship Visual Refinement Layer
 
-   设计灵感：Craft · Linear · Bear · Zed · Arc · Typora
+   设计理念：克制留白 · 柔和明度层级 · 微光质感 · 沉浸聚焦
    设计铁律：
    1. 100% 语义变量 + color-mix() 驱动，自动完美适配明亮 / 深色 / 6 套大师预设与任意自定义色；
    2. 用柔和明度层级、微光高光边（specular hairline）与克制留白取代生硬的 IDE 网格重边框；
@@ -49,7 +49,7 @@
   background: color-mix(in srgb, var(--ui-text-muted) 48%, transparent);
 }
 
-/* ─── 2. 标题栏：Raycast / Linear 磨砂聚光灯 ──────────────────────────── */
+/* ─── 2. 标题栏：磨砂聚光灯搜索栏 ─────────────────────────────────────── */
 
 .app .titlebar {
   height: 40px;
@@ -120,7 +120,7 @@
   transition: background-color 130ms ease, color 130ms ease;
 }
 
-/* ─── 3. 活动栏：Zed / Craft 灵动微光图标轨 ───────────────────────────── */
+/* ─── 3. 活动栏：灵动微光图标轨 ───────────────────────────────────────── */
 
 .app .activity-bar {
   width: 48px;
@@ -167,7 +167,7 @@
   box-shadow: 0 0 10px color-mix(in srgb, var(--ui-accent) 55%, transparent);
 }
 
-/* ─── 4. 侧边栏：Bear / Craft 静谧呼吸导航树 ──────────────────────────── */
+/* ─── 4. 侧边栏：静谧呼吸导航树 ───────────────────────────────────────── */
 
 .app .sidebar {
   background: color-mix(in srgb, var(--ui-bg-sidebar) 96%, var(--ui-bg-app));
@@ -293,7 +293,7 @@
   box-shadow: 0 0 8px color-mix(in srgb, var(--ui-accent) 35%, transparent);
 }
 
-/* ─── 5. 标签栏：Arc / Zed 悬浮圆角胶囊标签 ───────────────────────────── */
+/* ─── 5. 标签栏：悬浮圆角胶囊标签 ─────────────────────────────────────── */
 
 .app .document-pane-tabs .tabsbar {
   height: 38px;
@@ -379,7 +379,7 @@
   color: var(--ui-text-primary);
 }
 
-/* ─── 6. 写作画布：Craft / Typora 微光纸面与高级卡片质感 ───────────────── */
+/* ─── 6. 写作画布：微光纸面与高级卡片质感 ─────────────────────────────── */
 
 .app .editor-workspace-pane,
 .app .preview-workspace-pane,
@@ -721,4 +721,32 @@
   font-size: 11px;
   color: var(--ui-text-muted);
   line-height: 1.4;
+}
+
+/* 文件关联设置行与微缩文件类型图标 */
+.file-association-row {
+  gap: 8px;
+}
+
+.file-association-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.file-association-icon {
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.14));
+}
+
+.file-association-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+/* 应用内 .canvas 文件图标高辨识度暖橙配色 */
+.file-icon.file-kind-canvas {
+  color: var(--ui-warning, #d97706);
 }
