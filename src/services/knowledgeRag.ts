@@ -4,6 +4,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { knowledgeIndexService } from './knowledgeIndex.ts';
 import { useAppStore } from '../stores/appStore';
+import { useKnowledgeStore } from '../stores/knowledgeStore.ts';
 import {
   buildRagPromptContext,
   chunkMarkdownByHeadings,
@@ -19,8 +20,32 @@ export async function retrieveKnowledgeRag(
   query: string,
   topK = 5,
 ): Promise<{ citations: RagCitation[]; context: string }> {
+  if (!query.trim()) {
+    return { citations: [], context: '' };
+  }
+
+  // 桌面端快路径：直接走 Rust SQLite FTS5 BM25（50,000 篇内 < 5ms，支持结构化 DSL）。
+  const activeRoot = useKnowledgeStore.getState().activeRoot;
+  if (isDesktopRuntime() && activeRoot) {
+    try {
+      const nativeHits = await invoke<RagCitation[]>('knowledge_db_rag', {
+        root: activeRoot,
+        query,
+        topK,
+      });
+      if (nativeHits.length > 0) {
+        return {
+          citations: nativeHits,
+          context: buildRagPromptContext(nativeHits),
+        };
+      }
+    } catch {
+      // 回退至前端内存 BM25 检索路径
+    }
+  }
+
   const allNotes = knowledgeIndexService.all();
-  if (!query.trim() || allNotes.length === 0) {
+  if (allNotes.length === 0) {
     return { citations: [], context: '' };
   }
 

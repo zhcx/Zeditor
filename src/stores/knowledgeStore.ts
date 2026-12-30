@@ -1,6 +1,9 @@
 import { create } from 'zustand';
+import { invoke } from '@tauri-apps/api/core';
 import { knowledgeIndexService, type KnowledgeIndexService } from '../services/knowledgeIndex.ts';
 import type { NoteMetadata, NoteQuery, NoteTask } from '../utils/metadataIndex.ts';
+
+const isDesktopRuntime = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 export type KnowledgeTab = 'database' | 'tasks' | 'calendar' | 'graph' | 'properties' | 'migration';
 export const KNOWLEDGE_ROOTS_KEY = 'zeditor.knowledge-roots.v1';
@@ -105,6 +108,10 @@ export function createKnowledgeStore(index: KnowledgeIndex = knowledgeIndexServi
         if (result.cancelled) {
           set({ scanning: false, error: null });
           return;
+        }
+        // 桌面端后台触发 Rust SQLite WAL + FTS5 增量建库并开启 notify 实时监听（不阻塞界面）
+        if (isDesktopRuntime()) {
+          void invoke('knowledge_db_sync', { root }).catch(() => undefined);
         }
         const error = result.truncated
           ? `知识库扫描达到 3000 篇上限，本次为部分索引。${result.errors.length ? `另有 ${result.errors.length} 个读取错误。` : ''}`

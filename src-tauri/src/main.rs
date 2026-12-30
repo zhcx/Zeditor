@@ -25,6 +25,7 @@ mod git_panel;
 mod image;
 mod imaging;
 mod knowledge;
+mod knowledge_db;
 mod local_history;
 mod mcp;
 mod pdf;
@@ -475,6 +476,10 @@ fn main() {
             commands::read_folder,
             commands::read_folder_readonly,
             knowledge::scan_knowledge_folder,
+            knowledge_db::knowledge_db_sync,
+            knowledge_db::knowledge_db_rag,
+            knowledge_db::knowledge_db_search,
+            knowledge_db::knowledge_db_stats,
             git_panel::git_panel_status,
             git_panel::git_panel_diff,
             git_panel::git_panel_commit,
@@ -558,6 +563,8 @@ fn main() {
         .setup(move |_app| {
             let agent_storage = _app.path().app_data_dir()?.join("agent-runtime");
             _app.manage(agent::AgentSupervisor::new(agent_storage));
+            let kb_db_dir = _app.path().app_data_dir()?.join("knowledge-db");
+            _app.manage(knowledge_db::KnowledgeDbManager::new(kb_db_dir));
             _app.manage(converter::ConverterManager::default());
             commands::init_app_handle(_app.handle().clone());
 

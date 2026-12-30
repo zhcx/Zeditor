@@ -49,6 +49,9 @@ futures = "0.3"
 # 本地图片优化（阶段 7c）：无损 WebP（VP8L）编解码，纯 Rust 无 libwebp C 依赖，跨平台 CI 安全。
 # default-features=false 仅启用所需轻量编解码器，避免 avif-native/exr/tiff 等重型依赖拖慢构建、撑大二进制。
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# 下一代知识库底座（ADR-02 M1）：内置 SQLite (bundled 默认启用 WAL + FTS5) 与跨平台文件实时监听。
+rusqlite = { version = "0.32", features = ["bundled"] }
+notify = "7"
 
 [target.'cfg(windows)'.dependencies]
 # Explicit recycle-only flags + Job Object for agent process-tree cleanup; trash supplies portable listing/restoration.

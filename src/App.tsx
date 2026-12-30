@@ -1024,6 +1024,27 @@ function App() {
     void useAppStore.getState().openFile(target).catch(() => undefined);
   }, []);
 
+  // Rust notify 后台文件监听：外部修改知识库文件时自动增量刷新索引。
+  useEffect(() => {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void listen<{ root?: string }>('zeditor-knowledge-delta', (event) => {
+      if (!active) return;
+      const store = useKnowledgeStore.getState();
+      if (store.activeRoot && (!event.payload?.root || event.payload.root.toLowerCase() === store.activeRoot.toLowerCase())) {
+        void store.scan(store.activeRoot);
+      }
+    }).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
   useEffect(() => {
     const openKnowledge = () => revealActivityView('explorer');
     const openHistory = () => revealActivityView('history');

@@ -1,4 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { AppIcon } from '../Icons/AppIcon.tsx';
 import { knowledgeIndexService } from '../../services/knowledgeIndex.ts';
@@ -38,6 +39,16 @@ export function KnowledgeSettingsPanel() {
   };
   const [manual, setManual] = useState('');
   const [pickerError, setPickerError] = useState('');
+  const [dbStats, setDbStats] = useState<{ notes: number; chunks: number; dbBytes: number; watching: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!activeRoot || !('__TAURI_INTERNALS__' in window)) return;
+    let cancelled = false;
+    void invoke<{ notes: number; chunks: number; dbBytes: number; watching: boolean }>('knowledge_db_stats', { root: activeRoot })
+      .then((next) => { if (!cancelled) setDbStats(next); })
+      .catch(() => { if (!cancelled) setDbStats(null); });
+    return () => { cancelled = true; };
+  }, [activeRoot, revision]);
 
   const stats = useMemo(() => {
     void revision; void activeRoot;
@@ -124,6 +135,11 @@ export function KnowledgeSettingsPanel() {
         <label>索引状态</label>
         <div className="knowledge-settings-value">
           <span className="knowledge-settings-counts">笔记 {stats.notes} · 待办 {stats.tasks} · 标签 {stats.tags} · 收藏 {stats.favorites}</span>
+          {dbStats && activeRoot && (
+            <span className="knowledge-settings-counts">
+              SQLite FTS5{dbStats.watching ? '（实时监听中）' : ''} · {dbStats.chunks} 段落块 · {(dbStats.dbBytes / 1024).toFixed(0)} KB
+            </span>
+          )}
           {scanning && <span className="knowledge-settings-status">正在扫描索引…</span>}
         </div>
       </div>
