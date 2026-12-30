@@ -1,0 +1,724 @@
+/* ======================================================================
+   Zeditor Atelier Design System — Flagship Visual Refinement Layer
+
+   设计灵感：Craft · Linear · Bear · Zed · Arc · Typora
+   设计铁律：
+   1. 100% 语义变量 + color-mix() 驱动，自动完美适配明亮 / 深色 / 6 套大师预设与任意自定义色；
+   2. 用柔和明度层级、微光高光边（specular hairline）与克制留白取代生硬的 IDE 网格重边框；
+   3. 静音外围工具壳（标题栏 / 侧栏 / 状态栏），将全部视觉焦点还给正在创作的文字。
+   ====================================================================== */
+
+:root {
+  --atelier-hairline: color-mix(in srgb, var(--ui-border-default) 56%, transparent);
+  --atelier-hairline-strong: color-mix(in srgb, var(--ui-border-strong) 62%, transparent);
+  --atelier-specular: color-mix(in srgb, #ffffff 10%, transparent);
+  --atelier-glass-bg: color-mix(in srgb, var(--ui-bg-overlay) 82%, transparent);
+  --atelier-glass-heavy: color-mix(in srgb, var(--ui-bg-panel) 88%, transparent);
+  --atelier-shadow-xs: 0 1px 2px color-mix(in srgb, #000000 10%, transparent);
+  --atelier-shadow-sm: 0 4px 14px color-mix(in srgb, #000000 12%, transparent);
+  --atelier-shadow-lg: 0 22px 60px color-mix(in srgb, #000000 28%, transparent);
+  --atelier-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme='light'] {
+  --atelier-hairline: color-mix(in srgb, var(--ui-border-default) 72%, transparent);
+  --atelier-specular: color-mix(in srgb, #ffffff 80%, transparent);
+  --atelier-shadow-xs: 0 1px 3px rgba(15, 23, 42, 0.06);
+  --atelier-shadow-sm: 0 6px 20px rgba(15, 23, 42, 0.08);
+  --atelier-shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.16);
+}
+
+/* ─── 1. 极细隐形滚动条（悬停显现，告别粗重原生滚轨） ─────────────────── */
+
+.app ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.app ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.app ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ui-text-muted) 22%, transparent);
+  border-radius: 999px;
+  transition: background-color 140ms ease;
+}
+
+.app ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ui-text-muted) 48%, transparent);
+}
+
+/* ─── 2. 标题栏：Raycast / Linear 磨砂聚光灯 ──────────────────────────── */
+
+.app .titlebar {
+  height: 40px;
+  background: color-mix(in srgb, var(--ui-bg-titlebar) 94%, var(--ui-bg-app));
+  border-bottom: 1px solid var(--atelier-hairline);
+  padding-inline: 10px 6px;
+}
+
+.app .titlebar .menu-trigger {
+  height: 28px;
+  padding-inline: 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ui-text-secondary);
+}
+
+.app .titlebar .menu-trigger:hover,
+.app .titlebar .menu-trigger[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--ui-bg-hover) 90%, transparent);
+  color: var(--ui-text-primary);
+}
+
+.app .titlebar .titlebar-command-center {
+  width: min(36vw, 460px);
+  height: 28px;
+  padding: 0 8px 0 11px;
+  border-radius: 9px !important;
+  border: 1px solid var(--atelier-hairline);
+  background: color-mix(in srgb, var(--ui-bg-input) 76%, var(--ui-bg-titlebar));
+  box-shadow: inset 0 1px 0 var(--atelier-specular), var(--atelier-shadow-xs);
+  color: var(--ui-text-secondary);
+  transition:
+    background-color 160ms var(--atelier-ease-spring),
+    border-color 160ms var(--atelier-ease-spring),
+    box-shadow 180ms var(--atelier-ease-spring),
+    transform 160ms var(--atelier-ease-spring);
+}
+
+.app .titlebar .titlebar-command-center:hover {
+  border-color: var(--atelier-hairline-strong);
+  background: var(--ui-bg-input);
+  color: var(--ui-text-primary);
+}
+
+.app .titlebar .titlebar-command-center.titlebar-command-center-open {
+  border-color: color-mix(in srgb, var(--ui-accent) 76%, transparent);
+  background: var(--ui-bg-input);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--ui-accent) 18%, transparent),
+    var(--atelier-shadow-sm);
+}
+
+.app .titlebar .titlebar-command-center kbd {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--atelier-hairline);
+  background: color-mix(in srgb, var(--ui-bg-panel) 82%, transparent);
+  color: var(--ui-text-muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.app .titlebar-window-controls button,
+.app .window-control {
+  border-radius: 6px;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+/* ─── 3. 活动栏：Zed / Craft 灵动微光图标轨 ───────────────────────────── */
+
+.app .activity-bar {
+  width: 48px;
+  padding-block: 8px;
+  background: color-mix(in srgb, var(--ui-bg-activitybar) 94%, var(--ui-bg-app));
+  border-right: 1px solid var(--atelier-hairline);
+}
+
+.app .activity-bar-main,
+.app .activity-bar-bottom {
+  gap: 5px;
+}
+
+.app .activity-bar-button {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px !important;
+  color: var(--ui-text-muted);
+  transition:
+    background-color 160ms var(--atelier-ease-spring),
+    color 160ms var(--atelier-ease-spring),
+    transform 150ms var(--atelier-ease-spring),
+    box-shadow 180ms var(--atelier-ease-spring);
+}
+
+.app .activity-bar-button:hover {
+  background: color-mix(in srgb, var(--ui-bg-hover) 85%, transparent);
+  color: var(--ui-text-primary);
+  transform: translateY(-0.5px);
+}
+
+.app .activity-bar-button.active {
+  background: color-mix(in srgb, var(--ui-accent) 15%, transparent);
+  color: var(--ui-accent);
+  box-shadow: inset 0 1px 0 var(--atelier-specular);
+}
+
+.app .activity-bar-button.active::before {
+  left: -6px;
+  width: 3px;
+  height: 18px;
+  border-radius: 0 999px 999px 0;
+  background: var(--ui-accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ui-accent) 55%, transparent);
+}
+
+/* ─── 4. 侧边栏：Bear / Craft 静谧呼吸导航树 ──────────────────────────── */
+
+.app .sidebar {
+  background: color-mix(in srgb, var(--ui-bg-sidebar) 96%, var(--ui-bg-app));
+  border-right: 1px solid var(--atelier-hairline);
+}
+
+.app .vscode-explorer-header {
+  height: 38px;
+  padding-inline: 14px 8px;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--ui-text-muted);
+  border-bottom: 1px solid var(--atelier-hairline);
+}
+
+.app .vscode-explorer-actions button {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--ui-text-muted);
+}
+
+.app .vscode-explorer-actions button:hover {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+}
+
+.app .vscode-explorer-tree {
+  padding: 8px 6px 14px;
+}
+
+.app .vscode-explorer .explorer-section {
+  margin-bottom: 8px;
+}
+
+.app .vscode-explorer .explorer-section-heading {
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  color: var(--ui-text-muted);
+}
+
+.app .vscode-explorer .explorer-section-heading:hover {
+  background: color-mix(in srgb, var(--ui-bg-hover) 65%, transparent);
+  color: var(--ui-text-secondary);
+}
+
+.app .vscode-explorer .explorer-row,
+.app .vscode-explorer .outline-explorer-row {
+  min-height: 28px;
+  margin-block: 1px;
+  padding-inline: 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--ui-text-secondary);
+}
+
+.app .vscode-explorer .explorer-row:hover,
+.app .vscode-explorer .outline-explorer-row:hover {
+  background: color-mix(in srgb, var(--ui-bg-hover) 82%, transparent);
+  color: var(--ui-text-primary);
+}
+
+.app .vscode-explorer .explorer-row.active,
+.app .vscode-explorer .outline-explorer-row.active {
+  background: color-mix(in srgb, var(--ui-accent) 14%, transparent);
+  color: var(--ui-text-primary);
+  font-weight: 550;
+  box-shadow: inset 0 1px 0 var(--atelier-specular);
+}
+
+.app .vscode-explorer .explorer-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ui-text-muted) 12%, transparent);
+  color: var(--ui-text-muted);
+}
+
+.app .workspace-empty-state {
+  padding: 10px 10px 12px;
+}
+
+.app .workspace-empty-state .open-workspace-button {
+  width: 100%;
+  min-height: 32px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 32%, var(--atelier-hairline));
+  background: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+  color: var(--ui-accent);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 var(--atelier-specular);
+  transition:
+    background-color 150ms var(--atelier-ease-spring),
+    border-color 150ms var(--atelier-ease-spring),
+    transform 150ms var(--atelier-ease-spring);
+}
+
+.app .workspace-empty-state .open-workspace-button:hover {
+  background: color-mix(in srgb, var(--ui-accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ui-accent) 52%, transparent);
+  transform: translateY(-0.5px);
+}
+
+/* 面板分割线：平时细若游丝，悬停/拖拽时柔和点亮 */
+.app .panel-divider.resizable,
+.app .divider.resizable {
+  background: var(--atelier-hairline);
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.app .panel-divider.resizable:hover,
+.app .divider.resizable:hover,
+.app .panel-divider.is-dragging,
+.app .divider.is-dragging {
+  background: color-mix(in srgb, var(--ui-accent) 65%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ui-accent) 35%, transparent);
+}
+
+/* ─── 5. 标签栏：Arc / Zed 悬浮圆角胶囊标签 ───────────────────────────── */
+
+.app .document-pane-tabs .tabsbar {
+  height: 38px;
+  min-height: 38px;
+  padding: 4px 8px;
+  gap: 4px;
+  background: color-mix(in srgb, var(--ui-bg-titlebar) 78%, var(--ui-bg-editor));
+  border-bottom: 1px solid var(--atelier-hairline);
+  align-items: center;
+}
+
+.app .document-pane-tabs .tabs-container {
+  gap: 4px;
+  align-items: center;
+  padding-inline: 0;
+}
+
+.app .document-pane-tabs .tab {
+  height: 29px;
+  min-height: 29px;
+  min-width: 108px;
+  max-width: 224px;
+  padding-inline: 11px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition:
+    background-color 150ms var(--atelier-ease-spring),
+    border-color 150ms var(--atelier-ease-spring),
+    color 150ms var(--atelier-ease-spring),
+    box-shadow 160ms var(--atelier-ease-spring);
+}
+
+.app .document-pane-tabs .tab:hover:not(.active) {
+  background: color-mix(in srgb, var(--ui-bg-hover) 80%, transparent);
+  color: var(--ui-text-secondary);
+}
+
+.app .document-pane-tabs .tab.active {
+  background: var(--ui-bg-editor);
+  color: var(--ui-text-primary);
+  font-weight: 600;
+  border-color: var(--atelier-hairline);
+  box-shadow: inset 0 1px 0 var(--atelier-specular), var(--atelier-shadow-xs);
+}
+
+.app .document-pane-tabs .tab-close {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.app .document-pane-tabs .tab:hover .tab-close,
+.app .document-pane-tabs .tab.active .tab-close,
+.app .document-pane-tabs .tab:focus-within .tab-close {
+  opacity: 0.72;
+}
+
+.app .document-pane-tabs .tab-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--ui-bg-hover) 100%, transparent);
+}
+
+.app .document-pane-tabs .tab-modified {
+  color: var(--ui-accent);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--ui-accent) 60%, transparent));
+}
+
+.app .document-pane-tabs .new-tab-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--ui-text-muted);
+}
+
+.app .document-pane-tabs .new-tab-btn:hover {
+  background: color-mix(in srgb, var(--ui-bg-hover) 90%, transparent);
+  color: var(--ui-text-primary);
+}
+
+/* ─── 6. 写作画布：Craft / Typora 微光纸面与高级卡片质感 ───────────────── */
+
+.app .editor-workspace-pane,
+.app .preview-workspace-pane,
+.app .wysiwyg-workspace-pane {
+  background:
+    radial-gradient(
+      900px 260px at 50% -40px,
+      color-mix(in srgb, var(--ui-accent) 4.5%, transparent),
+      transparent 72%
+    ),
+    var(--ui-bg-editor);
+}
+
+.app .editor-pane-toolbar .toolbar {
+  height: 40px;
+  min-height: 40px;
+  padding: 4px 12px;
+  background: color-mix(in srgb, var(--ui-bg-editor) 92%, var(--ui-bg-panel));
+  border-bottom: 1px solid var(--atelier-hairline);
+}
+
+.app .editor-pane-toolbar .toolbar-btn {
+  height: 28px;
+  min-height: 28px;
+  min-width: 30px;
+  border-radius: 7px;
+  color: var(--ui-text-secondary);
+}
+
+.app .editor-pane-toolbar .toolbar-btn:hover {
+  background: color-mix(in srgb, var(--ui-bg-hover) 90%, transparent);
+  color: var(--ui-text-primary);
+}
+
+/* CM6 悬浮极简玻璃胶囊控制条：彻底释放写作顶部空间 */
+.app .cm6-live-shell {
+  background:
+    radial-gradient(
+      900px 260px at 50% -40px,
+      color-mix(in srgb, var(--ui-accent) 4.5%, transparent),
+      transparent 72%
+    ),
+    var(--ui-bg-editor);
+}
+
+.app .cm6-live-header {
+  position: absolute;
+  top: auto;
+  bottom: 14px;
+  right: 20px;
+  z-index: 20;
+  width: auto;
+  padding: 3px 5px 3px 8px;
+  gap: 6px;
+  border: 1px solid var(--atelier-hairline);
+  border-radius: 999px;
+  background: var(--atelier-glass-bg);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: inset 0 1px 0 var(--atelier-specular), var(--atelier-shadow-sm);
+  opacity: 0.72;
+  transition: opacity 180ms ease, transform 180ms var(--atelier-ease-spring), box-shadow 180ms ease;
+}
+
+.app .cm6-live-header:hover,
+.app .cm6-live-header:focus-within {
+  opacity: 1;
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 var(--atelier-specular), var(--atelier-shadow-sm);
+}
+
+.app .cm6-live-badge {
+  padding: 2px 6px;
+  font-size: 10px;
+  letter-spacing: 0.01em;
+}
+
+.app .cm6-live-mode-switch {
+  padding: 2px;
+  border-radius: 999px;
+  border-color: var(--atelier-hairline);
+}
+
+.app .cm6-live-mode-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.app .cm6-live-shell .cm-content {
+  padding-top: 30px;
+}
+
+/* 表格快捷条：平时零占位，悬停表格时右上角毛玻璃滑出 */
+.app .cm6-live-table-wrap .cm6-live-block-actions {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 4;
+  padding: 3px 5px;
+  border: 1px solid var(--atelier-hairline-strong);
+  border-radius: 8px;
+  background: var(--ui-bg-overlay, var(--bg-elevated));
+  box-shadow: var(--atelier-shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms var(--atelier-ease-spring);
+  transform: translateY(-2px);
+}
+
+.app .cm6-live-table-wrap:hover .cm6-live-block-actions,
+.app .cm6-live-table-wrap:focus-within .cm6-live-block-actions {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+/* 精致卡片elevation（表格 / Mermaid / 嵌入 / 目录 / 公式 / 气泡） */
+.app .cm6-live-table-wrap,
+.app .cm6-live-mermaid-wrap,
+.app .cm6-live-embed-wrap,
+.app .cm6-live-toc-wrap {
+  border-color: var(--atelier-hairline);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--atelier-specular), var(--atelier-shadow-xs);
+  transition: border-color 160ms ease, box-shadow 180ms ease;
+}
+
+.app .cm6-live-table-wrap:hover,
+.app .cm6-live-mermaid-wrap:hover,
+.app .cm6-live-embed-wrap:hover,
+.app .cm6-live-toc-wrap:hover {
+  border-color: var(--atelier-hairline-strong);
+  box-shadow: inset 0 1px 0 var(--atelier-specular), var(--atelier-shadow-sm);
+}
+
+.app .cm6-live-math-block {
+  border: 1px solid var(--atelier-hairline);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ui-bg-panel) 58%, var(--ui-bg-editor));
+  box-shadow: inset 0 1px 0 var(--atelier-specular);
+}
+
+.app .cm6-live-bubble-toolbar {
+  padding: 4px 6px;
+  border-radius: 11px;
+  border: 1px solid var(--atelier-hairline-strong);
+  background: var(--atelier-glass-bg);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--atelier-specular), var(--atelier-shadow-sm);
+  animation: atelierPopIn 130ms var(--atelier-ease-spring);
+}
+
+.app .cm6-live-shell .cm-live-h1 {
+  font-size: 1.92em;
+  letter-spacing: -0.028em;
+  border-bottom-color: var(--atelier-hairline);
+}
+
+.app .cm6-live-shell .cm-live-h2 {
+  font-size: 1.48em;
+  letter-spacing: -0.02em;
+}
+
+/* ─── 7. 底部状态栏：静音化极简书房页脚 ───────────────────────────────── */
+
+.app .statusbar {
+  height: 26px;
+  padding-inline: 10px;
+  background: color-mix(in srgb, var(--ui-bg-titlebar) 94%, var(--ui-bg-app));
+  border-top: 1px solid var(--atelier-hairline);
+  font-size: 11.5px;
+}
+
+.app .statusbar-left,
+.app .statusbar-center,
+.app .statusbar-right {
+  opacity: 0.78;
+  transition: opacity 180ms ease;
+}
+
+.app .statusbar:hover .statusbar-left,
+.app .statusbar:hover .statusbar-center,
+.app .statusbar:hover .statusbar-right {
+  opacity: 1;
+}
+
+.app .statusbar .status-item {
+  min-height: 20px;
+  padding-inline: 6px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--ui-text-muted);
+}
+
+.app .statusbar .status-item:is(button, .clickable):hover {
+  background: color-mix(in srgb, var(--ui-bg-hover) 95%, transparent);
+  color: var(--ui-text-primary);
+}
+
+.app .statusbar .status-divider {
+  opacity: 0.35;
+}
+
+.app .status-save-dot {
+  width: 6px;
+  height: 6px;
+  box-shadow: 0 0 6px currentColor;
+}
+
+/* ─── 8. 毛玻璃模态弹窗、全局搜索面板与 AI 侧栏 ───────────────────────── */
+
+@keyframes atelierPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.app .settings-overlay,
+.app .modal-overlay {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.app .settings-panel {
+  border-radius: 18px;
+  border: 1px solid var(--atelier-hairline-strong);
+  box-shadow: inset 0 1px 0 var(--atelier-specular), var(--atelier-shadow-lg);
+  animation: atelierPopIn 170ms var(--atelier-ease-spring);
+  overflow: hidden;
+}
+
+.app .settings-navigation {
+  background: color-mix(in srgb, var(--ui-bg-panel) 94%, var(--ui-bg-app));
+  border-right: 1px solid var(--atelier-hairline);
+}
+
+.app .settings-navigation .settings-tabs .tab-btn {
+  min-height: 36px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-text-secondary);
+}
+
+.app .settings-navigation .settings-tabs .tab-btn.active {
+  background: color-mix(in srgb, var(--ui-accent) 14%, transparent);
+  color: var(--ui-accent);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 var(--atelier-specular);
+}
+
+.app .document-switcher {
+  border-radius: 14px !important;
+  border: 1px solid var(--atelier-hairline-strong) !important;
+  background: var(--atelier-glass-heavy) !important;
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  box-shadow: inset 0 1px 0 var(--atelier-specular), var(--atelier-shadow-lg) !important;
+  animation: atelierPopIn 140ms var(--atelier-ease-spring);
+}
+
+.app .document-switcher-item {
+  border-radius: 8px;
+}
+
+.app .chatbot-side-panel {
+  border-left: 1px solid var(--atelier-hairline);
+  background: color-mix(in srgb, var(--ui-bg-panel) 96%, var(--ui-bg-app));
+}
+
+/* ─── 9. 设置 → 外观：大师配色方案选择卡片网格 ────────────────────────── */
+
+.designer-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.designer-preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--atelier-hairline);
+  background: color-mix(in srgb, var(--ui-bg-panel) 75%, var(--ui-bg-editor));
+  color: var(--ui-text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms var(--atelier-ease-spring),
+    transform 150ms var(--atelier-ease-spring),
+    box-shadow 160ms var(--atelier-ease-spring);
+}
+
+.designer-preset-card:hover {
+  border-color: var(--atelier-hairline-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--atelier-shadow-xs);
+}
+
+.designer-preset-card.is-active {
+  border-color: var(--ui-accent);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--ui-accent) 20%, transparent),
+    var(--atelier-shadow-xs);
+}
+
+.designer-preset-swatches {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.designer-preset-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.28);
+}
+
+.designer-preset-name {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ui-text-primary);
+  line-height: 1.25;
+}
+
+.designer-preset-desc {
+  font-size: 11px;
+  color: var(--ui-text-muted);
+  line-height: 1.4;
+}

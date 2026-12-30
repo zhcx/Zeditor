@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { getThemeById, resolveEffectiveVars } from '../src/themes/index.ts';
+import { contrastRatio, parseHex } from '../src/themes/colorTokens.ts';
+import {
+  DESIGNER_THEME_PRESETS,
+  detectActiveDesignerPreset,
+  presetsForThemeMode,
+} from '../src/utils/designerThemes.ts';
+
+test('All 6 designer theme presets pass WCAG AA contrast (>= 4.5) for body and accent text', () => {
+  assert.equal(DESIGNER_THEME_PRESETS.length, 6);
+  assert.equal(presetsForThemeMode('dark').length, 3);
+  assert.equal(presetsForThemeMode('light').length, 3);
+
+  for (const preset of DESIGNER_THEME_PRESETS) {
+    const baseTheme = getThemeById(preset.mode)!;
+    const effective = resolveEffectiveVars(baseTheme, preset.overrides);
+    const bg = parseHex(effective['bg-document'])!;
+    const fg = parseHex(effective['text-color'])!;
+    const accentText = parseHex(effective['accent-text'])!;
+    assert.ok(bg && fg && accentText, `Preset ${preset.id} missing valid hex tokens`);
+
+    const bodyRatio = contrastRatio(fg, bg);
+    const accentRatio = contrastRatio(accentText, bg);
+    assert.ok(bodyRatio >= 4.5, `${preset.id} body contrast ${bodyRatio.toFixed(2)} < 4.5`);
+    assert.ok(accentRatio >= 4.5, `${preset.id} accent contrast ${accentRatio.toFixed(2)} < 4.5`);
+
+    assert.equal(detectActiveDesignerPreset(preset.mode, preset.overrides), preset.id);
+  }
+  assert.equal(detectActiveDesignerPreset('dark', undefined), null);
+});
+
+test('Atelier flagship UI layer and designer presets are wired cleanly', () => {
+  const root = process.cwd();
+  const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+  const appTsx = read('src/App.tsx');
+  assert.match(appTsx, /import '\.\/styles\/atelier-ui\.css';/);
+
+  const settingsTsx = read('src/components/Settings/SettingsPanel.tsx');
+  assert.match(settingsTsx, /presetsForThemeMode/);
+  assert.match(settingsTsx, /designer-preset-grid/);
+
+  const atelierCss = read('src/styles/atelier-ui.css');
+  assert.match(atelierCss, /\.app \.document-pane-tabs \.tab\.active/);
+  assert.match(atelierCss, /\.app \.cm6-live-header/);
+  assert.match(atelierCss, /backdrop-filter:\s*blur/);
+});

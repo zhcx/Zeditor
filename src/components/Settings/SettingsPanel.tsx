@@ -36,6 +36,11 @@ import { S3Settings } from '../WebDav/S3Settings';
 import { KeybindingsSettings } from './KeybindingsSettings';
 import { CssSnippetsPanel } from './CssSnippetsPanel';
 import { applyCssSnippetsToDocument } from '../../utils/cssSnippets';
+import {
+  detectActiveDesignerPreset,
+  presetsForThemeMode,
+  type DesignerThemePreset,
+} from '../../utils/designerThemes';
 import type { FocusMode } from '../../utils/focusMode';
 import { WebDavHistoryDialog } from '../WebDav/WebDavHistoryDialog';
 import { ProjectContextPanel } from './ProjectContextPanel';
@@ -729,6 +734,22 @@ export function SettingsPanel() {
                 const swatchBg = effectiveVars['bg-document'] ?? effectiveVars['bg-app'];
                 const swatchText = effectiveVars['text-color'];
                 const swatchAccent = effectiveVars['accent-color'];
+                const modePresets = presetsForThemeMode(currentTheme.mode);
+                const activePresetId = detectActiveDesignerPreset(currentTheme.mode, overrides?.[themeId]);
+                const applyDesignerPreset = (preset: DesignerThemePreset | null) => {
+                  const nextOverrides = { ...(localSettings.appearance.theme_overrides ?? {}) };
+                  if (preset) {
+                    nextOverrides[themeId] = { ...preset.overrides };
+                  } else {
+                    delete nextOverrides[themeId];
+                  }
+                  const cleaned = Object.keys(nextOverrides).length > 0 ? nextOverrides : undefined;
+                  setLocalSettings((prev) => ({
+                    ...prev,
+                    appearance: { ...prev.appearance, theme_overrides: cleaned },
+                  }));
+                  applyThemeToDocument(localSettings.appearance.theme, cleaned);
+                };
                 return (
                   <>
                     {preference === 'system' && (
@@ -739,6 +760,43 @@ export function SettingsPanel() {
                         </div>
                       </div>
                     )}
+                    <div className="setting-item is-stacked">
+                      <label>
+                        大师美学配色方案
+                        <small>参考 Linear / Zed / Craft / Bear 调校的一键配色（即时预览，保存后生效）</small>
+                      </label>
+                      <div className="designer-preset-grid" role="group" aria-label="大师美学配色方案">
+                        <button
+                          type="button"
+                          className={`designer-preset-card ${!hasThemeOverrides(themeId, overrides) ? 'is-active' : ''}`}
+                          onClick={() => applyDesignerPreset(null)}
+                        >
+                          <div className="designer-preset-swatches" aria-hidden="true">
+                            <span className="designer-preset-dot" style={{ background: currentTheme.baseVars['bg-document'] }} />
+                            <span className="designer-preset-dot" style={{ background: currentTheme.baseVars['bg-shell'] }} />
+                            <span className="designer-preset-dot" style={{ background: currentTheme.baseVars['accent-color'] }} />
+                          </div>
+                          <span className="designer-preset-name">经典默认 · {currentTheme.label}</span>
+                          <span className="designer-preset-desc">原生石板灰与高对比蓝</span>
+                        </button>
+                        {modePresets.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            className={`designer-preset-card ${activePresetId === preset.id ? 'is-active' : ''}`}
+                            onClick={() => applyDesignerPreset(preset)}
+                          >
+                            <div className="designer-preset-swatches" aria-hidden="true">
+                              {preset.swatches.map((hex, i) => (
+                                <span key={i} className="designer-preset-dot" style={{ background: hex }} />
+                              ))}
+                            </div>
+                            <span className="designer-preset-name">{preset.name}</span>
+                            <span className="designer-preset-desc">{preset.description}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     {swatchBg && swatchText && swatchAccent && (
                       <div className="setting-item theme-preview-item">
                         <label>主题预览<small>编辑区背景 / 正文 / 强调色</small></label>

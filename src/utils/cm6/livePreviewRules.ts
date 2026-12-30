@@ -363,11 +363,22 @@ export function computeLivePreviewOps(
         const blockTo = line.to;
         const lang = fenceState.lang;
         const code = fenceState.lines.join('\n');
-        ops.push({ kind: 'line', from: line.from, className: 'cm-live-codefence' });
         if (lang === 'mermaid' && code.trim() && !isSpanActive(blockFrom, blockTo, selections, options.composing)) {
+          ops.push({ kind: 'line', from: line.from, className: 'cm-live-codefence' });
           ops.push({ kind: 'mermaid', from: blockFrom, to: blockTo, code: code.trim() });
-        } else if (lang !== 'mermaid' && !isSpanActive(blockFrom, openLineTo, selections, options.composing)) {
-          ops.push({ kind: 'code-header', from: blockFrom, to: openLineTo, lang, code });
+        } else {
+          const closingActive = isSpanActive(line.from, line.to, selections, options.composing);
+          ops.push({
+            kind: 'line',
+            from: line.from,
+            className: closingActive ? 'cm-live-codefence' : 'cm-live-codefence cm-live-codefence-end',
+          });
+          if (lang !== 'mermaid' && !isSpanActive(blockFrom, openLineTo, selections, options.composing)) {
+            ops.push({ kind: 'code-header', from: blockFrom, to: openLineTo, lang, code });
+          }
+          if (lang !== 'mermaid' && !closingActive) {
+            ops.push({ kind: 'hide', from: line.from, to: line.to });
+          }
         }
         fenceState = null;
       } else {

@@ -69,6 +69,7 @@ import './styles/workbench.css';
 import './styles/markdown-extensions.css';
 import './styles/editorial-polish.css';
 import './styles/comfort.css';
+import './styles/atelier-ui.css';
 import './styles/icons.css';
 import './styles/typography.css';
 import './styles/wysiwyg.css';
