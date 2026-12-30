@@ -9,6 +9,7 @@ import {
   detectActiveDesignerPreset,
   presetsForThemeMode,
 } from '../src/utils/designerThemes.ts';
+import { resolveAssociatedFileGroup } from '../src/utils/associatedFileIcon.ts';
 
 test('All 6 designer theme presets pass WCAG AA contrast (>= 4.5) for body and accent text', () => {
   assert.equal(DESIGNER_THEME_PRESETS.length, 6);
@@ -57,4 +58,19 @@ test('Atelier flagship UI layer and designer presets are wired cleanly', () => {
   assert.doesNotMatch(settingsTsx, /参考\s*Linear|参考\s*Craft|参考\s*Bear|参考\s*Zed/i);
   const cssSnippetsTsx = read('src/components/Settings/CssSnippetsPanel.tsx');
   assert.doesNotMatch(cssSnippetsTsx, /导入 \.css \/ Typora|导入 Typora|已自动适配 Typora/);
+});
+
+test('Associated file icons map all 5 file types and open-editor-row aligns cleanly without inline paddingLeft', () => {
+  assert.equal(resolveAssociatedFileGroup('README.md'), 'Zeditor.Markdown');
+  assert.equal(resolveAssociatedFileGroup('未命名', { defaultMarkdownWhenNoExt: true }), 'Zeditor.Markdown');
+  assert.equal(resolveAssociatedFileGroup('notes.txt'), 'Zeditor.Text');
+  assert.equal(resolveAssociatedFileGroup('app.tsx'), 'Zeditor.Code');
+  assert.equal(resolveAssociatedFileGroup('deploy.ps1'), 'Zeditor.Script');
+  assert.equal(resolveAssociatedFileGroup('board.canvas'), 'Zeditor.Canvas');
+  assert.equal(resolveAssociatedFileGroup('photo.png'), null);
+
+  const root = process.cwd();
+  const sidebarTsx = fs.readFileSync(path.join(root, 'src/components/Sidebar/Sidebar.tsx'), 'utf8');
+  assert.doesNotMatch(sidebarTsx, /open-editor-row[\s\S]{0,120}paddingLeft:\s*12/);
+  assert.match(sidebarTsx, /defaultMarkdown=\{!tab\.path && !tab\.title\.includes\('\.'\)\}/);
 });

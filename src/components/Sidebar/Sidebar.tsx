@@ -164,8 +164,8 @@ function ExplorerActionIcon({ type }: { type: 'newFile' | 'openFile' | 'openFold
   return <AppIcon name={ExplorerActionIconNames[type]} className={`explorer-action-icon explorer-action-icon-${type}`} />;
 }
 
-function FileIcon({ filename }: { filename: string }) {
-  return <FileTypeIcon filename={filename} />;
+function FileIcon({ filename, defaultMarkdown }: { filename: string; defaultMarkdown?: boolean }) {
+  return <FileTypeIcon filename={filename} defaultMarkdown={defaultMarkdown} />;
 }
 
 export function Sidebar({ style, view = 'explorer' }: SidebarProps) {
@@ -983,12 +983,11 @@ function ExplorerSidebar({ style }: SidebarProps) {
                   <button
                     key={tab.id}
                     className={`explorer-row file-row open-editor-row ${tab.id === activeTabId ? 'active' : ''}`}
-                    style={{ paddingLeft: 12 }}
                     onClick={() => useAppStore.getState().setActiveTab(tab.id)}
                     title={tab.path || tab.title}
                   >
                     <span className="explorer-chevron-spacer" aria-hidden="true" />
-                    <FileIcon filename={tab.title} />
+                    <FileIcon filename={tab.path || tab.title} defaultMarkdown={!tab.path && !tab.title.includes('.')} />
                     <span className="explorer-name">{tab.title}</span>
                     {tab.modified && <span className="explorer-dirty" title="未保存更改" />}
                     <span

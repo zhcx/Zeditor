@@ -60,7 +60,9 @@ export function TabsBar() {
               }
             }}
           >
-            <span className="tab-file-icon" aria-hidden="true"><FileTypeIcon filename={tab.title} /></span>
+            <span className="tab-file-icon" aria-hidden="true">
+              <FileTypeIcon filename={tab.path || tab.title} defaultMarkdown={!tab.path && !tab.title.includes('.')} />
+            </span>
             <span className="tab-title">
               {tab.title}
               {tab.readOnly && <span className="tab-lock-icon" title="只读锁定" aria-label="只读锁定"><AppIcon name="lock" size={11} /></span>}

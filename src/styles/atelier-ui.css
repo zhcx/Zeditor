@@ -229,6 +229,20 @@
   color: var(--ui-text-secondary);
 }
 
+/* 「打开的编辑器」与下方工作区/知识库分组标题保持严格像素级左对齐 */
+.app .vscode-explorer .open-editor-row {
+  padding-left: 8px;
+  padding-right: 8px;
+  gap: 4px;
+}
+
+.app .vscode-explorer .open-editor-row .explorer-icon.file-icon,
+.app .vscode-explorer .associated-file-icon {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+
 .app .vscode-explorer .explorer-row:hover,
 .app .vscode-explorer .outline-explorer-row:hover {
   background: color-mix(in srgb, var(--ui-bg-hover) 82%, transparent);
@@ -241,6 +255,16 @@
   color: var(--ui-text-primary);
   font-weight: 550;
   box-shadow: inset 0 1px 0 var(--atelier-specular);
+}
+
+/* 柔和圆角内嵌指示条，替代生硬的全高直角左边框 */
+.app .vscode-explorer .explorer-row.active::before {
+  top: 5px;
+  bottom: 5px;
+  height: auto;
+  left: 3px;
+  width: 3px;
+  border-radius: 999px;
 }
 
 .app .vscode-explorer .explorer-count {
