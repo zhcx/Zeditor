@@ -7,6 +7,12 @@ import { computeMarkdownFoldRange } from '../src/utils/cm6/cm6Folding.ts';
 import { filterSlashCommands, matchSlashCommandTrigger } from '../src/utils/cm6/cm6SlashCommands.ts';
 import { computeInlineWrapEdit, computeSmartUrlPasteEdit } from '../src/utils/cm6/markdownCommands.ts';
 import {
+  CM6_BUBBLE_ACTIONS,
+  computeLinkWrapEdit,
+  shouldShowSelectionBubble,
+} from '../src/utils/cm6/selectionBubble.ts';
+import { resolveCm6ImageSrc, resolveLocalImagePath } from '../src/utils/cm6/imageResolver.ts';
+import {
   appendTableColumn,
   appendTableRow,
   formatMarkdownTable,
@@ -142,6 +148,12 @@ test('M2 Cm6LiveEditor is lazily wired behind experimental_cm6_live opt-in toggl
   assert.match(cm6Editor, /MermaidWidget/);
   assert.match(cm6Editor, /ImageWidget/);
   assert.match(cm6Editor, /WikiEmbedWidget/);
+  assert.match(cm6Editor, /CodeFenceHeaderWidget/);
+  assert.match(cm6Editor, /TocWidget/);
+  assert.match(cm6Editor, /cm6SelectionBubbleField/);
+  assert.match(cm6Editor, /showTooltip/);
+  assert.match(cm6Editor, /resolveCm6ImageSrc/);
+  assert.match(cm6Editor, /writeClipboardText/);
   assert.match(cm6Editor, /foldGutter/);
   assert.match(cm6Editor, /slashCommandCompletions/);
   assert.match(cm6Editor, /computeSmartUrlPasteEdit/);
@@ -315,4 +327,61 @@ test('CM6 Live Preview recognizes standalone Wiki transclusion embeds', () => {
   assert.equal(embedOp.target, '架构设计');
   assert.equal(embedOp.anchor, '存储引擎');
   assert.equal(embedOp.alias, '存储章节');
+});
+
+test('CM6 selectionBubble validates selection eligibility and wraps links accurately', () => {
+  assert.ok(CM6_BUBBLE_ACTIONS.length >= 6);
+  assert.equal(shouldShowSelectionBubble(0, 4, '核心架构设计', false), true);
+  assert.equal(shouldShowSelectionBubble(0, 0, '核心架构设计', false), false);
+  assert.equal(shouldShowSelectionBubble(0, 4, '核心架构设计', true), false);
+  assert.equal(shouldShowSelectionBubble(0, 7, '第一行\n第二行', false), false);
+  assert.equal(shouldShowSelectionBubble(0, 3, '   ', false), false);
+
+  const linkPlan = computeLinkWrapEdit('打开 官网 查看', 3, 5);
+  assert.equal(linkPlan.insert, '[官网](https://)');
+  assert.equal(linkPlan.insert.slice(linkPlan.selectionFrom - linkPlan.from, linkPlan.selectionTo - linkPlan.from), 'https://');
+});
+
+test('CM6 imageResolver resolves relative desktop paths and preserves remote URLs', () => {
+  assert.equal(
+    resolveLocalImagePath('./assets/demo.png', 'D:\\Notes\\docs\\guide.md'),
+    'D:/Notes/docs/assets/demo.png',
+  );
+  assert.equal(
+    resolveLocalImagePath('../images/hero.webp', '/Users/me/vault/notes/a.md'),
+    '/Users/me/vault/images/hero.webp',
+  );
+  assert.equal(resolveLocalImagePath('https://cdn.example.com/a.png', 'D:\\Notes\\a.md'), null);
+
+  const converted = resolveCm6ImageSrc('./pic.png', 'D:\\Vault\\doc.md', (p) => `asset://localhost/${p}`);
+  assert.equal(converted, 'asset://localhost/D:/Vault/pic.png');
+  assert.equal(
+    resolveCm6ImageSrc('https://example.com/pic.png', 'D:\\Vault\\doc.md', (p) => `asset://localhost/${p}`),
+    'https://example.com/pic.png',
+  );
+});
+
+test('CM6 Live Preview emits [TOC] block op and fenced code-header op with copy payload', () => {
+  const doc = [
+    '[TOC]',
+    '# 标题一',
+    '```rust',
+    'fn main() {}',
+    '```',
+    '尾部说明',
+  ].join('\n');
+  const lines = toLineSlices(doc);
+
+  // 光标在最后一行：应同时产出 toc 块与 rust code-header
+  const ops = computeLivePreviewOps(lines, [{ from: lines[5].from, to: lines[5].from }], {
+    livePreview: true,
+    composing: false,
+    focusMode: 'off',
+  });
+  const tocOp = ops.find((op) => op.kind === 'toc');
+  const codeHeaderOp = ops.find((op) => op.kind === 'code-header');
+  assert.ok(tocOp && isBlockReplaceOp(tocOp));
+  assert.ok(codeHeaderOp && !isBlockReplaceOp(codeHeaderOp));
+  assert.equal(codeHeaderOp.lang, 'rust');
+  assert.equal(codeHeaderOp.code, 'fn main() {}');
 });

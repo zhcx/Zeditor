@@ -40,10 +40,12 @@ export type LiveDecorationOp =
   | { kind: 'hr'; from: number; to: number }
   | { kind: 'inline-math'; from: number; to: number; latex: string }
   | { kind: 'image'; from: number; to: number; alt: string; src: string }
+  | { kind: 'code-header'; from: number; to: number; lang: string; code: string }
   | { kind: 'block-math'; from: number; to: number; latex: string }
   | { kind: 'mermaid'; from: number; to: number; code: string }
   | { kind: 'table'; from: number; to: number; table: ParsedMarkdownTable }
-  | { kind: 'wiki-embed'; from: number; to: number; target: string; anchor: string | null; alias: string };
+  | { kind: 'wiki-embed'; from: number; to: number; target: string; anchor: string | null; alias: string }
+  | { kind: 'toc'; from: number; to: number };
 
 export interface LivePreviewOptions {
   /** 是否开启实时预览（false 时退化为纯源码高亮，仅保留聚焦模式淡化） */
@@ -63,6 +65,7 @@ const HEADING_RE = /^(#{1,6})([ \t]+)(.+?)(?:[ \t]+#+)?\s*$/;
 const BLOCKQUOTE_RE = /^(\s*>\s?)/;
 const CODE_FENCE_RE = /^\s*(```|~~~)(.*)$/;
 const WIKI_EMBED_LINE_RE = /^\s*!\[\[([^\]\r\n]+)\]\]\s*$/;
+const TOC_LINE_RE = /^\s*(?:\[TOC\]|\[\[_TOC_\]\])\s*$/i;
 
 function rangeOverlaps(aFrom: number, aTo: number, bFrom: number, bTo: number): boolean {
   return aFrom <= bTo && bFrom <= aTo;
@@ -274,7 +277,13 @@ function collectInlineOps(
 
 /** 判断某条装饰操作是否为跨行块级替换（需由 CM6 StateField 承载，而非 ViewPlugin）。 */
 export function isBlockReplaceOp(op: LiveDecorationOp): boolean {
-  return op.kind === 'block-math' || op.kind === 'mermaid' || op.kind === 'table' || op.kind === 'wiki-embed';
+  return (
+    op.kind === 'block-math'
+    || op.kind === 'mermaid'
+    || op.kind === 'table'
+    || op.kind === 'wiki-embed'
+    || op.kind === 'toc'
+  );
 }
 
 /**
@@ -298,7 +307,13 @@ export function computeLivePreviewOps(
     }
   }
 
-  let fenceState: { marker: string; lang: string; from: number; lines: string[] } | null = null;
+  let fenceState: {
+    marker: string;
+    lang: string;
+    from: number;
+    openLineTo: number;
+    lines: string[];
+  } | null = null;
   let inFrontmatter = false;
   let mathBlockStart: { from: number; lines: string[] } | null = null;
   let activeCalloutType: string | null = null;
@@ -328,22 +343,31 @@ export function computeLivePreviewOps(
       continue;
     }
 
-    // 围栏代码块（支持 ```mermaid 块级实时预览，其余代码块保留代码样式）
+    // 围栏代码块（支持 ```mermaid 块级实时预览，其余代码块保留代码样式并在起始行渲染语言与一键复制头栏）
     const fenceMatch = CODE_FENCE_RE.exec(line.text);
     if (fenceMatch) {
       const marker = fenceMatch[1];
       const info = fenceMatch[2].trim().toLowerCase();
       if (!fenceState) {
-        fenceState = { marker, lang: info.split(/\s+/)[0] ?? '', from: line.from, lines: [] };
+        fenceState = {
+          marker,
+          lang: info.split(/\s+/)[0] ?? '',
+          from: line.from,
+          openLineTo: line.to,
+          lines: [],
+        };
         ops.push({ kind: 'line', from: line.from, className: 'cm-live-codefence' });
       } else if (fenceState.marker === marker && !info) {
         const blockFrom = fenceState.from;
+        const openLineTo = fenceState.openLineTo;
         const blockTo = line.to;
         const lang = fenceState.lang;
-        const code = fenceState.lines.join('\n').trim();
+        const code = fenceState.lines.join('\n');
         ops.push({ kind: 'line', from: line.from, className: 'cm-live-codefence' });
-        if (lang === 'mermaid' && code && !isSpanActive(blockFrom, blockTo, selections, options.composing)) {
-          ops.push({ kind: 'mermaid', from: blockFrom, to: blockTo, code });
+        if (lang === 'mermaid' && code.trim() && !isSpanActive(blockFrom, blockTo, selections, options.composing)) {
+          ops.push({ kind: 'mermaid', from: blockFrom, to: blockTo, code: code.trim() });
+        } else if (lang !== 'mermaid' && !isSpanActive(blockFrom, openLineTo, selections, options.composing)) {
+          ops.push({ kind: 'code-header', from: blockFrom, to: openLineTo, lang, code });
         }
         fenceState = null;
       } else {
@@ -411,6 +435,14 @@ export function computeLivePreviewOps(
     }
 
     const active = options.composing || isLineActive(line, selections);
+
+    // 独立行 [TOC] 自动交互目录
+    if (TOC_LINE_RE.test(line.text)) {
+      if (!isSpanActive(line.from, line.to, selections, options.composing)) {
+        ops.push({ kind: 'toc', from: line.from, to: line.to });
+        continue;
+      }
+    }
 
     // 独立行 Wiki 嵌入 `![[note]]` / `![[note#heading]]` / `![[note|alias]]`
     const embedMatch = WIKI_EMBED_LINE_RE.exec(line.text);

@@ -21,7 +21,9 @@ import {
   highlightActiveLine,
   keymap,
   placeholder,
+  showTooltip,
   type DecorationSet,
+  type Tooltip,
   type ViewUpdate,
 } from '@codemirror/view';
 import {
@@ -43,7 +45,7 @@ import {
 } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
-import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import katex from 'katex';
 import { AppIcon } from '../Icons/AppIcon';
 import { useAppStore } from '../../stores/appStore';
@@ -54,6 +56,8 @@ import type { GhostKeyEvent } from '../../utils/reviewModel';
 import { nextFocusMode, type FocusMode } from '../../utils/focusMode';
 import { sanitizeRenderedHtml } from '../../utils/safeHtml';
 import { extractWikiEmbedSection, isImageEmbedTarget } from '../../utils/wikiEmbeds';
+import { writeClipboardText } from '../../utils/clipboard';
+import { parseMarkdownHeadings, type MarkdownHeading } from '../../utils/markdownOutline';
 import {
   computeLivePreviewOps,
   isBlockReplaceOp,
@@ -68,6 +72,12 @@ import {
 import { computeMarkdownFoldRange } from '../../utils/cm6/cm6Folding';
 import { filterSlashCommands, matchSlashCommandTrigger } from '../../utils/cm6/cm6SlashCommands';
 import { computeInlineWrapEdit, computeSmartUrlPasteEdit } from '../../utils/cm6/markdownCommands';
+import {
+  CM6_BUBBLE_ACTIONS,
+  computeLinkWrapEdit,
+  shouldShowSelectionBubble,
+} from '../../utils/cm6/selectionBubble';
+import { resolveCm6ImageSrc } from '../../utils/cm6/imageResolver';
 import { zeditorCm6Highlight, zeditorCm6Theme } from '../../utils/cm6/cm6Theme';
 import { cm6InlineReviewField, createCm6EditorController } from '../../utils/cm6/cm6Controller';
 import { createCm6VimExtension } from '../../utils/cm6/cm6VimBridge';
@@ -221,7 +231,9 @@ class ImageWidget extends WidgetType {
 
     const img = document.createElement('img');
     img.className = 'cm6-live-image';
-    img.src = this.src;
+    const activePath = useAppStore.getState().currentFile;
+    const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+    img.src = resolveCm6ImageSrc(this.src, activePath, isTauri ? convertFileSrc : undefined);
     img.alt = this.alt;
     img.loading = 'lazy';
     img.decoding = 'async';
@@ -652,6 +664,205 @@ class WikiEmbedWidget extends WidgetType {
   }
 }
 
+class CodeFenceHeaderWidget extends WidgetType {
+  readonly lang: string;
+  readonly code: string;
+  readonly from: number;
+
+  constructor(lang: string, code: string, from: number) {
+    super();
+    this.lang = lang;
+    this.code = code;
+    this.from = from;
+  }
+
+  eq(other: CodeFenceHeaderWidget): boolean {
+    return other.lang === this.lang && other.code === this.code && other.from === this.from;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const bar = document.createElement('span');
+    bar.className = 'cm6-live-code-header';
+
+    const langBadge = document.createElement('span');
+    langBadge.className = 'cm6-live-code-lang';
+    langBadge.textContent = this.lang ? this.lang.toUpperCase() : 'CODE';
+    langBadge.title = '点击编辑代码块语言标记';
+    langBadge.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const pos = Math.min(this.from, view.state.doc.length);
+      view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+      view.focus();
+    });
+    bar.appendChild(langBadge);
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'cm6-live-block-btn';
+    copyBtn.textContent = '复制代码';
+    copyBtn.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void writeClipboardText(this.code).then(() => {
+        if (!copyBtn.isConnected) return;
+        copyBtn.textContent = '已复制 ✓';
+        window.setTimeout(() => {
+          if (copyBtn.isConnected) copyBtn.textContent = '复制代码';
+        }, 1500);
+      });
+    });
+    bar.appendChild(copyBtn);
+    return bar;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+class TocWidget extends WidgetType {
+  readonly headings: readonly MarkdownHeading[];
+  readonly from: number;
+  readonly signature: string;
+
+  constructor(headings: readonly MarkdownHeading[], from: number) {
+    super();
+    this.headings = headings;
+    this.from = from;
+    this.signature = headings.map((h) => `${h.level}:${h.line}:${h.text}`).join('|');
+  }
+
+  eq(other: TocWidget): boolean {
+    return other.signature === this.signature && other.from === this.from;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm6-live-toc-wrap';
+
+    const header = document.createElement('div');
+    header.className = 'cm6-live-embed-header';
+
+    const title = document.createElement('span');
+    title.className = 'cm6-live-embed-title';
+    title.textContent = `目录（${this.headings.length} 节）`;
+    header.appendChild(title);
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'cm6-live-block-btn';
+    editBtn.textContent = '编辑 [TOC]';
+    editBtn.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const pos = Math.min(this.from, view.state.doc.length);
+      view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+      view.focus();
+    });
+    header.appendChild(editBtn);
+    wrap.appendChild(header);
+
+    if (this.headings.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'cm6-live-embed-empty';
+      empty.textContent = '当前文档暂无标题，输入 # 标题后将自动生成交互目录。';
+      wrap.appendChild(empty);
+      return wrap;
+    }
+
+    const minLevel = Math.min(...this.headings.map((h) => h.level));
+    const list = document.createElement('ul');
+    list.className = 'cm6-live-toc-list';
+
+    for (const heading of this.headings) {
+      const li = document.createElement('li');
+      li.className = 'cm6-live-toc-item';
+      li.style.paddingLeft = `${Math.max(0, heading.level - minLevel) * 16}px`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cm6-live-toc-link';
+      btn.textContent = heading.text;
+      btn.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        const safeLine = Math.max(1, Math.min(view.state.doc.lines, heading.line));
+        const pos = view.state.doc.line(safeLine).from;
+        view.dispatch({
+          selection: { anchor: pos, head: pos },
+          effects: EditorView.scrollIntoView(pos, { y: 'center' }),
+        });
+        view.focus();
+      });
+      li.appendChild(btn);
+      list.appendChild(li);
+    }
+
+    wrap.appendChild(list);
+    return wrap;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+function createSelectionBubbleTooltip(state: EditorState): Tooltip | null {
+  const main = state.selection.main;
+  const docText = state.doc.toString();
+  if (!shouldShowSelectionBubble(main.from, main.to, docText, state.readOnly)) {
+    return null;
+  }
+  return {
+    pos: main.from,
+    end: main.to,
+    above: true,
+    strictSide: false,
+    arrow: false,
+    create(view) {
+      const dom = document.createElement('div');
+      dom.className = 'cm6-live-bubble-toolbar';
+      dom.setAttribute('role', 'toolbar');
+      dom.setAttribute('aria-label', '快捷格式工具栏');
+
+      for (const action of CM6_BUBBLE_ACTIONS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `cm6-live-bubble-btn cm6-live-bubble-btn-${action.id}`;
+        btn.textContent = action.label;
+        btn.title = action.title;
+        btn.addEventListener('mousedown', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (view.state.readOnly) return;
+          const sel = view.state.selection.main;
+          const text = view.state.doc.toString();
+          const plan = action.kind === 'link'
+            ? computeLinkWrapEdit(text, sel.from, sel.to)
+            : computeInlineWrapEdit(text, sel.from, sel.to, action.marker ?? '**');
+          view.dispatch({
+            changes: { from: plan.from, to: plan.to, insert: plan.insert },
+            selection: { anchor: plan.selectionFrom, head: plan.selectionTo },
+            scrollIntoView: true,
+          });
+          view.focus();
+        });
+        dom.appendChild(btn);
+      }
+
+      return { dom };
+    },
+  };
+}
+
+const cm6SelectionBubbleField = StateField.define<Tooltip | null>({
+  create: createSelectionBubbleTooltip,
+  update(tooltip, tr) {
+    if (tr.docChanged || tr.selection) {
+      return createSelectionBubbleTooltip(tr.state);
+    }
+    return tooltip;
+  },
+  provide: (field) => showTooltip.from(field),
+});
+
 function wikiLinkCompletions(context: CompletionContext): CompletionResult | null {
   const match = context.matchBefore(/\[\[[^\]\r\n]*/);
   if (!match) return null;
@@ -786,6 +997,14 @@ function buildLiveBlockField(livePreview: boolean, themeKey: 'dark' | 'default')
             block: true,
           }).range(op.from, op.to),
         );
+      } else if (op.kind === 'toc') {
+        const headings = parseMarkdownHeadings(docText);
+        decos.push(
+          Decoration.replace({
+            widget: new TocWidget(headings, op.from),
+            block: true,
+          }).range(op.from, op.to),
+        );
       }
     }
     return Decoration.set(decos, true);
@@ -890,6 +1109,13 @@ function buildLivePreviewPlugin(livePreview: boolean, focusMode: FocusMode) {
           decos.push(
             Decoration.replace({
               widget: new ImageWidget(op.alt, op.src, op.from),
+            }).range(op.from, op.to),
+          );
+          break;
+        case 'code-header':
+          decos.push(
+            Decoration.replace({
+              widget: new CodeFenceHeaderWidget(op.lang, op.code, op.from),
             }).range(op.from, op.to),
           );
           break;
@@ -1103,6 +1329,7 @@ export function Cm6LiveEditor() {
         zeditorCm6Theme,
         zeditorCm6Highlight,
         cm6InlineReviewField,
+        cm6SelectionBubbleField,
         placeholder('开始输入 Markdown（输入 / 唤起斜杠命令，Ctrl/Cmd+Shift+E 热切换源码）…'),
         autocompletion({
           override: [wikiLinkCompletions, slashCommandCompletions],

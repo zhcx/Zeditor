@@ -555,6 +555,124 @@
   font-style: normal;
 }
 
+/* 选中文本浮动格式气泡工具栏 */
+.cm6-live-shell .cm-tooltip:has(.cm6-live-bubble-toolbar) {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+
+.cm6-live-bubble-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 9px;
+  background: var(--ui-bg-elevated, var(--bg-secondary));
+  border: 1px solid var(--ui-border-subtle, var(--border-color));
+  box-shadow: var(--ui-shadow-md, 0 8px 24px rgba(0, 0, 0, 0.22));
+}
+
+.cm6-live-bubble-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-text-primary, var(--text-primary));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.cm6-live-bubble-btn:hover {
+  background: var(--ui-accent-soft, rgba(59, 130, 246, 0.16));
+  color: var(--ui-accent, var(--accent-color));
+}
+
+.cm6-live-bubble-btn-italic {
+  font-style: italic;
+}
+
+.cm6-live-bubble-btn-strike {
+  text-decoration: line-through;
+}
+
+.cm6-live-bubble-btn-code {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+}
+
+/* 围栏代码块语言徽标与一键复制头栏 */
+.cm6-live-code-header {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 4px 2px 2px;
+  border-bottom: 1px solid var(--ui-border-subtle, var(--border-color));
+}
+
+.cm6-live-code-lang {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--ui-text-muted, var(--text-muted));
+  cursor: pointer;
+}
+
+.cm6-live-code-lang:hover {
+  color: var(--ui-accent, var(--accent-color));
+}
+
+/* [TOC] 实时交互目录卡片 */
+.cm6-live-toc-wrap {
+  margin: 12px 0;
+  border: 1px solid var(--ui-border-subtle, var(--border-color));
+  border-radius: 8px;
+  background: var(--ui-bg-elevated, var(--bg-editor));
+  overflow: hidden;
+}
+
+.cm6-live-toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cm6-live-toc-item {
+  margin: 0;
+}
+
+.cm6-live-toc-link {
+  display: inline-block;
+  width: 100%;
+  text-align: left;
+  padding: 3px 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ui-text-secondary, var(--text-primary));
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.cm6-live-toc-link:hover {
+  background: var(--ui-accent-soft, rgba(59, 130, 246, 0.12));
+  color: var(--ui-accent, var(--accent-color));
+}
+
 /* 聚焦模式淡化 */
 .cm6-live-shell .cm-live-dimmed {
   opacity: 0.28;
