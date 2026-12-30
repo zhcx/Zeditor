@@ -38,6 +38,7 @@ const PresentationView = lazy(() => import('./components/Presentation/Presentati
 const AIPalette = lazy(() => import('./components/AIPalette/AIPalette').then(m => ({ default: m.AIPalette })));
 const DocumentSwitcher = lazy(() => import('./components/DocumentSwitcher/DocumentSwitcher').then(m => ({ default: m.DocumentSwitcher })));
 const WysiwygEditor = lazy(() => import('./components/Wysiwyg/WysiwygEditor').then(m => ({ default: m.WysiwygEditor })));
+const Cm6LiveEditor = lazy(() => import('./components/Editor/Cm6LiveEditor').then(m => ({ default: m.Cm6LiveEditor })));
 const CanvasEditor = lazy(() => import('./components/Canvas/CanvasEditor').then(m => ({ default: m.CanvasEditor })));
 const ModeChooserDialog = lazy(() => import('./components/Onboarding/ModeChooserDialog').then(m => ({ default: m.ModeChooserDialog })));
 const EncodingDialog = lazy(() => import('./components/Encoding/EncodingDialog').then(m => ({ default: m.EncodingDialog })));
@@ -1584,7 +1585,11 @@ function App() {
                 </div>
               )}
               <Suspense fallback={<div className="editor-container editor-pane"><div className="editor-loading-placeholder" role="status">正在加载编辑器…</div></div>}>
-                <WysiwygEditor key={activeTabId} />
+                {settings.editor.experimental_cm6_live === true ? (
+                  <Cm6LiveEditor key={activeTabId} />
+                ) : (
+                  <WysiwygEditor key={activeTabId} />
+                )}
               </Suspense>
             </section>
           ) : (

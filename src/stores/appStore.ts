@@ -111,8 +111,10 @@ export interface Settings {
     focus_mode?: FocusMode;
     /** 写作字数目标：> 0 时在状态栏展示目标进度。 */
     word_count_goal?: number;
-    /** 轻量 Vim 键位模式（源码编辑器，零额外依赖）。 */
+    /** 轻量 Vim 键位模式（源码与 CM6 实时预览编辑器，零额外依赖）。 */
     vim_mode?: boolean;
+    /** 下一代 CodeMirror 6 统一实时预览（Live Preview）实验内核开关（默认关闭）。 */
+    experimental_cm6_live?: boolean;
     /** 自定义快捷键覆盖映射：commandId → 规范按键组合（空字符串表示解绑）。 */
     keybindings?: Record<string, string>;
     /** 阅读进度：沉浸阅读模式顶部显示滚动进度条（默认关闭）。 */

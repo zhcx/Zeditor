@@ -1040,6 +1040,12 @@ export function SettingsPanel() {
                 onChange={(checked) => applyEditorDisplay({ vim_mode: checked })}
               />
               <SettingToggle
+                label="启用下一代实时预览内核（CodeMirror 6 实验版）"
+                description="在所见即所得模式下启用单实例 CodeMirror 6 Live Preview，支持实时预览与源码毫秒级热切换、CJK 输入法保护、KaTeX 与 [[双链]] 补全"
+                checked={localSettings.editor.experimental_cm6_live === true}
+                onChange={(checked) => applyEditorDisplay({ experimental_cm6_live: checked })}
+              />
+              <SettingToggle
                 label="阅读进度"
                 description="沉浸阅读模式顶部显示阅读进度条，实时反映当前浏览位置"
                 checked={localSettings.editor.reading_progress === true}
