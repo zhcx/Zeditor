@@ -88,6 +88,7 @@ import { resolveCm6ImageSrc } from '../../utils/cm6/imageResolver';
 import { zeditorCm6Highlight, zeditorCm6Theme } from '../../utils/cm6/cm6Theme';
 import { cm6InlineReviewField, createCm6EditorController } from '../../utils/cm6/cm6Controller';
 import { createCm6VimExtension } from '../../utils/cm6/cm6VimBridge';
+import { isNativeMenuActive } from '../../utils/platform';
 import '../../styles/cm6-live.css';
 import '../../styles/cm6-slash.css';
 
@@ -95,6 +96,23 @@ import '../../styles/cm6-slash.css';
 const mermaidSvgCache = new Map<string, string>();
 const MAX_MERMAID_CACHE = 40;
 let mermaidRenderSeq = 0;
+
+/**
+ * macOS 原生应用菜单已接管 ⌘Z / ⌘⇧Z（edit.undo/edit.redo → 统一文稿历史）。
+ * 此时 CodeMirror 的 historyKeymap 只吞掉按键、不再二次执行，与 Editor.tsx /
+ * WysiwygEditor.tsx 的守卫保持一致，避免一次 ⌘Z 撤销两遍。
+ * 「编辑 → 查找」的 ⌘F 同理，走原生菜单派发的 zeditor-editor-find，不再让
+ * searchKeymap 额外打开 CM6 自带的搜索面板。
+ */
+const guardedHistoryKeymap = historyKeymap.map(binding => ({
+  ...binding,
+  run: (view: EditorView) => (isNativeMenuActive() ? true : binding.run?.(view) ?? false),
+}));
+const guardedSearchKeymap = searchKeymap.map(binding =>
+  binding.key === 'Mod-f'
+    ? { ...binding, run: (view: EditorView) => (isNativeMenuActive() ? true : binding.run?.(view) ?? false) }
+    : binding,
+);
 
 function isDarkDocumentTheme(): boolean {
   const theme = document.documentElement.dataset.theme ?? '';
@@ -1438,8 +1456,8 @@ export function Cm6LiveEditor() {
           indentWithTab,
           ...foldKeymap,
           ...defaultKeymap,
-          ...historyKeymap,
-          ...searchKeymap,
+          ...guardedHistoryKeymap,
+          ...guardedSearchKeymap,
         ]),
         cm6ListEnterExtension(),
         cm6SlashMenuExtension(),

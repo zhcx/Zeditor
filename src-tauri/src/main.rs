@@ -124,9 +124,21 @@ fn open_new_window(app: tauri::AppHandle, file_path: Option<String>) -> Result<S
         .inner_size(1200.0, 800.0)
         .min_inner_size(800.0, 600.0)
         .resizable(true)
-        .decorations(false)
-        .center();
+        .background_color(tauri::webview::Color(33, 36, 43, 255));
+    // 与主窗口的 tauri.macos.conf.json 保持一致：macOS 使用原生 Overlay 标题栏，
+    // 红绿灯由系统绘制（macos.css 在 macOS 上隐藏了自绘窗口按钮）。
+    // decorations(false) 只适用于 Windows / Linux 的无边框窗口。
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .decorations(true)
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(20.0, 18.0))
+        .accept_first_mouse(true);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
     builder
+        .center()
         .build()
         .map_err(|err| format!("创建新窗口失败：{err}"))?;
     Ok(label)

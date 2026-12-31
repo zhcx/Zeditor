@@ -430,6 +430,12 @@ function App() {
         }
         // macOS 两种关闭语义：关窗口只隐藏应用（留在 Dock），退出才销毁进程。
         if (isMacOS() && closeMode === 'window') {
+          // 多窗口：只有 main 窗口的关闭代表「隐藏应用」；zeditor-win-* 次要窗口
+          // 关闭后必须销毁，否则隐藏后 Dock Reopen 只恢复 main，再也找不回它。
+          if (currentWindow.label !== 'main') {
+            await currentWindow.destroy();
+            return;
+          }
           await currentWindow.hide();
           return;
         }

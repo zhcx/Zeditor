@@ -493,3 +493,46 @@ test('macOS native menu owns undo/redo so a single keystroke cannot undo twice',
   assert.match(nativeMenu, /edit\.undo/);
   assert.match(nativeMenu, /edit\.redo/);
 });
+
+test('CM6 live editor yields to the macOS native menu for undo/redo and find', () => {
+  const cm6 = read('src/components/Editor/Cm6LiveEditor.tsx');
+  assert.match(cm6, /import \{ isNativeMenuActive \} from '\.\.\/\.\.\/utils\/platform';/);
+  assert.match(
+    cm6,
+    /const guardedHistoryKeymap = historyKeymap\.map\(binding => \(\{[\s\S]*?isNativeMenuActive\(\) \? true : binding\.run\?\.\(view\) \?\? false/,
+  );
+  // 必须替换原始 historyKeymap / searchKeymap，不能再把无守卫的版本铺进 keymap。
+  assert.match(cm6, /\.\.\.guardedHistoryKeymap,\s*\n\s*\.\.\.guardedSearchKeymap,/);
+  assert.doesNotMatch(cm6, /^\s*\.\.\.historyKeymap,\s*$/m);
+  assert.doesNotMatch(cm6, /^\s*\.\.\.searchKeymap,\s*$/m);
+});
+
+test('macOS new windows reuse the overlay title bar so traffic lights stay visible', () => {
+  const main = read('src-tauri/src/main.rs');
+  const start = main.indexOf('fn open_new_window');
+  assert.ok(start >= 0);
+  const block = main.slice(start, start + 3000);
+  assert.match(
+    block,
+    /#\[cfg\(target_os = "macos"\)\]\s*\n\s*let builder = builder\s*\n\s*\.decorations\(true\)\s*\n\s*\.title_bar_style\(tauri::TitleBarStyle::Overlay\)\s*\n\s*\.hidden_title\(true\)\s*\n\s*\.traffic_light_position\(tauri::LogicalPosition::new\(20\.0, 18\.0\)\)\s*\n\s*\.accept_first_mouse\(true\);/,
+  );
+  assert.match(block, /#\[cfg\(not\(target_os = "macos"\)\)\]\s*\n\s*let builder = builder\.decorations\(false\);/);
+});
+
+test('macOS multi-window: new windows inherit capabilities and close without vanishing into the Dock', () => {
+  const capabilities = JSON.parse(read('src-tauri/capabilities/default.json'));
+  assert.ok(capabilities.windows.includes('main'));
+  assert.ok(
+    capabilities.windows.includes('zeditor-win-*'),
+    'Tauri capability windows must cover the zeditor-win-* labels created by open_new_window',
+  );
+
+  const app = read('src/App.tsx');
+  assert.match(
+    app,
+    /if \(currentWindow\.label !== 'main'\) \{\s*\n\s*await currentWindow\.destroy\(\);\s*\n\s*return;\s*\n\s*\}\s*\n\s*await currentWindow\.hide\(\);/,
+  );
+
+  const main = read('src-tauri/src/main.rs');
+  assert.match(main, /let label = format!\("zeditor-win-\{seq\}"\);/);
+});

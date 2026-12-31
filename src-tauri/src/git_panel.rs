@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(entries.len(), 3);
         assert_eq!(entries[0].path, "docs/guide.md");
         assert_eq!(entries[0].status, "M");
-        assert_eq!(entries[1].staged, true);
+        assert!(entries[1].staged);
         assert_eq!(entries[2].status, "?");
     }
 

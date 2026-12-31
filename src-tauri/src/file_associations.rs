@@ -163,6 +163,7 @@ pub fn get_file_association_settings() -> FileAssociationSettings {
     FileAssociationSettings { platform, groups }
 }
 
+#[cfg(windows)]
 fn icon_file_for_group(group_name: &str) -> Option<&'static str> {
     match group_name {
         "Zeditor.Markdown" => Some("markdown-file.ico"),
