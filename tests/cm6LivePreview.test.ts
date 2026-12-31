@@ -2,10 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { computeLivePreviewOps, isBlockReplaceOp, type LineSlice } from '../src/utils/cm6/livePreviewRules.ts';
-import { computeMarkdownFoldRange } from '../src/utils/cm6/cm6Folding.ts';
+import {
+  collectDocLines,
+  computeLivePreviewBlockOps,
+  computeLivePreviewOps,
+  isBlockReplaceOp,
+  type LiveDecorationOp,
+  type LineSlice,
+} from '../src/utils/cm6/livePreviewRules.ts';
+import { EditorState } from '@codemirror/state';
+import {
+  computeAllMarkdownFoldRanges,
+  computeMarkdownFoldRange,
+} from '../src/utils/cm6/cm6Folding.ts';
 import { filterSlashCommands, matchSlashCommandTrigger } from '../src/utils/cm6/cm6SlashCommands.ts';
-import { computeInlineWrapEdit, computeSmartUrlPasteEdit } from '../src/utils/cm6/markdownCommands.ts';
+import {
+  computeInlineWrapEdit,
+  computeSmartUrlPasteEdit,
+  computeSmartUrlPasteEditForSelection,
+} from '../src/utils/cm6/markdownCommands.ts';
 import {
   CM6_BUBBLE_ACTIONS,
   computeLinkWrapEdit,
@@ -155,7 +170,9 @@ test('M2 Cm6LiveEditor is lazily wired behind experimental_cm6_live opt-in toggl
   assert.match(cm6Editor, /resolveCm6ImageSrc/);
   assert.match(cm6Editor, /writeClipboardText/);
   assert.match(cm6Editor, /foldGutter/);
-  assert.match(cm6Editor, /slashCommandCompletions/);
+  assert.match(cm6Editor, /cm6SlashMenuExtension/);
+  assert.match(cm6Editor, /cm6ListEnterExtension/);
+  assert.doesNotMatch(cm6Editor, /slashCommandCompletions/);
   assert.match(cm6Editor, /computeSmartUrlPasteEdit/);
   assert.match(cm6Editor, /moveLineUp/);
   assert.match(cm6Editor, /sanitizeRenderedHtml/);
@@ -384,4 +401,165 @@ test('CM6 Live Preview emits [TOC] block op and fenced code-header op with copy 
   assert.ok(codeHeaderOp && !isBlockReplaceOp(codeHeaderOp));
   assert.equal(codeHeaderOp.lang, 'rust');
   assert.equal(codeHeaderOp.code, 'fn main() {}');
+});
+
+test('CM6 collectDocLines matches line slices derived from Text for edge documents', () => {
+  const docs = ['', 'a', 'a\n', 'a\n\nb', '# 标题\r\n正文\n', '中文段落\n最后一行'];
+  for (const doc of docs) {
+    const state = EditorState.create({ doc });
+    // CodeMirror 默认按 \r\n / \r / \n 切行并规范化行分隔符
+    const normalized = doc.replace(/\r\n?/g, '\n');
+    assert.deepEqual(collectDocLines(state.doc), toLineSlices(normalized));
+  }
+});
+
+test('CM6 computeAllMarkdownFoldRanges matches per-line fold computation on tricky documents', () => {
+  const docs: string[] = [
+    [
+      '---',
+      'title: demo',
+      'tags: [a, b]',
+      '---',
+      '# 顶层标题',
+      '正文',
+      '## 二级标题',
+      '正文',
+      '### 三级标题',
+      '内容',
+      '',
+      '',
+      '## 另一个二级',
+      '```mermaid',
+      'graph TD',
+      '  A --> B',
+      '```',
+      '结尾',
+      '~~~python',
+      'print(1)',
+      '~~~',
+      '$$',
+      'E = mc^2',
+      '$$',
+      '# 文末一级',
+      '最后一段',
+      '',
+    ].join('\n'),
+    ['# 无 frontmatter 结尾', '## 子标题', '正文', '---', '分隔线', '---', '# 下一节'].join('\n'),
+    ['---', 'unclosed: true', '# 标题在未闭合 frontmatter 中', '正文'].join('\n'),
+    ['---', 'title: dots', '...', '# 顶层', '正文'].join('\n'),
+    ['```ts', '# 代码块里的标题', '```', '## 标题二', '````js', '```', '````', '## 标题三'].join('\n'),
+    ['~~~~', '```', '# 仍在围栏内', '~~~', '~~~~', '# 外部标题', '内容'].join('\n'),
+    ['```', '$$', '不是公式', '$$', '```', '$$', 'x = 1', '$$'].join('\n'),
+    ['$$', '# 公式块里的井号', '$$', '## 真实标题', '内容'].join('\n'),
+    ['$$', '只有开公式', '# 标题', '内容'].join('\n'),
+    ['# A', '# B', '内容', '## C', '### D', '', '## E', '内容', '### F', '内容'].join('\n'),
+    ['## 无正文标题', '## 紧邻标题', '### 子项', '', '', '## 末尾', ''].join('\n'),
+    [
+      '---',
+      '```',
+      'fence inside frontmatter?',
+      '```',
+      '---',
+      '# 标题在含围栏伪影的 frontmatter 后',
+      '正文',
+      '```',
+      'unclosed fence',
+      '# 被未闭合围栏吞掉的标题',
+    ].join('\n'),
+  ];
+
+  // 确定性伪随机模糊测试：验证单趟算法与逐行算法在大量随机组合下行为完全一致
+  const fragments = [
+    '# 一级', '## 二级', '### 三级', '正文', '', '   ', '---', '...', '$$', '```js', '```', '~~~', '~~~~',
+    '# 代码标题', '  ## 带空格标题', '--- ---', '`a`', '| a | b |', '| --- | --- |', '| 1 | 2 |',
+    '![[note]]', '[TOC]', '> 引用', '- [ ] 任务', '    # 缩进不识别', '#无空格',
+  ];
+  let seed = 20261231;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  for (let sample = 0; sample < 200; sample += 1) {
+    const count = 6 + Math.floor(rand() * 30);
+    const picked: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      picked.push(fragments[Math.floor(rand() * fragments.length)]);
+    }
+    docs.push(picked.join('\n'));
+  }
+
+  for (const doc of docs) {
+    const lines = toLineSlices(doc);
+    const all = computeAllMarkdownFoldRanges(lines);
+    assert.equal(all.length, lines.length);
+    for (let i = 0; i < lines.length; i += 1) {
+      assert.deepEqual(
+        all[i],
+        computeMarkdownFoldRange(lines, i),
+        `fold mismatch for line ${i} in document:\n${doc}`,
+      );
+    }
+  }
+});
+
+test('CM6 computeLivePreviewBlockOps matches block ops from the full rules engine', () => {
+  const doc = [
+    '---',
+    'title: blocks',
+    '---',
+    '# 文档标题',
+    '[TOC]',
+    '| 列 A | 列 B |',
+    '| --- | --- |',
+    '| 1 | 2 |',
+    '',
+    '```mermaid',
+    'graph TD',
+    '  A --> B',
+    '```',
+    '```ts',
+    'const x = 1;',
+    '```',
+    '$$',
+    'a^2 + b^2 = c^2',
+    '$$',
+    '![[另一篇笔记]]',
+    '![[image.png]]',
+    '普通段落',
+    '[TOC] 这不是独立 TOC 行',
+  ].join('\n');
+  const lines = toLineSlices(doc);
+  const selections = [
+    [{ from: 0, to: 0 }],
+    [{ from: lines[5].from + 2, to: lines[5].from + 2 }],
+    [{ from: lines[10].from + 1, to: lines[10].from + 1 }],
+    [{ from: lines[17].from, to: lines[17].from }],
+    [{ from: lines[3].from, to: lines[3].from }],
+  ];
+  for (const selection of selections) {
+    for (const composing of [false, true]) {
+      for (const livePreview of [true, false]) {
+        const full = computeLivePreviewOps(lines, selection, {
+          livePreview,
+          composing,
+          focusMode: 'off',
+        }).filter(isBlockReplaceOp);
+        const blocks = computeLivePreviewBlockOps(lines, selection, { livePreview, composing });
+        assert.deepEqual(blocks as LiveDecorationOp[], full as LiveDecorationOp[]);
+      }
+    }
+  }
+});
+
+test('CM6 smart URL paste selection helper matches full-document computation', () => {
+  const doc = '前文 选中文字 后文';
+  const from = doc.indexOf('选中文字');
+  const to = from + '选中文字'.length;
+  for (const pasted of ['https://example.com', 'not-a-url', 'https://a.b\nnext']) {
+    assert.deepEqual(
+      computeSmartUrlPasteEditForSelection('选中文字', from, to, pasted),
+      computeSmartUrlPasteEdit(doc, from, to, pasted),
+    );
+  }
+  assert.equal(computeSmartUrlPasteEditForSelection('选中文字', 3, 3, 'https://example.com'), null);
 });

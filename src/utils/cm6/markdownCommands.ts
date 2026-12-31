@@ -102,10 +102,23 @@ export function computeSmartUrlPasteEdit(
   pastedText: string,
 ): TextEditPlan | null {
   if (from >= to) return null;
+  return computeSmartUrlPasteEditForSelection(docText.slice(from, to), from, to, pastedText);
+}
+
+/**
+ * 与 `computeSmartUrlPasteEdit` 等价，但直接接收已选中的文本，
+ * 避免在长文档中为一次粘贴复制整篇文档字符串。
+ */
+export function computeSmartUrlPasteEditForSelection(
+  selected: string,
+  from: number,
+  to: number,
+  pastedText: string,
+): TextEditPlan | null {
+  if (from >= to) return null;
   const url = pastedText.trim();
   if (!HTTP_URL_RE.test(url)) return null;
 
-  const selected = docText.slice(from, to);
   if (!selected.trim() || selected.includes('\n') || HTTP_URL_RE.test(selected.trim())) {
     return null;
   }

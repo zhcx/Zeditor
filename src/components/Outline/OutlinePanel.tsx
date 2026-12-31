@@ -1,22 +1,30 @@
 import { AppIcon } from '../Icons/AppIcon';
 import { useShallow } from 'zustand/react/shallow';
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useAppStore } from '../../stores/appStore';
 import {
   filterCollapsedHeadings,
   findCollapsibleHeadingLines,
   parseMarkdownHeadings,
   resolveActiveHeading,
+  type MarkdownHeading,
 } from '../../utils/markdownOutline';
 
 interface OutlinePanelProps {
   style?: React.CSSProperties;
 }
 
+const EMPTY_HEADINGS: MarkdownHeading[] = [];
+
 export function OutlinePanel({ style }: OutlinePanelProps) {
   const { content, outlineVisible, setOutlineVisible, editorView } = useAppStore(useShallow(state => ({ content: state.content, outlineVisible: state.outlineVisible, setOutlineVisible: state.setOutlineVisible, editorView: state.editorView })));
 
-  const headings = useMemo(() => parseMarkdownHeadings(content), [content]);
+  // 大纲收起时不解析全文；展开时用 deferred 内容解析，避免长文档输入/粘贴时与编辑器争抢主线程
+  const deferredContent = useDeferredValue(content);
+  const headings = useMemo(
+    () => (outlineVisible ? parseMarkdownHeadings(deferredContent) : EMPTY_HEADINGS),
+    [deferredContent, outlineVisible],
+  );
   const collapsibleLines = useMemo(() => findCollapsibleHeadingLines(headings), [headings]);
   const [activeLine, setActiveLine] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');

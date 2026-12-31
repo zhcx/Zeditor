@@ -1,7 +1,7 @@
 import { AppIcon } from '../Icons/AppIcon';
 import type { IconName } from '../Icons/iconGeometry';
 import { useShallow } from 'zustand/react/shallow';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm as confirmDialog, message as showMessage, open } from '@tauri-apps/plugin-dialog';
 import { useAppStore, type TimelineEntry } from '../../stores/appStore';
@@ -37,6 +37,7 @@ import { togglePinPath } from '../../services/libraryActions';
 import { ReviewPanel } from '../Review/ReviewPanel.tsx';
 import { LocalHistoryPanel } from './LocalHistoryPanel.tsx';
 import { KnowledgePanel } from '../Knowledge/KnowledgePanel';
+import { OutlineExplorerList } from './OutlineExplorerList';
 import { toast } from '../../utils/toast';
 
 const UnsavedChangesDialog = lazy(() => import('../UnsavedChangesDialog/UnsavedChangesDialog').then(m => ({ default: m.UnsavedChangesDialog })));
@@ -216,7 +217,9 @@ function ExplorerSidebar({ style }: SidebarProps) {
   const activePath = activeTab?.path;
   const activeTitle = activeTab?.title;
   const outlineContent = selectActiveDocumentContent(tabs, activeTabId, content);
-  const headings = useMemo(() => parseMarkdownHeadings(outlineContent), [outlineContent]);
+  // 长文档输入/粘贴时把标题解析推迟到空闲渲染，避免与编辑器争抢主线程。
+  const deferredOutlineContent = useDeferredValue(outlineContent);
+  const headings = useMemo(() => parseMarkdownHeadings(deferredOutlineContent), [deferredOutlineContent]);
   const hasOutlineHeadings = headings.length > 0;
   const outlineDetectionKey = createOutlineDetectionKey(activeTabId, hasOutlineHeadings);
   const previousOutlineDetectionKey = useRef<string | null>(null);
@@ -1062,20 +1065,13 @@ function ExplorerSidebar({ style }: SidebarProps) {
               {headings.length > 0 && <span className="explorer-count">{headings.length}</span>}
             </button>
             {outlineVisible && (
-              <div role="group" className="outline-explorer-list">
-                {headings.length ? headings.map((heading, index) => (
-                  <button
-                    key={`${heading.line}-${index}`}
-                    className="outline-explorer-row"
-                    style={{ paddingLeft: `${24 + (heading.level - 1) * 12}px` }}
-                    onClick={() => scrollToHeading(heading.line)}
-                    title={heading.text}
-                  >
-                    <span className="outline-level">H{heading.level}</span>
-                    <span>{heading.text}</span>
-                  </button>
-                )) : <div className="explorer-empty-state">当前文档没有标题</div>}
-              </div>
+              headings.length ? (
+                <OutlineExplorerList headings={headings} onSelect={scrollToHeading} />
+              ) : (
+                <div role="group" className="outline-explorer-list">
+                  <div className="explorer-empty-state">当前文档没有标题</div>
+                </div>
+              )
             )}
           </section>
 

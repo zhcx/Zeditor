@@ -59,8 +59,11 @@ import { extractWikiEmbedSection, isImageEmbedTarget } from '../../utils/wikiEmb
 import { writeClipboardText } from '../../utils/clipboard';
 import { parseMarkdownHeadings, type MarkdownHeading } from '../../utils/markdownOutline';
 import {
+  collectDocLines,
+  computeLivePreviewBlockOps,
   computeLivePreviewOps,
   isBlockReplaceOp,
+  type LiveDecorationOp,
   type LineSlice,
 } from '../../utils/cm6/livePreviewRules';
 import {
@@ -69,9 +72,13 @@ import {
   formatMarkdownTable,
   type ParsedMarkdownTable,
 } from '../../utils/cm6/tableHelpers';
-import { computeMarkdownFoldRange } from '../../utils/cm6/cm6Folding';
-import { filterSlashCommands, matchSlashCommandTrigger } from '../../utils/cm6/cm6SlashCommands';
-import { computeInlineWrapEdit, computeSmartUrlPasteEdit } from '../../utils/cm6/markdownCommands';
+import { computeAllMarkdownFoldRanges, type FoldRange } from '../../utils/cm6/cm6Folding';
+import { cm6ListEnterExtension, cm6SlashMenuExtension } from '../../utils/cm6/cm6SlashMenu';
+import {
+  computeInlineWrapEdit,
+  computeSmartUrlPasteEditForSelection,
+  type TextEditPlan,
+} from '../../utils/cm6/markdownCommands';
 import {
   CM6_BUBBLE_ACTIONS,
   computeLinkWrapEdit,
@@ -82,6 +89,7 @@ import { zeditorCm6Highlight, zeditorCm6Theme } from '../../utils/cm6/cm6Theme';
 import { cm6InlineReviewField, createCm6EditorController } from '../../utils/cm6/cm6Controller';
 import { createCm6VimExtension } from '../../utils/cm6/cm6VimBridge';
 import '../../styles/cm6-live.css';
+import '../../styles/cm6-slash.css';
 
 // Mermaid SVG 渲染缓存（按 theme + code 缓存，避免光标在其他行移动时重复渲染图表）
 const mermaidSvgCache = new Map<string, string>();
@@ -471,7 +479,7 @@ function normalizeTitleKey(raw: string): string {
 
 function resolveOpenOrIndexedWikiSource(
   target: string,
-  liveActiveDocText?: string,
+  getLiveActiveDocText?: () => string,
 ): {
   title: string;
   tabId?: string;
@@ -487,8 +495,8 @@ function resolveOpenOrIndexedWikiSource(
     const titleKey = normalizeTitleKey(tab.title);
     const fileStem = tab.path ? normalizeTitleKey(tab.path.split(/[\\/]/).pop() ?? '') : '';
     if (titleKey === needle || (fileStem && fileStem === needle)) {
-      const liveSource = tab.id === appState.activeTabId && liveActiveDocText !== undefined
-        ? liveActiveDocText
+      const liveSource = tab.id === appState.activeTabId && getLiveActiveDocText !== undefined
+        ? getLiveActiveDocText()
         : tab.content;
       return { title: tab.title, tabId: tab.id, path: tab.path ?? undefined, source: liveSource };
     }
@@ -517,7 +525,7 @@ class WikiEmbedWidget extends WidgetType {
     anchor: string | null,
     alias: string,
     from: number,
-    liveDocText: string,
+    getLiveDocText?: () => string,
   ) {
     super();
     this.target = target;
@@ -525,7 +533,7 @@ class WikiEmbedWidget extends WidgetType {
     this.alias = alias;
     this.from = from;
     const resolved = !isImageEmbedTarget(target)
-      ? resolveOpenOrIndexedWikiSource(target, liveDocText)
+      ? resolveOpenOrIndexedWikiSource(target, getLiveDocText)
       : null;
     this.resolvedTabId = resolved?.tabId;
     this.resolvedPath = resolved?.path;
@@ -804,10 +812,44 @@ class TocWidget extends WidgetType {
   }
 }
 
+const INLINE_EDIT_WINDOW_MARGIN = 4;
+
+/**
+ * 在选区前后各取少量上下文字符计算行内包裹/链接编辑计划，
+ * 避免为了取选中文本或相邻标记而把整篇长文档复制成字符串。
+ */
+function computeInlineEditInWindow(
+  doc: EditorState['doc'],
+  from: number,
+  to: number,
+  marker: string | null,
+): TextEditPlan {
+  const winFrom = Math.max(0, from - INLINE_EDIT_WINDOW_MARGIN);
+  const winTo = Math.min(doc.length, to + INLINE_EDIT_WINDOW_MARGIN);
+  const windowText = doc.sliceString(winFrom, winTo);
+  const relFrom = from - winFrom;
+  const relTo = to - winFrom;
+  const plan = marker === null
+    ? computeLinkWrapEdit(windowText, relFrom, relTo)
+    : computeInlineWrapEdit(windowText, relFrom, relTo, marker);
+  if (winFrom === 0) return plan;
+  return {
+    from: plan.from + winFrom,
+    to: plan.to + winFrom,
+    insert: plan.insert,
+    selectionFrom: plan.selectionFrom + winFrom,
+    selectionTo: plan.selectionTo + winFrom,
+  };
+}
+
 function createSelectionBubbleTooltip(state: EditorState): Tooltip | null {
   const main = state.selection.main;
-  const docText = state.doc.toString();
-  if (!shouldShowSelectionBubble(main.from, main.to, docText, state.readOnly)) {
+  if (state.readOnly || main.from >= main.to || main.to - main.from > 300) {
+    return null;
+  }
+  // 只切出选区文本，避免在每次光标移动/编辑时对整篇长文档执行 toString()
+  const selected = state.doc.sliceString(main.from, main.to);
+  if (!shouldShowSelectionBubble(0, selected.length, selected, false)) {
     return null;
   }
   return {
@@ -833,10 +875,12 @@ function createSelectionBubbleTooltip(state: EditorState): Tooltip | null {
           event.stopPropagation();
           if (view.state.readOnly) return;
           const sel = view.state.selection.main;
-          const text = view.state.doc.toString();
-          const plan = action.kind === 'link'
-            ? computeLinkWrapEdit(text, sel.from, sel.to)
-            : computeInlineWrapEdit(text, sel.from, sel.to, action.marker ?? '**');
+          const plan = computeInlineEditInWindow(
+            view.state.doc,
+            sel.from,
+            sel.to,
+            action.kind === 'link' ? null : (action.marker ?? '**'),
+          );
           view.dispatch({
             changes: { from: plan.from, to: plan.to, insert: plan.insert },
             selection: { anchor: plan.selectionFrom, head: plan.selectionTo },
@@ -880,44 +924,20 @@ function wikiLinkCompletions(context: CompletionContext): CompletionResult | nul
   };
 }
 
-function slashCommandCompletions(context: CompletionContext): CompletionResult | null {
-  const line = context.state.doc.lineAt(context.pos);
-  const before = line.text.slice(0, context.pos - line.from);
-  const trigger = matchSlashCommandTrigger(before);
-  if (!trigger) return null;
-  const matched = filterSlashCommands(trigger.query);
-  if (matched.length === 0) return null;
-  const triggerFrom = line.from + trigger.triggerOffsetInLine;
-  return {
-    from: triggerFrom,
-    filter: false,
-    options: matched.map((cmd) => ({
-      label: `/${cmd.id}  ${cmd.label}`,
-      detail: cmd.detail,
-      type: 'keyword',
-      apply(view, _completion, from, to) {
-        const built = cmd.build();
-        view.dispatch({
-          changes: { from, to, insert: built.text },
-          selection: { anchor: from + built.caretOffset, head: from + built.caretOffset },
-          scrollIntoView: true,
-        });
-      },
-    })),
-  };
-}
-
 function buildMarkdownFoldExtension(enabled: boolean): Extension {
   if (!enabled) return [];
+  // foldGutter 在每次视口变化/文档变更后会为每个可视行调用 foldService。
+  // 按不可变 Text 实例缓存整篇文档全部行的折叠范围，使单次视口滚动只做 O(1) 查询，
+  // 文档变化后 Text 引用改变自动重新计算一次（O(行数) 单趟扫描）。
+  const foldRangeCache = new WeakMap<EditorState['doc'], readonly (FoldRange | null)[]>();
   const markdownFoldService = foldService.of((state, lineStart) => {
     const doc = state.doc;
-    const lineInfo = doc.lineAt(lineStart);
-    const lines: LineSlice[] = [];
-    for (let i = 1; i <= doc.lines; i += 1) {
-      const l = doc.line(i);
-      lines.push({ number: l.number, from: l.from, to: l.to, text: l.text });
+    let ranges = foldRangeCache.get(doc);
+    if (!ranges) {
+      ranges = computeAllMarkdownFoldRanges(collectDocLines(doc));
+      foldRangeCache.set(doc, ranges);
     }
-    return computeMarkdownFoldRange(lines, lineInfo.number - 1);
+    return ranges[doc.lineAt(lineStart).number - 1] ?? null;
   });
 
   return [
@@ -939,7 +959,7 @@ function makeInlineWrapCommand(marker: string) {
   return (view: EditorView): boolean => {
     if (view.state.readOnly) return false;
     const main = view.state.selection.main;
-    const plan = computeInlineWrapEdit(view.state.doc.toString(), main.from, main.to, marker);
+    const plan = computeInlineEditInWindow(view.state.doc, main.from, main.to, marker);
     view.dispatch({
       changes: { from: plan.from, to: plan.to, insert: plan.insert },
       selection: { anchor: plan.selectionFrom, head: plan.selectionTo },
@@ -949,26 +969,58 @@ function makeInlineWrapCommand(marker: string) {
   };
 }
 
-/** 跨行块级实时预览（Table / Mermaid / Block KaTeX / Wiki Embed）由 CM6 StateField 承载，支持真正的多行块级替换。 */
+function isRangeActiveInSelections(
+  from: number,
+  to: number,
+  selections: readonly { from: number; to: number }[],
+): boolean {
+  for (const sel of selections) {
+    if (from <= sel.to && sel.from <= to) return true;
+  }
+  return false;
+}
+
+type LiveBlockOp = Extract<
+  LiveDecorationOp,
+  { kind: 'block-math' | 'table' | 'mermaid' | 'wiki-embed' | 'toc' }
+>;
+
+interface LiveBlockFieldValue {
+  decos: DecorationSet;
+  blocks: readonly LiveBlockOp[];
+}
+
+/**
+ * 跨行块级实时预览（Table / Mermaid / Block KaTeX / Wiki Embed）由 CM6 StateField 承载，支持真正的多行块级替换。
+ *
+ * 性能要点（长文档优化）：
+ * - 文档变更时才用轻量块级扫描器重算块列表（跳过我行内解析与标题/引用/任务等全部行内规则）；
+ * - 选区变化只在已有块列表中比较「激活状态」是否变化，未变化直接复用旧 StateField 值；
+ * - 全文 `doc.toString()` 按需延迟获取（仅 TOC 与 Wiki 嵌入需要），不随编辑/滚动无谓复制。
+ */
 function buildLiveBlockField(livePreview: boolean, themeKey: 'dark' | 'default') {
-  const buildForState = (state: EditorState): DecorationSet => {
-    if (!livePreview) return Decoration.none;
-    const doc = state.doc;
-    const selections = state.selection.ranges.map((r) => ({ from: r.from, to: r.to }));
-    const allLines: LineSlice[] = [];
-    for (let i = 1; i <= doc.lines; i += 1) {
-      const line = doc.line(i);
-      allLines.push({ number: line.number, from: line.from, to: line.to, text: line.text });
-    }
-    const ops = computeLivePreviewOps(allLines, selections, {
+  const scanBlocks = (state: EditorState): LiveBlockOp[] => {
+    if (!livePreview) return [];
+    return computeLivePreviewBlockOps(collectDocLines(state.doc), [], {
       livePreview: true,
       composing: false,
-      focusMode: 'off',
-    });
+    }) as LiveBlockOp[];
+  };
 
-    const docText = doc.toString();
+  const buildDecos = (
+    state: EditorState,
+    blocks: readonly LiveBlockOp[],
+    selections: readonly { from: number; to: number }[],
+  ): DecorationSet => {
+    if (blocks.length === 0) return Decoration.none;
+    let docText: string | undefined;
+    const getDocText = () => {
+      if (docText === undefined) docText = state.doc.toString();
+      return docText;
+    };
     const decos: Range<Decoration>[] = [];
-    for (const op of ops) {
+    for (const op of blocks) {
+      if (isRangeActiveInSelections(op.from, op.to, selections)) continue;
       if (op.kind === 'block-math') {
         decos.push(
           Decoration.replace({
@@ -993,12 +1045,12 @@ function buildLiveBlockField(livePreview: boolean, themeKey: 'dark' | 'default')
       } else if (op.kind === 'wiki-embed') {
         decos.push(
           Decoration.replace({
-            widget: new WikiEmbedWidget(op.target, op.anchor, op.alias, op.from, docText),
+            widget: new WikiEmbedWidget(op.target, op.anchor, op.alias, op.from, getDocText),
             block: true,
           }).range(op.from, op.to),
         );
       } else if (op.kind === 'toc') {
-        const headings = parseMarkdownHeadings(docText);
+        const headings = parseMarkdownHeadings(getDocText());
         decos.push(
           Decoration.replace({
             widget: new TocWidget(headings, op.from),
@@ -1010,17 +1062,53 @@ function buildLiveBlockField(livePreview: boolean, themeKey: 'dark' | 'default')
     return Decoration.set(decos, true);
   };
 
-  return StateField.define<DecorationSet>({
+  return StateField.define<LiveBlockFieldValue>({
     create(state) {
-      return buildForState(state);
+      const blocks = scanBlocks(state);
+      return {
+        blocks,
+        decos: buildDecos(
+          state,
+          blocks,
+          state.selection.ranges.map((r) => ({ from: r.from, to: r.to })),
+        ),
+      };
     },
-    update(decos, tr) {
-      if (tr.docChanged || tr.selection) {
-        return buildForState(tr.state);
+    update(value, tr) {
+      if (tr.docChanged) {
+        const blocks = scanBlocks(tr.state);
+        return {
+          blocks,
+          decos: buildDecos(
+            tr.state,
+            blocks,
+            tr.state.selection.ranges.map((r) => ({ from: r.from, to: r.to })),
+          ),
+        };
       }
-      return decos;
+      if (tr.selection && value.blocks.length > 0) {
+        let activeChanged = false;
+        for (const op of value.blocks) {
+          const wasActive = isRangeActiveInSelections(op.from, op.to, tr.startState.selection.ranges);
+          const nowActive = isRangeActiveInSelections(op.from, op.to, tr.state.selection.ranges);
+          if (wasActive !== nowActive) {
+            activeChanged = true;
+            break;
+          }
+        }
+        if (!activeChanged) return value;
+        return {
+          blocks: value.blocks,
+          decos: buildDecos(
+            tr.state,
+            value.blocks,
+            tr.state.selection.ranges.map((r) => ({ from: r.from, to: r.to })),
+          ),
+        };
+      }
+      return value;
     },
-    provide: (field) => EditorView.decorations.from(field),
+    provide: (field) => EditorView.decorations.from(field, (value) => value.decos),
   });
 }
 
@@ -1175,6 +1263,8 @@ export function Cm6LiveEditor() {
   const viewRef = useRef<EditorView | null>(null);
   const revisionRef = useRef(0);
   const syncingFromStoreRef = useRef(false);
+  // 记录最近一次由编辑器自身推送到 store 的文本，避免外部同步副作用对长文档重复 toString() 比对
+  const lastPushedContentRef = useRef<string | null>(null);
   const selectionListenersRef = useRef(new Set<(selection: EditorSelectionRange) => void>());
   const reviewKeyListenersRef = useRef(new Set<(event: GhostKeyEvent) => boolean>());
 
@@ -1256,7 +1346,8 @@ export function Cm6LiveEditor() {
         const main = view.state.selection.main;
         if (main.empty) return false;
         const pasted = event.clipboardData?.getData('text/plain') ?? '';
-        const plan = computeSmartUrlPasteEdit(view.state.doc.toString(), main.from, main.to, pasted);
+        const selected = view.state.doc.sliceString(main.from, main.to);
+        const plan = computeSmartUrlPasteEditForSelection(selected, main.from, main.to, pasted);
         if (!plan) return false;
         event.preventDefault();
         view.dispatch({
@@ -1295,6 +1386,7 @@ export function Cm6LiveEditor() {
       if (update.docChanged && !syncingFromStoreRef.current) {
         revisionRef.current += 1;
         const nextText = update.state.doc.toString();
+        lastPushedContentRef.current = nextText;
         useAppStore.getState().setContent(nextText);
       }
       if (update.selectionSet || update.docChanged) {
@@ -1332,7 +1424,7 @@ export function Cm6LiveEditor() {
         cm6SelectionBubbleField,
         placeholder('开始输入 Markdown（输入 / 唤起斜杠命令，Ctrl/Cmd+Shift+E 热切换源码）…'),
         autocompletion({
-          override: [wikiLinkCompletions, slashCommandCompletions],
+          override: [wikiLinkCompletions],
           icons: false,
         }),
         keymap.of([
@@ -1349,6 +1441,8 @@ export function Cm6LiveEditor() {
           ...historyKeymap,
           ...searchKeymap,
         ]),
+        cm6ListEnterExtension(),
+        cm6SlashMenuExtension(),
         liveComp.of(buildLivePreviewPlugin(true, initialFocus)),
         liveBlocksComp.of(buildLiveBlockField(true, isDarkDocumentTheme() ? 'dark' : 'default')),
         foldingComp.of(buildMarkdownFoldExtension(initialSettings.fold_headings !== false)),
@@ -1398,8 +1492,12 @@ export function Cm6LiveEditor() {
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    if (content === lastPushedContentRef.current) return;
     const current = view.state.doc.toString();
-    if (current === content) return;
+    if (current === content) {
+      lastPushedContentRef.current = content;
+      return;
+    }
     syncingFromStoreRef.current = true;
     try {
       revisionRef.current += 1;
@@ -1408,6 +1506,7 @@ export function Cm6LiveEditor() {
         changes: { from: 0, to: current.length, insert: content },
         selection: { anchor: head, head },
       });
+      lastPushedContentRef.current = content;
     } finally {
       syncingFromStoreRef.current = false;
     }
@@ -1419,12 +1518,19 @@ export function Cm6LiveEditor() {
     const comps = compartmentsRef.current;
     if (!view || !comps) return;
     view.dispatch({
-      effects: [
-        comps.livePreview.reconfigure(buildLivePreviewPlugin(livePreview, focusMode)),
-        comps.liveBlocks.reconfigure(buildLiveBlockField(livePreview, mermaidTheme)),
-      ],
+      effects: comps.livePreview.reconfigure(buildLivePreviewPlugin(livePreview, focusMode)),
     });
-  }, [livePreview, focusMode, mermaidTheme]);
+  }, [livePreview, focusMode]);
+
+  // 3.1 Compartment 热切换：块级实时预览（仅随 Live Preview 开关与 Mermaid 主题变化重建，Focus Mode 不触发）
+  useEffect(() => {
+    const view = viewRef.current;
+    const comps = compartmentsRef.current;
+    if (!view || !comps) return;
+    view.dispatch({
+      effects: comps.liveBlocks.reconfigure(buildLiveBlockField(livePreview, mermaidTheme)),
+    });
+  }, [livePreview, mermaidTheme]);
 
   // 4. Compartment 热切换：标题与代码块折叠
   useEffect(() => {

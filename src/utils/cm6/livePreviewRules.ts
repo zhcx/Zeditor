@@ -9,6 +9,7 @@
  *    GFM 表格与 Mermaid 围栏块的统一规则计算；纯函数实现，不依赖 DOM。
  */
 import { findFocusRange, type FocusMode } from '../focusMode.ts';
+import type { Text } from '@codemirror/state';
 import {
   isTableSeparatorLine,
   parseMarkdownTable,
@@ -555,6 +556,174 @@ export function computeLivePreviewOps(
 
     // 普通段落：仅扫描行内语法
     collectInlineOps(line, 0, selections, options.composing, ops);
+  }
+
+  return ops;
+}
+
+/**
+ * 将 CodeMirror `Text` 一次性转换为行切片数组。
+ *
+ * 使用 `iterLines()` 顺序读取并累加偏移，避免 `doc.line(i)` 逐行树查找带来的
+ * O(lines · log lines) 开销，长文档（数万行）下显著更快。
+ */
+export function collectDocLines(doc: Text): LineSlice[] {
+  const lines: LineSlice[] = [];
+  let offset = 0;
+  let number = 0;
+  for (const text of doc.iterLines()) {
+    number += 1;
+    lines.push({ number, from: offset, to: offset + text.length, text });
+    offset += text.length + 1;
+  }
+  return lines;
+}
+
+/**
+ * 仅扫描跨行块级结构（Mermaid / 块级公式 / 表格 / TOC / Wiki 嵌入），生成块级替换操作。
+ *
+ * 与 `computeLivePreviewOps` 的块级分支语义完全一致（共享相同状态机与正则），
+ * 但跳过所有行内语法解析与标题/引用/任务/行内规则，供 StateField 在整篇文档上
+ * 增量缓存使用：只在 `docChanged` 时调用一次，选区变化只重新过滤激活状态。
+ */
+export function computeLivePreviewBlockOps(
+  lines: readonly LineSlice[],
+  selections: readonly TextRange[],
+  options: Pick<LivePreviewOptions, 'livePreview' | 'composing'>,
+): LiveDecorationOp[] {
+  const ops: LiveDecorationOp[] = [];
+  if (!options.livePreview) return ops;
+
+  let fenceState: {
+    marker: string;
+    lang: string;
+    from: number;
+    openLineTo: number;
+    lines: string[];
+  } | null = null;
+  let inFrontmatter = false;
+  let mathBlockStart: { from: number; lines: string[] } | null = null;
+
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const line = lines[idx];
+    const trimmed = line.text.trim();
+
+    // Frontmatter
+    if (line.number === 1 && trimmed === '---') {
+      inFrontmatter = true;
+      continue;
+    }
+    if (inFrontmatter) {
+      if (trimmed === '---' || trimmed === '...') {
+        inFrontmatter = false;
+      }
+      continue;
+    }
+
+    // 围栏代码块（Mermaid 块级预览）
+    const fenceMatch = CODE_FENCE_RE.exec(line.text);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      const info = fenceMatch[2].trim().toLowerCase();
+      if (!fenceState) {
+        fenceState = {
+          marker,
+          lang: info.split(/\s+/)[0] ?? '',
+          from: line.from,
+          openLineTo: line.to,
+          lines: [],
+        };
+      } else if (fenceState.marker === marker && !info) {
+        const blockFrom = fenceState.from;
+        const blockTo = line.to;
+        const lang = fenceState.lang;
+        const code = fenceState.lines.join('\n');
+        if (
+          lang === 'mermaid'
+          && code.trim()
+          && !isSpanActive(blockFrom, blockTo, selections, options.composing)
+        ) {
+          ops.push({ kind: 'mermaid', from: blockFrom, to: blockTo, code: code.trim() });
+        }
+        fenceState = null;
+      } else {
+        fenceState.lines.push(line.text);
+      }
+      continue;
+    }
+    if (fenceState) {
+      fenceState.lines.push(line.text);
+      continue;
+    }
+
+    // 块级公式 $$ ... $$
+    if (trimmed === '$$') {
+      if (!mathBlockStart) {
+        mathBlockStart = { from: line.from, lines: [] };
+      } else {
+        const latex = mathBlockStart.lines.join('\n').trim();
+        const blockFrom = mathBlockStart.from;
+        const blockTo = line.to;
+        if (latex && !isSpanActive(blockFrom, blockTo, selections, options.composing)) {
+          ops.push({ kind: 'block-math', from: blockFrom, to: blockTo, latex });
+        }
+        mathBlockStart = null;
+      }
+      continue;
+    }
+    if (mathBlockStart) {
+      mathBlockStart.lines.push(line.text);
+      continue;
+    }
+
+    // GFM 管道表格块
+    if (
+      line.text.includes('|')
+      && idx + 1 < lines.length
+      && isTableSeparatorLine(lines[idx + 1].text)
+    ) {
+      let endIdx = idx + 1;
+      while (
+        endIdx + 1 < lines.length
+        && lines[endIdx + 1].text.trim().length > 0
+        && lines[endIdx + 1].text.includes('|')
+      ) {
+        endIdx += 1;
+      }
+      const rawTableLines = lines.slice(idx, endIdx + 1).map((item) => item.text);
+      const parsed = parseMarkdownTable(rawTableLines);
+      if (parsed) {
+        const tableFrom = line.from;
+        const tableTo = lines[endIdx].to;
+        if (!isSpanActive(tableFrom, tableTo, selections, options.composing)) {
+          ops.push({ kind: 'table', from: tableFrom, to: tableTo, table: parsed });
+        }
+        idx = endIdx;
+        continue;
+      }
+    }
+
+    // 独立行 [TOC]
+    if (TOC_LINE_RE.test(line.text)) {
+      if (!isSpanActive(line.from, line.to, selections, options.composing)) {
+        ops.push({ kind: 'toc', from: line.from, to: line.to });
+      }
+      continue;
+    }
+
+    // 独立行 Wiki 嵌入
+    const embedMatch = WIKI_EMBED_LINE_RE.exec(line.text);
+    if (embedMatch) {
+      const inner = embedMatch[1].trim();
+      const [pathPart, aliasPart] = inner.split('|');
+      const [rawTarget, rawAnchor] = (pathPart ?? '').split('#');
+      const target = (rawTarget ?? '').trim();
+      const anchor = rawAnchor?.trim() ? rawAnchor.trim() : null;
+      const alias = aliasPart?.trim() ?? '';
+      if (target && !isSpanActive(line.from, line.to, selections, options.composing)) {
+        ops.push({ kind: 'wiki-embed', from: line.from, to: line.to, target, anchor, alias });
+      }
+    }
   }
 
   return ops;

@@ -7445,6 +7445,15 @@ textarea:focus-visible {
 
 .outline-section { margin-top: 7px; }
 .outline-explorer-list { padding: 1px 0 5px; }
+.outline-explorer-list.is-virtualized {
+  padding: 0;
+  max-height: min(42vh, 360px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  contain: layout paint;
+}
+.outline-explorer-list.is-virtualized .outline-explorer-row { box-sizing: border-box; }
 .outline-explorer-row {
   width: 100%;
   min-height: 24px;
