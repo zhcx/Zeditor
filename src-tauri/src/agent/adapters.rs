@@ -56,33 +56,6 @@ pub fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #[cfg(windows)]
-    use super::*;
-
-    #[cfg(windows)]
-    #[test]
-    fn claude_hook_command_does_not_pass_cmd_metacharacters_to_shell() {
-        let exe = Path::new(r"C:\Users\a%b\claude.exe");
-        let dir = Path::new(r"C:\Temp\req&x\o'brien");
-        let command = super::claude_hook_command(exe, dir);
-        assert!(command.contains("-EncodedCommand"));
-        assert!(!command.contains('%'));
-        let encoded = command.rsplit(' ').next().unwrap();
-        let bytes = BASE64.decode(encoded).unwrap();
-        let units: Vec<u16> = bytes
-            .chunks(2)
-            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
-            .collect();
-        let script = String::from_utf16(&units).unwrap();
-        assert_eq!(
-            script,
-            r"& 'C:\Users\a%b\claude.exe' --agent-permission-hook 'C:\Temp\req&x\o''brien'"
-        );
-    }
-}
-
 pub fn build_launch(config: AdapterLaunchConfig<'_>) -> Result<AdapterLaunch, String> {
     let AdapterLaunchConfig {
         backend,
@@ -1329,5 +1302,32 @@ fn dsh_events(value: &Value) -> Vec<RawAgentEvent> {
                 .unwrap_or_else(|| value.to_string()),
         )],
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(windows)]
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn claude_hook_command_does_not_pass_cmd_metacharacters_to_shell() {
+        let exe = Path::new(r"C:\Users\a%b\claude.exe");
+        let dir = Path::new(r"C:\Temp\req&x\o'brien");
+        let command = super::claude_hook_command(exe, dir);
+        assert!(command.contains("-EncodedCommand"));
+        assert!(!command.contains('%'));
+        let encoded = command.rsplit(' ').next().unwrap();
+        let bytes = BASE64.decode(encoded).unwrap();
+        let units: Vec<u16> = bytes
+            .chunks(2)
+            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect();
+        let script = String::from_utf16(&units).unwrap();
+        assert_eq!(
+            script,
+            r"& 'C:\Users\a%b\claude.exe' --agent-permission-hook 'C:\Temp\req&x\o''brien'"
+        );
     }
 }
