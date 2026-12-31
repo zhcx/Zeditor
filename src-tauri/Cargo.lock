@@ -6472,7 +6472,7 @@ dependencies = [
 
 [[package]]
 name = "zeditor"
-version = "0.7.6"
+version = "0.7.7"
 dependencies = [
  "base64 0.22.1",
  "chrono",
